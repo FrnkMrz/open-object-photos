@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="de">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; base-uri 'self'; form-action 'none'" />
+    <meta name="referrer" content="no-referrer" />
+    <title>open-object-photos – Demo</title>
+    <link rel="stylesheet" href="demo.css" />
+    <script type="module" src="demo.js"></script>
+  </head>
+  <body>
+    <main>
+      <h1>open-object-photos</h1>
+      <p>
+        Offene Objektfotos für Hydranten, Defibrillatoren und Feuerwachen, zugeordnet nur über die GPS-Position.
+        Diese Seite sucht im <strong>Testverzeichnis</strong> (synthetische Bilder, keine echten Objekte).
+        Projekt und Plan: <a href="https://github.com/FrnkMrz/open-object-photos">github.com/FrnkMrz/open-object-photos</a>.
+      </p>
+
+      <form id="search" novalidate>
+        <fieldset>
+          <legend>Suchpunkt</legend>
+          <label>Breite <input id="lat" inputmode="decimal" value="49.45395" /></label>
+          <label>Länge <input id="lon" inputmode="decimal" value="11.07755" /></label>
+          <label>Art
+            <select id="kind">
+              <option value="fire_hydrant">Hydrant</option>
+              <option value="defibrillator">Defibrillator</option>
+              <option value="fire_station">Feuerwache</option>
+            </select>
+          </label>
+          <label>Umkreis
+            <select id="radius">
+              <option value="30">30 m</option>
+              <option value="100">100 m</option>
+            </select>
+          </label>
+          <button type="submit">Fotos suchen</button>
+        </fieldset>
+      </form>
+
+      <p id="status" role="status"></p>
+      <ol id="results"></ol>
+
+      <details>
+        <summary>Was wurde abgerufen?</summary>
+        <p>Die Position verlässt diese Seite nie. Abgerufen werden nur das Manifest und die festen ~100-m-Zellen, in denen Fotos liegen:</p>
+        <ul id="requests"></ul>
+      </details>
+    </main>
+  </body>
+</html>

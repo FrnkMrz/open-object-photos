@@ -1,0 +1,11 @@
+{
+  "format": "open-object-photos-registry/1",
+  "publishers": [
+    {
+      "name": "open-object-photos (Testdaten)",
+      "url": "https://frnkmrz.github.io/open-object-photos/examples/test/",
+      "bbox": [11.0765, 49.4530, 11.0795, 49.4558],
+      "test": true
+    }
+  ]
+}

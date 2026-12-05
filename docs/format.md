@@ -1,0 +1,110 @@
+# Verzeichnisformat `open-object-photos/1`
+
+Ein Fotoverzeichnis ist eine Sammlung statischer Dateien. Jeder Webspace mit HTTPS und CORS-Freigabe (z. B. GitHub Pages) reicht. Der Builder (`packages/builder`) erzeugt es aus einem Quellordner.
+
+## Dateien
+
+```
+<basis-url>/
+  manifest.json                     Herausgeber, Lizenz, Zellen mit Fotos
+  z18/<x>/<y>/index.json            Fotos einer Zelle
+  z18/<x>/<y>/<id>.jpg              Foto (unverändert, mit GPS-EXIF)
+  z18/<x>/<y>/<id>.thumb.webp       Vorschau, längste Kante 480 px, ohne Metadaten
+```
+
+`<x>/<y>` sind Web-Mercator-Kacheln der Zoomstufe 18 (wie bei Kartenkacheln, in Mitteleuropa etwa 100 × 100 m). Ein Foto liegt in der Zelle seiner GPS-Position. `<id>` sind die ersten 16 Hex-Zeichen des SHA-256 der Bilddatei.
+
+Schemas: [manifest](../schema/manifest.schema.json), [Zellindex](../schema/cell-index.schema.json), [publisher.json](../schema/publisher.schema.json), [Registry](../schema/registry.schema.json).
+
+## manifest.json
+
+```json
+{
+  "format": "open-object-photos/1",
+  "publisher": "Freiwillige Feuerwehr Musterdorf",
+  "contact": "fotos@ff-musterdorf.example",
+  "license": "CC0-1.0",
+  "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "zoom": 18,
+  "bbox": [11.077204, 49.45341, 11.078657, 49.455209],
+  "updated": "2026-12-05T17:17:33Z",
+  "cells": {
+    "139138/89519": { "fire_hydrant": 2, "defibrillator": 1 }
+  }
+}
+```
+
+- `cells` nennt nur Zellen, in denen Fotos liegen, mit Anzahl je Art. Damit weiß eine App ohne weiteren Abruf, ob es in der Nähe Fotos gibt, und fragt leere Zellen nie an.
+- `test: true` markiert Testdaten. Apps zeigen sie nur auf ausdrücklichen Wunsch.
+- `contact` ist der Meldeweg (Mail-Adresse oder URL).
+
+## z18/x/y/index.json
+
+```json
+{
+  "cell": "139138/89519",
+  "photos": [
+    { "id": "7f3c…", "kind": "fire_hydrant", "lat": 49.45395, "lon": 11.07755,
+      "accuracy": 5, "bearing": 20, "date": "2026-12-05", "w": 1600, "h": 1200 }
+  ]
+}
+```
+
+| Feld | Bedeutung |
+|---|---|
+| `kind` | `fire_hydrant`, `defibrillator` oder `fire_station` |
+| `lat`, `lon` | GPS-Position des Fotos (6 Nachkommastellen) |
+| `accuracy` | GPS-Genauigkeit in Metern (optional) |
+| `bearing` | Blickrichtung in Grad, 0 = Nord (optional) |
+| `date` | Aufnahmedatum ohne Uhrzeit (optional) |
+| `w`, `h` | Anzeigegröße in Pixeln (Ausrichtung berücksichtigt) |
+
+Nicht enthalten, nirgends: Fotograf, Uhrzeit, Kamera, Gerät.
+
+## Regeln für die Bilddatei
+
+Der Builder veröffentlicht **nichts**, sobald ein einziges Foto eine Regel verletzt:
+
+- JPEG, längste Kante 640 bis 2048 px.
+- EXIF enthält **nur**: Ausrichtung (IFD0) und GPS-Breite, -Länge, -Genauigkeit, -Blickrichtung, -Datum. GPS-Position ist Pflicht.
+- Kein EXIF-Kamerabereich (Kamera, Objektiv, Uhrzeit, Seriennummer), kein eingebettetes Vorschaubild (IFD1), kein XMP, kein IPTC, keine Kommentare, keine Zweitbilder (MPF), keine Daten nach dem Bildende.
+- Erlaubt sind außerdem JFIF-, ICC-Farbprofil- und Adobe-Segmente (keine Personendaten).
+
+`packages/core/jpeg-exif.js` enthält Prüfung (`checkPhotoMetadata`) und Bereinigung (`rewriteJpeg` + `buildExifSegment`), die auch das Aufnahme-Werkzeug nutzen wird.
+
+## Quellordner für den Builder
+
+```
+publisher.json                 { "publisher", "contact", "license", "licenseUrl"?, "test"? }
+photos/fire_hydrant/*.jpg
+photos/defibrillator/*.jpg
+photos/fire_station/*.jpg
+```
+
+```bash
+node packages/builder/cli.js <quellordner> <zielordner>
+```
+
+Der Zielordner wird bei jedem Lauf vollständig neu geschrieben, gelöschte Fotos verschwinden. Ein fremder, nicht leerer Ordner wird nicht angetastet.
+
+## Registry
+
+`registry/publishers.json` listet bekannte Verzeichnisse mit Basis-URL und Gebiet (`bbox`). Apps laden nur die Manifeste der Verzeichnisse, deren Gebiet den Kartenausschnitt berührt. Neue Verzeichnisse per Pull Request.
+
+## Abruf durch Apps (Reader)
+
+`packages/reader/index.js` (ES-Modul ohne Abhängigkeiten):
+
+```js
+import { PhotoReader } from './packages/reader/index.js';
+
+const reader = new PhotoReader({ registryUrl: 'https://frnkmrz.github.io/open-object-photos/registry/publishers.json' });
+await reader.loadManifestsFor([west, south, east, north]);
+reader.hasPhotosNear({ lat, lon, kind: 'fire_hydrant' });             // ohne Abruf
+const hits = await reader.photosNear({ lat, lon, kind: 'fire_hydrant' });
+// [{ distanceM, directionDeg, thumbUrl, imageUrl, date, accuracyM, photoBearingDeg, publisher, license, licenseUrl, contact, … }]
+```
+
+- Treffer im Umkreis von 30 m (`radiusM`), nächstes zuerst.
+- Geladen werden die Zellen im Umkreis von 100 m (`fetchRadiusM`, höchstens 150 m), aber nur solche mit Fotos laut Manifest.
+- Die Position wird nie übertragen; Abrufe ohne Cookies und Referrer.

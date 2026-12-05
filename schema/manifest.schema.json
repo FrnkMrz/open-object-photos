@@ -1,0 +1,45 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://frnkmrz.github.io/open-object-photos/schema/manifest.schema.json",
+  "title": "open-object-photos: Manifest eines Fotoverzeichnisses",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["format", "publisher", "contact", "license", "zoom", "bbox", "updated", "cells"],
+  "properties": {
+    "format": { "const": "open-object-photos/1" },
+    "publisher": { "type": "string", "minLength": 2, "maxLength": 120, "description": "Veröffentlichende Stelle, erscheint als Urheber" },
+    "contact": { "type": "string", "minLength": 3, "maxLength": 200, "description": "Mail-Adresse oder URL für Meldungen" },
+    "license": { "type": "string", "minLength": 2, "maxLength": 60, "description": "SPDX-Kennung der Bildlizenz, z. B. CC0-1.0" },
+    "licenseUrl": { "type": "string", "pattern": "^https://" },
+    "test": { "type": "boolean", "description": "true: Testdaten, Apps zeigen sie nur auf ausdrücklichen Wunsch" },
+    "zoom": { "const": 18 },
+    "bbox": {
+      "type": "array",
+      "description": "[west, süd, ost, nord] aller Fotopositionen",
+      "prefixItems": [
+        { "type": "number", "minimum": -180, "maximum": 180 },
+        { "type": "number", "minimum": -90, "maximum": 90 },
+        { "type": "number", "minimum": -180, "maximum": 180 },
+        { "type": "number", "minimum": -90, "maximum": 90 }
+      ],
+      "minItems": 4,
+      "maxItems": 4
+    },
+    "updated": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d+)?Z$" },
+    "cells": {
+      "type": "object",
+      "description": "Zellen mit Fotos: Schlüssel \"x/y\" (Zoom 18), Wert = Anzahl je Art",
+      "propertyNames": { "pattern": "^\\d+/\\d+$" },
+      "additionalProperties": {
+        "type": "object",
+        "minProperties": 1,
+        "additionalProperties": false,
+        "properties": {
+          "fire_hydrant": { "type": "integer", "minimum": 1 },
+          "defibrillator": { "type": "integer", "minimum": 1 },
+          "fire_station": { "type": "integer", "minimum": 1 }
+        }
+      }
+    }
+  }
+}

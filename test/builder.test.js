@@ -1,0 +1,126 @@
+import Ajv2020 from 'ajv/dist/2020.js';
+import { mkdtemp, mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { buildDirectory, BuildError } from '../packages/builder/build.js';
+import { checkPhotoMetadata } from '../packages/core/jpeg-exif.js';
+import { gpsJpeg, plainJpeg } from './helpers.js';
+
+const ajv = new Ajv2020({ allErrors: true, strict: false });
+const schema = async (name) => JSON.parse(await readFile(new URL(`../schema/${name}`, import.meta.url), 'utf8'));
+
+let dir;
+beforeEach(async () => {
+  dir = await mkdtemp(path.join(tmpdir(), 'oop-build-'));
+});
+afterEach(async () => {
+  await rm(dir, { recursive: true, force: true });
+});
+
+async function source(photos, publisher = { publisher: 'FF Test', contact: 'test@example.org', license: 'CC0-1.0' }) {
+  const src = path.join(dir, 'src');
+  await mkdir(src, { recursive: true });
+  await writeFile(path.join(src, 'publisher.json'), JSON.stringify(publisher));
+  for (const [rel, bytes] of Object.entries(photos)) {
+    await mkdir(path.dirname(path.join(src, 'photos', rel)), { recursive: true });
+    await writeFile(path.join(src, 'photos', rel), bytes);
+  }
+  return src;
+}
+
+describe('Builder', () => {
+  it('baut ein schema-gültiges Verzeichnis', async () => {
+    const src = await source({
+      'fire_hydrant/a.jpg': await gpsJpeg({ lat: 49.4539, lon: 11.0775, accuracyM: 4, bearingDeg: 200, date: '2027-01-14' }),
+      'fire_hydrant/b.jpg': await gpsJpeg({ lat: 49.45401, lon: 11.0776 }, [800, 600], { r: 10, g: 200, b: 10 }),
+      'defibrillator/c.jpg': await gpsJpeg({ lat: 49.4560, lon: 11.0800, orientation: 6 }, [800, 600], { r: 10, g: 10, b: 200 })
+    });
+    const out = path.join(dir, 'out');
+    const { manifest, photoCount } = await buildDirectory({ sourceDir: src, outDir: out, now: new Date('2027-01-15T18:00:00Z') });
+    expect(photoCount).toBe(3);
+
+    const validManifest = ajv.compile(await schema('manifest.schema.json'));
+    expect(validManifest(manifest), JSON.stringify(validManifest.errors)).toBe(true);
+    expect(manifest.updated).toBe('2027-01-15T18:00:00Z');
+
+    const validCell = ajv.compile(await schema('cell-index.schema.json'));
+    let total = 0;
+    for (const key of Object.keys(manifest.cells)) {
+      const cellDir = path.join(out, 'z18', ...key.split('/'));
+      const index = JSON.parse(await readFile(path.join(cellDir, 'index.json'), 'utf8'));
+      expect(validCell(index), JSON.stringify(validCell.errors)).toBe(true);
+      for (const p of index.photos) {
+        total++;
+        const jpg = new Uint8Array(await readFile(path.join(cellDir, `${p.id}.jpg`)));
+        expect(checkPhotoMetadata(jpg).ok).toBe(true); // GPS bleibt, sonst nichts
+        const files = await readdir(cellDir);
+        expect(files).toContain(`${p.id}.thumb.webp`);
+        if (p.kind === 'defibrillator') expect([p.w, p.h]).toEqual([600, 800]); // Ausrichtung 6
+      }
+    }
+    expect(total).toBe(3);
+  });
+
+  it('bricht bei einem einzigen unsauberen Foto komplett ab und schreibt nichts', async () => {
+    const src = await source({
+      'fire_hydrant/gut.jpg': await gpsJpeg({ lat: 49.4539, lon: 11.0775 }),
+      'fire_hydrant/ohne-gps.jpg': await plainJpeg()
+    });
+    const out = path.join(dir, 'out');
+    await expect(buildDirectory({ sourceDir: src, outDir: out })).rejects.toThrow(BuildError);
+    await expect(readdir(out)).rejects.toThrow();
+  });
+
+  it('meldet unbekannte Arten, falsche Dateitypen und Dubletten', async () => {
+    const same = await gpsJpeg({ lat: 49.4539, lon: 11.0775 });
+    const src = await source({
+      'hydrant/x.jpg': same,
+      'fire_hydrant/a.jpg': same,
+      'fire_hydrant/b.jpg': same,
+      'fire_hydrant/notiz.txt': new TextEncoder().encode('x')
+    });
+    const err = await buildDirectory({ sourceDir: src, outDir: path.join(dir, 'out') }).catch((e) => e);
+    expect(err).toBeInstanceOf(BuildError);
+    const all = err.problems.join('\n');
+    expect(all).toMatch(/photos\/hydrant: unbekannte Art/);
+    expect(all).toMatch(/notiz\.txt: nur JPEG/);
+    expect(all).toMatch(/gleiche Datei/);
+  });
+
+  it('prüft publisher.json', async () => {
+    const src = await source({ 'fire_hydrant/a.jpg': await gpsJpeg({ lat: 49.4539, lon: 11.0775 }) }, { publisher: 'X', name: 'y' });
+    const err = await buildDirectory({ sourceDir: src, outDir: path.join(dir, 'out') }).catch((e) => e);
+    expect(err.problems.join('\n')).toMatch(/publisher.*contact|"contact"/);
+    expect(err.problems.join('\n')).toMatch(/unbekanntes Feld "name"/);
+  });
+
+  it('lehnt zu kleine Bilder ab', async () => {
+    const src = await source({ 'fire_hydrant/a.jpg': await gpsJpeg({ lat: 49.4539, lon: 11.0775 }, [320, 240]) });
+    const err = await buildDirectory({ sourceDir: src, outDir: path.join(dir, 'out') }).catch((e) => e);
+    expect(err.problems.join()).toMatch(/zu klein/);
+  });
+
+  it('löscht keinen fremden Zielordner', async () => {
+    const src = await source({ 'fire_hydrant/a.jpg': await gpsJpeg({ lat: 49.4539, lon: 11.0775 }) });
+    const out = path.join(dir, 'fremd');
+    await mkdir(out);
+    await writeFile(path.join(out, 'wichtig.txt'), 'bleibt');
+    await expect(buildDirectory({ sourceDir: src, outDir: out })).rejects.toThrow(/nicht leer/);
+    expect(await readFile(path.join(out, 'wichtig.txt'), 'utf8')).toBe('bleibt');
+    await expect(buildDirectory({ sourceDir: src, outDir: src })).rejects.toThrow(/überschneidet/);
+  });
+
+  it('entfernt gelöschte Fotos beim nächsten Lauf', async () => {
+    const a = await gpsJpeg({ lat: 49.4539, lon: 11.0775 });
+    const src = await source({ 'fire_hydrant/a.jpg': a, 'fire_hydrant/b.jpg': await gpsJpeg({ lat: 49.47, lon: 11.1 }, [800, 600], { r: 1, g: 2, b: 3 }) });
+    const out = path.join(dir, 'out');
+    await buildDirectory({ sourceDir: src, outDir: out });
+    await rm(path.join(src, 'photos/fire_hydrant/b.jpg'));
+    const { manifest } = await buildDirectory({ sourceDir: src, outDir: out });
+    expect(Object.keys(manifest.cells)).toHaveLength(1);
+    const cellsOnDisk = [];
+    for (const x of await readdir(path.join(out, 'z18'))) for (const y of await readdir(path.join(out, 'z18', x))) cellsOnDisk.push(`${x}/${y}`);
+    expect(cellsOnDisk).toEqual(Object.keys(manifest.cells));
+  });
+});

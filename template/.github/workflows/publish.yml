@@ -1,0 +1,49 @@
+# Baut das Fotoverzeichnis und veröffentlicht es über GitHub Pages.
+# Die Pages-Ausgabe ist ein Artefakt ohne Git-Geschichte; die Fotos selbst liegen aber in diesem Repo.
+name: Fotoverzeichnis veröffentlichen
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: source
+      - uses: actions/checkout@v4
+        with:
+          repository: FrnkMrz/open-object-photos
+          ref: main
+          path: tool
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci --omit=dev
+        working-directory: tool
+      - run: node tool/packages/builder/cli.js source public
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: public
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
