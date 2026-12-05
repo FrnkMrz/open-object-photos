@@ -197,7 +197,7 @@ Hinter `Config.photos.enabled` (Notbremse, zunächst aus):
 
 1. **Einstellung „Objektfotos“** (aus), Speicherschlüssel `ofm_photos`. Beim Einschalten kurzer Hinweis: welche Hosts, was sie sehen (IP-Adresse und die 100-m-Zelle beim Ansehen).
 2. **Manifeste:** ab Zoom 15 die Manifeste der Wehren laden, deren Gebiet im Ausschnitt liegt.
-3. **Popup am Hydranten/AED/Wache:** Liegen laut Manifest Fotos dieser Art in der Nähe, Knopf „Fotos in der Nähe“. Sonst nichts.
+3. **Popup am Hydranten/AED/Wache:** Liegen laut Manifest Fotos dieser Art in der Nähe, Knopf „Fotos in der Nähe“. Sonst nichts. Die Bilder werden erst beim Tipp auf den Knopf geladen (entschieden 05.12.2026: Knopf als Standard). Eine Einstellung „Fotos sofort laden“ (aus, widerrufbar) kann sie später direkt im Popup zeigen; erst dieser Abruf verrät dem Host das 100-m-Feld.
 4. **Knopf „Fotos hier“** (nur mit eingeschalteter Funktion, neben dem Standort-Knopf): sucht um die eigene GPS-Position.
 5. **Fotodialog** über `registerDialog()`: Vorschau, voll beim Antippen, Wischen, Abstand und Richtung, Datum, Herausgeber, Lizenz, „Foto melden“. In der Karte ein Pfeil für Aufnahmeort und Blickrichtung. Mobil bildschirmfüllend.
 6. **„Fotos für dieses Gebiet speichern“** im Menü, mit Größe vorab und Löschknopf.
