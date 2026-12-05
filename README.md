@@ -2,7 +2,17 @@
 
 Offene Objektfotos für Hydranten, Defibrillatoren und Feuerwachen, zugeordnet nur über die GPS-Position.
 
-> **Status: Planung.** Noch kein lauffähiger Code. Der vollständige Plan steht in [docs/plan.md](docs/plan.md).
+> **Status: Phase 1.** Format, Builder und Reader laufen; Aufnahme- und Prüf-Werkzeug folgen. Noch keine echten Fotos veröffentlichen.
+> Plan: [docs/plan.md](docs/plan.md) · Format: [docs/format.md](docs/format.md) · Demo mit Testdaten: <https://frnkmrz.github.io/open-object-photos/>
+
+## Entwicklung
+
+```bash
+npm install
+npm test                  # Vitest
+npm run make:test-photos  # synthetische Testfotos neu erzeugen
+npm run build:site        # Demo-Seite, Reader, Schemas, Registry und Testverzeichnis nach dist/site
+```
 
 ## Worum es geht
 
@@ -16,20 +26,21 @@ Vor Ort liegt Schnee oder Laub, der Unterflurhydrant ist nicht zu sehen. Eine Ka
 - **Datenschutz im Foto.** Hausnummern, Kfz-Kennzeichen, Namensschilder und Gesichter werden geschwärzt. Kameradaten, Seriennummer und Uhrzeit werden entfernt, die GPS-Position bleibt.
 - **Vier Augen.** Ein Foto wird erst veröffentlicht, wenn eine zweite Person es geprüft hat. Löschen entfernt es auch aus der veröffentlichten Geschichte.
 
-## Geplante Bausteine
+## Bausteine
 
-| Baustein | Zweck |
-|---|---|
-| `apps/capture/` | Aufnahme-Werkzeug im Browser: Art wählen, Foto mit GPS, schwärzen, Metadaten bereinigen |
-| `apps/review/` | Prüf-Werkzeug im Browser: zweite Person gibt frei |
-| `packages/builder/` | Erzeugt aus freigegebenen Fotos das statische Verzeichnis (Manifest, Zellen, Vorschauen) |
-| `packages/reader/` | JS-Bibliothek für Apps: Fotos in der Nähe einer Position finden |
-| `template/` | Vorlage-Repository für Feuerwehren |
-| `registry/` | Liste bekannter Verzeichnisse |
+| Baustein | Zweck | Stand |
+|---|---|---|
+| `packages/core/` | Zellen, Geometrie, EXIF lesen/prüfen/schreiben | Phase 1 ✓ |
+| `packages/builder/` | Erzeugt aus freigegebenen Fotos das statische Verzeichnis (Manifest, Zellen, Vorschauen) | Phase 1 ✓ |
+| `packages/reader/` | JS-Bibliothek für Apps: Fotos in der Nähe einer Position finden | Phase 1 ✓ |
+| `schema/`, `registry/` | JSON-Schemas, Liste bekannter Verzeichnisse | Phase 1 ✓ |
+| `template/` | Vorlage-Repository für Feuerwehren | Entwurf |
+| `apps/capture/` | Aufnahme-Werkzeug im Browser: Art wählen, Foto mit GPS, schwärzen, Metadaten bereinigen | Phase 2 |
+| `apps/review/` | Prüf-Werkzeug im Browser: zweite Person gibt frei | Phase 3 |
 
 ## English summary
 
-Open photos of fire hydrants, defibrillators and fire stations, matched only by GPS position. No OpenStreetMap tags, no central hosting: each fire brigade publishes a static photo directory (e.g. on GitHub Pages). Apps fetch only the ~100 m cells around a location; the exact position never leaves the device. House numbers, licence plates, name signs and faces are redacted; camera metadata is stripped, GPS is kept. Every photo is reviewed by a second person before publication. The project is in the planning stage; see [docs/plan.md](docs/plan.md) (German).
+Open photos of fire hydrants, defibrillators and fire stations, matched only by GPS position. No OpenStreetMap tags, no central hosting: each fire brigade publishes a static photo directory (e.g. on GitHub Pages). Apps fetch only the ~100 m cells around a location; the exact position never leaves the device. House numbers, licence plates, name signs and faces are redacted; camera metadata is stripped, GPS is kept. Every photo is reviewed by a second person before publication. Status: phase 1 (format, builder, reader, test directory). Capture and review tools follow. See [docs/plan.md](docs/plan.md) and [docs/format.md](docs/format.md) (German).
 
 ## Lizenz
 

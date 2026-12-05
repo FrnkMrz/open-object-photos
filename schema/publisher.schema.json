@@ -1,0 +1,15 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://frnkmrz.github.io/open-object-photos/schema/publisher.schema.json",
+  "title": "open-object-photos: Angaben der veröffentlichenden Stelle (publisher.json im Quellverzeichnis)",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["publisher", "contact", "license"],
+  "properties": {
+    "publisher": { "type": "string", "minLength": 2, "maxLength": 120 },
+    "contact": { "type": "string", "minLength": 3, "maxLength": 200 },
+    "license": { "type": "string", "minLength": 2, "maxLength": 60 },
+    "licenseUrl": { "type": "string", "pattern": "^https://" },
+    "test": { "type": "boolean" }
+  }
+}

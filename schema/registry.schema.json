@@ -1,0 +1,35 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://frnkmrz.github.io/open-object-photos/schema/registry.schema.json",
+  "title": "open-object-photos: Liste bekannter Fotoverzeichnisse",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["format", "publishers"],
+  "properties": {
+    "format": { "const": "open-object-photos-registry/1" },
+    "publishers": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["name", "url", "bbox"],
+        "properties": {
+          "name": { "type": "string", "minLength": 2, "maxLength": 120 },
+          "url": { "type": "string", "pattern": "^https://.+/$", "description": "Basis-URL des Verzeichnisses (mit / am Ende), dort liegt manifest.json" },
+          "bbox": {
+            "type": "array",
+            "prefixItems": [
+              { "type": "number", "minimum": -180, "maximum": 180 },
+              { "type": "number", "minimum": -90, "maximum": 90 },
+              { "type": "number", "minimum": -180, "maximum": 180 },
+              { "type": "number", "minimum": -90, "maximum": 90 }
+            ],
+            "minItems": 4,
+            "maxItems": 4
+          },
+          "test": { "type": "boolean" }
+        }
+      }
+    }
+  }
+}

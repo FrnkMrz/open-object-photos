@@ -1,0 +1,233 @@
+/**
+ * Builder: freigegebene Fotos → statisches Verzeichnis.
+ *
+ * Quelle:
+ *   <quelle>/publisher.json                Angaben der veröffentlichenden Stelle
+ *   <quelle>/photos/<art>/<name>.jpg       Fotos, Art = fire_hydrant | defibrillator | fire_station
+ *
+ * Ziel (wird vollständig neu geschrieben):
+ *   <ziel>/manifest.json
+ *   <ziel>/z18/<x>/<y>/index.json
+ *   <ziel>/z18/<x>/<y>/<id>.jpg            Original, unverändert (GPS bleibt)
+ *   <ziel>/z18/<x>/<y>/<id>.thumb.webp     Vorschau ohne Metadaten
+ *
+ * Jedes Foto muss die Metadaten-Regeln erfüllen (checkPhotoMetadata). Ein einziger Fehler bricht
+ * den ganzen Lauf ab, damit nie ein Teilbestand mit unsauberen Fotos veröffentlicht wird.
+ */
+import { createHash } from 'node:crypto';
+import { mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import path from 'node:path';
+import sharp from 'sharp';
+import {
+  CELL_ZOOM,
+  FORMAT,
+  KINDS,
+  MAX_LONG_EDGE_PX,
+  MIN_LONG_EDGE_PX,
+  THUMB_LONG_EDGE_PX
+} from '../core/constants.js';
+import { cellKey, cellOf } from '../core/geo.js';
+import { checkPhotoMetadata } from '../core/jpeg-exif.js';
+
+export class BuildError extends Error {
+  constructor(message, problems = []) {
+    super(message);
+    this.problems = problems;
+  }
+}
+
+const round = (v, digits) => Math.round(v * 10 ** digits) / 10 ** digits;
+
+/** Prüft publisher.json (ohne Schema-Bibliothek, damit der Builder schlank bleibt). */
+export function validatePublisher(p) {
+  const problems = [];
+  const str = (k, min, max) => {
+    if (typeof p?.[k] !== 'string' || p[k].trim().length < min || p[k].length > max) problems.push(`publisher.json: "${k}" fehlt oder ist ungültig`);
+  };
+  str('publisher', 2, 120);
+  str('contact', 3, 200);
+  str('license', 2, 60);
+  if (p?.licenseUrl !== undefined && !/^https:\/\//.test(p.licenseUrl)) problems.push('publisher.json: "licenseUrl" muss mit https:// beginnen');
+  if (p?.test !== undefined && typeof p.test !== 'boolean') problems.push('publisher.json: "test" muss true/false sein');
+  const known = new Set(['publisher', 'contact', 'license', 'licenseUrl', 'test']);
+  for (const k of Object.keys(p || {})) if (!known.has(k)) problems.push(`publisher.json: unbekanntes Feld "${k}"`);
+  return problems;
+}
+
+/**
+ * Prüft ein einzelnes Foto und liefert den Verzeichniseintrag.
+ * @param {Uint8Array} bytes
+ * @param {string} kind
+ */
+export function inspectPhoto(bytes, kind) {
+  const { ok, errors, meta } = checkPhotoMetadata(bytes);
+  const problems = [...errors];
+  if (!KINDS.includes(kind)) problems.push(`Unbekannte Art "${kind}"`);
+  if (meta) {
+    const { width, height } = meta.jpeg;
+    const longEdge = Math.max(width, height);
+    if (longEdge < MIN_LONG_EDGE_PX) problems.push(`Bild zu klein (${width}×${height}, mindestens ${MIN_LONG_EDGE_PX} px)`);
+    if (longEdge > MAX_LONG_EDGE_PX) problems.push(`Bild zu groß (${width}×${height}, höchstens ${MAX_LONG_EDGE_PX} px)`);
+  }
+  if (!ok || problems.length) return { problems };
+
+  // Ausrichtung 5–8: Bild ist um 90° gedreht gespeichert, angezeigt werden Breite und Höhe vertauscht.
+  const swap = meta.orientation >= 5 && meta.orientation <= 8;
+  const id = createHash('sha256').update(bytes).digest('hex').slice(0, 16);
+  const entry = {
+    id,
+    kind,
+    lat: round(meta.lat, 6),
+    lon: round(meta.lon, 6),
+    ...(Number.isFinite(meta.accuracyM) ? { accuracy: round(meta.accuracyM, 1) } : {}),
+    ...(Number.isFinite(meta.bearingDeg) ? { bearing: round(meta.bearingDeg % 360, 1) } : {}),
+    ...(meta.date ? { date: meta.date } : {}),
+    w: swap ? meta.jpeg.height : meta.jpeg.width,
+    h: swap ? meta.jpeg.width : meta.jpeg.height
+  };
+  return { problems: [], entry };
+}
+
+/**
+ * Schutz vor versehentlichem Löschen: Das Ziel darf nicht die Quelle enthalten oder in ihr liegen,
+ * und ein vorhandener Ordner muss leer sein oder ein früheres Ergebnis (manifest.json) enthalten.
+ */
+async function assertSafeOutDir(sourceDir, outDir) {
+  const src = path.resolve(sourceDir);
+  const out = path.resolve(outDir);
+  const inside = (a, b) => a === b || a.startsWith(b + path.sep);
+  if (inside(src, out) || inside(out, src)) throw new BuildError(`Zielordner ${outDir} überschneidet sich mit der Quelle`);
+  let names;
+  try {
+    names = await readdir(out);
+  } catch {
+    return; // existiert noch nicht
+  }
+  const visible = names.filter((n) => !n.startsWith('.'));
+  if (visible.length && !visible.includes('manifest.json')) {
+    throw new BuildError(`Zielordner ${outDir} ist nicht leer und enthält kein früheres Verzeichnis (manifest.json); nichts gelöscht`);
+  }
+}
+
+async function listPhotos(sourceDir) {
+  const photosDir = path.join(sourceDir, 'photos');
+  const found = [];
+  const problems = [];
+  let kindsDirs;
+  try {
+    kindsDirs = await readdir(photosDir, { withFileTypes: true });
+  } catch {
+    throw new BuildError(`Ordner fehlt: ${photosDir}`);
+  }
+  for (const d of kindsDirs) {
+    if (d.name.startsWith('.')) continue;
+    if (!d.isDirectory()) {
+      problems.push(`photos/${d.name}: Dateien gehören in einen Unterordner je Art (${KINDS.join(', ')})`);
+      continue;
+    }
+    if (!KINDS.includes(d.name)) {
+      problems.push(`photos/${d.name}: unbekannte Art (erlaubt: ${KINDS.join(', ')})`);
+      continue;
+    }
+    for (const f of await readdir(path.join(photosDir, d.name), { withFileTypes: true })) {
+      if (f.name.startsWith('.')) continue;
+      const rel = `photos/${d.name}/${f.name}`;
+      if (!f.isFile() || !/\.jpe?g$/i.test(f.name)) {
+        problems.push(`${rel}: nur JPEG-Dateien erlaubt`);
+        continue;
+      }
+      found.push({ rel, kind: d.name, file: path.join(photosDir, d.name, f.name) });
+    }
+  }
+  found.sort((a, b) => a.rel.localeCompare(b.rel));
+  return { found, problems };
+}
+
+/**
+ * Baut das Verzeichnis.
+ * @param {{ sourceDir:string, outDir:string, now?:Date, log?:(msg:string)=>void }} options
+ * @returns {Promise<{ manifest:object, photoCount:number, cellCount:number }>}
+ */
+export async function buildDirectory({ sourceDir, outDir, now = new Date(), log = () => {} }) {
+  let publisher;
+  try {
+    publisher = JSON.parse(await readFile(path.join(sourceDir, 'publisher.json'), 'utf8'));
+  } catch (e) {
+    throw new BuildError(`publisher.json fehlt oder ist kein gültiges JSON (${e.message})`);
+  }
+  const problems = validatePublisher(publisher);
+
+  const { found, problems: listProblems } = await listPhotos(sourceDir);
+  problems.push(...listProblems);
+
+  const entries = [];
+  const seen = new Map();
+  for (const p of found) {
+    const bytes = new Uint8Array(await readFile(p.file));
+    const result = inspectPhoto(bytes, p.kind);
+    if (result.problems.length) {
+      problems.push(...result.problems.map((msg) => `${p.rel}: ${msg}`));
+      continue;
+    }
+    if (seen.has(result.entry.id)) {
+      problems.push(`${p.rel}: gleiche Datei wie ${seen.get(result.entry.id)}`);
+      continue;
+    }
+    seen.set(result.entry.id, p.rel);
+    entries.push({ ...result.entry, file: p.file, bytes });
+  }
+
+  if (problems.length) throw new BuildError(`${problems.length} Problem(e), nichts veröffentlicht`, problems);
+  if (!entries.length) throw new BuildError('Keine Fotos gefunden');
+
+  // Ziel vollständig neu schreiben: gelöschte Fotos verschwinden.
+  await assertSafeOutDir(sourceDir, outDir);
+  await rm(outDir, { recursive: true, force: true });
+  await mkdir(outDir, { recursive: true });
+
+  const cells = new Map();
+  for (const e of entries) {
+    const key = cellKey(cellOf(e.lat, e.lon, CELL_ZOOM));
+    if (!cells.has(key)) cells.set(key, []);
+    cells.get(key).push(e);
+  }
+
+  const manifestCells = {};
+  for (const [key, list] of [...cells].sort(([a], [b]) => a.localeCompare(b))) {
+    const dir = path.join(outDir, `z${CELL_ZOOM}`, ...key.split('/'));
+    await mkdir(dir, { recursive: true });
+    list.sort((a, b) => a.id.localeCompare(b.id));
+    const counts = {};
+    for (const e of list) {
+      counts[e.kind] = (counts[e.kind] || 0) + 1;
+      await writeFile(path.join(dir, `${e.id}.jpg`), e.bytes);
+      await sharp(e.bytes)
+        .rotate()
+        .resize(THUMB_LONG_EDGE_PX, THUMB_LONG_EDGE_PX, { fit: 'inside', withoutEnlargement: true })
+        .webp({ quality: 72 })
+        .toFile(path.join(dir, `${e.id}.thumb.webp`));
+    }
+    const index = { cell: key, photos: list.map(({ file, bytes, ...rest }) => rest) };
+    await writeFile(path.join(dir, 'index.json'), JSON.stringify(index) + '\n');
+    manifestCells[key] = counts;
+    log(`z${CELL_ZOOM}/${key}: ${list.length} Foto(s)`);
+  }
+
+  const lats = entries.map((e) => e.lat);
+  const lons = entries.map((e) => e.lon);
+  const manifest = {
+    format: FORMAT,
+    publisher: publisher.publisher.trim(),
+    contact: publisher.contact.trim(),
+    license: publisher.license.trim(),
+    ...(publisher.licenseUrl ? { licenseUrl: publisher.licenseUrl } : {}),
+    ...(publisher.test ? { test: true } : {}),
+    zoom: CELL_ZOOM,
+    bbox: [Math.min(...lons), Math.min(...lats), Math.max(...lons), Math.max(...lats)],
+    updated: now.toISOString().replace(/\.\d{3}Z$/, 'Z'),
+    cells: manifestCells
+  };
+  await writeFile(path.join(outDir, 'manifest.json'), JSON.stringify(manifest, null, 2) + '\n');
+
+  return { manifest, photoCount: entries.length, cellCount: cells.size };
+}
