@@ -169,4 +169,10 @@ describe('PhotoReader', () => {
     expect(photos).toHaveLength(1);
     expect(() => parseCellIndex({ cell: '9/9', photos: [] }, '1/2')).toThrow();
   });
+
+  it('leeres Verzeichnis (ohne bbox) ist gültig, fehlende bbox bei Zellen nicht', () => {
+    const base = { format: 'open-object-photos/1', publisher: 'FF', contact: 'x@y.z', license: 'CC0-1.0', zoom: 18, updated: '2027-01-01T00:00:00Z' };
+    expect(parseManifest({ ...base, cells: {} })).toMatchObject({ bbox: null, cells: new Map() });
+    expect(() => parseManifest({ ...base, cells: { '1/2': { fire_hydrant: 1 } } })).toThrow(/bbox/);
+  });
 });

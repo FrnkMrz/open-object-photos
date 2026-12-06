@@ -55,7 +55,7 @@ try {
     process.exit(1);
   }
 
-  const { manifest, photoCount, cellCount } = await buildDirectory({ sourceDir, outDir, log: (m) => console.log(m) });
+  const { manifest, photoCount, cellCount } = await buildDirectory({ sourceDir, outDir, log: (m) => console.log(m), allowEmpty: true });
   await writeFile(path.join(outDir, '.nojekyll'), '');
   await writeFile(
     path.join(outDir, 'README.md'),

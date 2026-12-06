@@ -5,7 +5,8 @@
 #      Person aus reviewers.json gekommen sein (oder unter die Selbstfreigabe-Ausnahme fallen).
 #   2. Builder: Metadaten-Regeln, Zellen, Vorschaubilder.
 #   3. Erzwungener Push eines einzigen Commits ohne Vorgänger ins öffentliche Repo: Gelöschte Fotos
-#      sind dort danach wirklich weg (keine Geschichte).
+#      sind dort danach wirklich weg (keine Geschichte). Ohne Fotos wird ein leeres Verzeichnis
+#      veröffentlicht, damit auch das Löschen des letzten Fotos ankommt.
 #
 # Einrichtung (einmalig):
 #   - Variable  PUBLIC_REPO   z. B. ff-rollhofen/fotos (Standard: <konto>/fotos)
@@ -36,29 +37,21 @@ jobs:
         with:
           path: source
           fetch-depth: 0 # volle Geschichte: letzter Commit je Foto
-      - name: Fotos vorhanden?
-        id: count
-        run: echo "n=$(find source/photos -type f -iname '*.jp*g' | wc -l)" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@v4
-        if: steps.count.outputs.n != '0'
         with:
           repository: FrnkMrz/open-object-photos
           ref: main
           path: tool
       - uses: actions/setup-node@v4
-        if: steps.count.outputs.n != '0'
         with:
           node-version: 22
       - run: npm ci --omit=dev
-        if: steps.count.outputs.n != '0'
         working-directory: tool
       - name: Freigaben prüfen und bauen
-        if: steps.count.outputs.n != '0'
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: node tool/packages/publish/cli.js source "$RUNNER_TEMP/public" --repo "${{ github.repository }}"
       - name: Ins öffentliche Repo schieben
-        if: steps.count.outputs.n != '0'
         env:
           DEPLOY_KEY: ${{ secrets.FOTOS_DEPLOY_KEY }}
         run: |

@@ -36,8 +36,9 @@ function withSlash(url) {
 export function parseManifest(json) {
   if (!json || json.format !== FORMAT) throw new Error(`Unbekanntes Format: ${json?.format}`);
   if (json.zoom !== CELL_ZOOM) throw new Error(`Unerwartete Zoomstufe: ${json.zoom}`);
-  if (!isBbox(json.bbox)) throw new Error('Manifest: bbox ungültig');
   if (!json.cells || typeof json.cells !== 'object') throw new Error('Manifest: cells fehlt');
+  const empty = Object.keys(json.cells).length === 0;
+  if (!(empty && json.bbox === undefined) && !isBbox(json.bbox)) throw new Error('Manifest: bbox ungültig');
   for (const t of ['publisher', 'contact', 'license']) {
     if (typeof json[t] !== 'string' || !json[t]) throw new Error(`Manifest: ${t} fehlt`);
   }
@@ -54,7 +55,7 @@ export function parseManifest(json) {
     license: json.license,
     licenseUrl: typeof json.licenseUrl === 'string' && json.licenseUrl.startsWith('https://') ? json.licenseUrl : null,
     test: json.test === true,
-    bbox: json.bbox,
+    bbox: json.bbox ?? null, // null = leeres Verzeichnis
     updated: json.updated,
     cells
   };

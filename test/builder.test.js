@@ -123,4 +123,21 @@ describe('Builder', () => {
     for (const x of await readdir(path.join(out, 'z18'))) for (const y of await readdir(path.join(out, 'z18', x))) cellsOnDisk.push(`${x}/${y}`);
     expect(cellsOnDisk).toEqual(Object.keys(manifest.cells));
   });
+
+  it('ohne Fotos: Fehler, mit allowEmpty ein leeres, schema-gültiges Verzeichnis (letztes Foto gelöscht)', async () => {
+    const src = await source({ 'fire_hydrant/a.jpg': await gpsJpeg({ lat: 49.4539, lon: 11.0775 }) });
+    const out = path.join(dir, 'out');
+    await buildDirectory({ sourceDir: src, outDir: out });
+    await rm(path.join(src, 'photos/fire_hydrant/a.jpg'));
+    await expect(buildDirectory({ sourceDir: src, outDir: out })).rejects.toThrow(/Keine Fotos/);
+    const { manifest, photoCount } = await buildDirectory({ sourceDir: src, outDir: out, allowEmpty: true });
+    expect(photoCount).toBe(0);
+    expect(manifest.cells).toEqual({});
+    expect(manifest).not.toHaveProperty('bbox');
+    const validManifest = new Ajv2020({ strict: false }).compile(await schema('manifest.schema.json'));
+    expect(validManifest(manifest), JSON.stringify(validManifest.errors)).toBe(true);
+    expect(await readdir(out)).toEqual(['manifest.json']); // alte Zelle weg
+    // bbox fehlt bei Zellen: ungültig
+    expect(validManifest({ ...manifest, cells: { '1/2': { fire_hydrant: 1 } } })).toBe(false);
+  });
 });

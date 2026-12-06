@@ -145,10 +145,12 @@ export async function listPhotos(sourceDir) {
 
 /**
  * Baut das Verzeichnis.
- * @param {{ sourceDir:string, outDir:string, now?:Date, log?:(msg:string)=>void }} options
+ * allowEmpty: Ohne Fotos ein leeres Verzeichnis schreiben (Manifest ohne Zellen und ohne bbox), damit das
+ * Löschen des letzten Fotos auch veröffentlicht wird. Sonst ist „keine Fotos“ ein Fehler.
+ * @param {{ sourceDir:string, outDir:string, now?:Date, log?:(msg:string)=>void, allowEmpty?:boolean }} options
  * @returns {Promise<{ manifest:object, photoCount:number, cellCount:number }>}
  */
-export async function buildDirectory({ sourceDir, outDir, now = new Date(), log = () => {} }) {
+export async function buildDirectory({ sourceDir, outDir, now = new Date(), log = () => {}, allowEmpty = false }) {
   let publisher;
   try {
     publisher = JSON.parse(await readFile(path.join(sourceDir, 'publisher.json'), 'utf8'));
@@ -178,7 +180,7 @@ export async function buildDirectory({ sourceDir, outDir, now = new Date(), log 
   }
 
   if (problems.length) throw new BuildError(`${problems.length} Problem(e), nichts veröffentlicht`, problems);
-  if (!entries.length) throw new BuildError('Keine Fotos gefunden');
+  if (!entries.length && !allowEmpty) throw new BuildError('Keine Fotos gefunden');
 
   // Ziel vollständig neu schreiben: gelöschte Fotos verschwinden.
   await assertSafeOutDir(sourceDir, outDir);
@@ -223,7 +225,7 @@ export async function buildDirectory({ sourceDir, outDir, now = new Date(), log 
     ...(publisher.licenseUrl ? { licenseUrl: publisher.licenseUrl } : {}),
     ...(publisher.test ? { test: true } : {}),
     zoom: CELL_ZOOM,
-    bbox: [Math.min(...lons), Math.min(...lats), Math.max(...lons), Math.max(...lats)],
+    ...(entries.length ? { bbox: [Math.min(...lons), Math.min(...lats), Math.max(...lons), Math.max(...lats)] } : {}),
     updated: now.toISOString().replace(/\.\d{3}Z$/, 'Z'),
     cells: manifestCells
   };
