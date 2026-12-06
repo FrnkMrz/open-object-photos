@@ -35,12 +35,14 @@ Vor Ort liegt Schnee oder Laub, der Unterflurhydrant ist nicht zu sehen. Eine Ka
 | `packages/reader/` | JS-Bibliothek für Apps: Fotos in der Nähe einer Position finden | Phase 1 ✓ |
 | `schema/`, `registry/` | JSON-Schemas, Liste bekannter Verzeichnisse | Phase 1 ✓ |
 | `template/` | Vorlage-Repository für Feuerwehren | Entwurf |
-| `apps/capture/` | Aufnahme-Werkzeug im Browser: Art wählen, Foto mit GPS, schwärzen, Metadaten bereinigen | Phase 2 |
-| `apps/review/` | Prüf-Werkzeug im Browser: zweite Person gibt frei | Phase 3 |
+| `packages/redact/`, `apps/upload/` | Schwärzen und Bereinigen im Browser; Webseite zum Bearbeiten und Einreichen | Phase 2 |
+| `template/` fertig | Privates Quell-Repo mit Prüf-Check und Pflicht-Freigabe, Veröffentlichung ohne Geschichte | Phase 3 |
+| Hydrantenjäger-App | Aufnahme vor Ort mit denselben Modulen (eigenes Repo) | Phase 4 |
+| `apps/builder/` | Webseite: Ordner mit Fotos → fertiges Verzeichnis als ZIP, für eigenen Webspace | Phase 6 |
 
 ## English summary
 
-Open photos of fire hydrants, defibrillators and fire stations, matched only by GPS position. No OpenStreetMap tags, no central hosting: each fire brigade publishes a static photo directory (e.g. on GitHub Pages). Apps fetch only the ~100 m cells around a location; the exact position never leaves the device. House numbers, licence plates, name signs and faces are redacted; camera metadata is stripped, GPS is kept. Every photo is reviewed by a second person before publication. Status: phase 1 (format, builder, reader, test directory). Capture and review tools follow. See [docs/plan.md](docs/plan.md) and [docs/format.md](docs/format.md) (German).
+Open photos of fire hydrants, defibrillators and fire stations, matched only by GPS position. No OpenStreetMap tags, no central hosting: each fire brigade publishes a static photo directory (e.g. on GitHub Pages). Apps fetch only the ~100 m cells around a location; the exact position never leaves the device. House numbers, licence plates, name signs and faces are redacted; camera metadata is stripped, GPS is kept. Every photo is reviewed by a second person before publication. Status: phase 1 (format, builder, reader, test directory). Redaction/upload page, publisher template, Hydrantenjäger integration and a browser-based builder follow. See [docs/plan.md](docs/plan.md) and [docs/format.md](docs/format.md) (German).
 
 ## Lizenz
 
