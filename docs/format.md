@@ -37,6 +37,7 @@ Schemas: [manifest](../schema/manifest.schema.json), [Zellindex](../schema/cell-
 - `cells` nennt nur Zellen, in denen Fotos liegen, mit Anzahl je Art. Damit weiß eine App ohne weiteren Abruf, ob es in der Nähe Fotos gibt, und fragt leere Zellen nie an.
 - `test: true` markiert Testdaten. Apps zeigen sie nur auf ausdrücklichen Wunsch.
 - `contact` ist der Meldeweg (Mail-Adresse oder URL).
+- Ein leeres Verzeichnis (alle Fotos gelöscht) hat `"cells": {}` und kein `bbox`. Sobald es Zellen gibt, ist `bbox` Pflicht.
 
 ## z18/x/y/index.json
 
