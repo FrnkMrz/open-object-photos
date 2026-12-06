@@ -2,7 +2,7 @@
 
 Offene Objektfotos für Hydranten, Defibrillatoren und Feuerwachen, zugeordnet nur über die GPS-Position.
 
-> **Status: Phase 1.** Format, Builder und Reader laufen; Aufnahme- und Prüf-Werkzeug folgen. Noch keine echten Fotos veröffentlichen.
+> **Status: Phase 2.** Format, Builder, Reader und die Seite zum Schwärzen laufen; Veröffentlichung mit Freigabe-Prüfung folgt in Phase 3. Noch keine echten Fotos veröffentlichen.
 > Plan: [docs/plan.md](docs/plan.md) · Format: [docs/format.md](docs/format.md) · Demo mit Testdaten: <https://frnkmrz.github.io/open-object-photos/>
 
 ## Entwicklung
@@ -35,7 +35,7 @@ Vor Ort liegt Schnee oder Laub, der Unterflurhydrant ist nicht zu sehen. Eine Ka
 | `packages/reader/` | JS-Bibliothek für Apps: Fotos in der Nähe einer Position finden | Phase 1 ✓ |
 | `schema/`, `registry/` | JSON-Schemas, Liste bekannter Verzeichnisse | Phase 1 ✓ |
 | `template/` | Vorlage-Repository für Feuerwehren | Entwurf |
-| `packages/redact/`, `apps/upload/` | Schwärzen und Bereinigen im Browser; Webseite zum Bearbeiten und Einreichen | Phase 2 |
+| `packages/redact/`, `site/upload/` | Schwärzen und Bereinigen im Browser; Webseite [Foto bearbeiten](https://frnkmrz.github.io/open-object-photos/upload/) (Einreichen per Pull Request folgt in Phase 3) | Phase 2 ✓ |
 | `template/` fertig | Privates Quell-Repo mit Prüf-Check und Pflicht-Freigabe, Veröffentlichung ohne Geschichte | Phase 3 |
 | Hydrantenjäger-App | Aufnahme vor Ort mit denselben Modulen (eigenes Repo) | Phase 4 |
 | `apps/builder/` | Webseite: Ordner mit Fotos → fertiges Verzeichnis als ZIP, für eigenen Webspace | Phase 6 |

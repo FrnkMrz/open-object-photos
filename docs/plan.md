@@ -104,7 +104,7 @@ Die Verarbeitung passiert **immer auf dem Gerät**. Ein ungeschwärztes Foto ver
 
 **a) Hydrantenjäger-App (Haupt-Weg vor Ort).** Die App ist eine Web-App (Vite/PWA) und bindet den Kern direkt ein. Im App-Ablauf: Foto aufnehmen, schwärzen, Checkliste, dann einreichen (4.3). Damit entfällt ein eigenes Aufnahme-Werkzeug `apps/capture` im Projekt.
 
-**b) Webseite „Foto bearbeiten und einreichen“ (`apps/upload`, auf GitHub Pages).** Für Fotos, die schon auf dem Rechner oder Handy liegen. Für die Nutzerin sieht es aus wie ein Upload, die Verarbeitung läuft aber im Browser, es gibt keinen Server. Mehrere Fotos nacheinander, Art je Foto.
+**b) Webseite „Foto bearbeiten und einreichen“ (`site/upload`, auf GitHub Pages unter `/upload/`).** Für Fotos, die schon auf dem Rechner oder Handy liegen. Für die Nutzerin sieht es aus wie ein Upload, die Verarbeitung läuft aber im Browser, es gibt keinen Server. Mehrere Fotos nacheinander, Art je Foto.
 
 **c) Andere Apps** können den Kern ebenso einbinden. Maßgeblich ist nur, dass das Ergebnis die Builder-Prüfung besteht.
 
@@ -138,6 +138,7 @@ Die Veröffentlichungs-Action im Quell-Repo veröffentlicht nur Fotos, deren Fre
 2. Freigegeben ist ein Foto nur, wenn dieser Pull Request eine **Freigabe (Approve) von einer anderen Person als der einreichenden** hat, abgegeben **nach** dem letzten Commit im Pull Request.
 3. Fotos ohne solchen Nachweis (direkt auf `main` gepusht, selbst gemergt, nachträglich geändert) werden **nicht** veröffentlicht. Die Action listet sie im Lauf auf und schlägt fehl; das öffentliche Repo bleibt dann auf dem letzten guten Stand.
 4. Wer prüfen darf, steht in einer Liste im Quell-Repo (`reviewers.json`, GitHub-Namen). Freigaben von anderen zählen nicht.
+   - **Befristete Ausnahme Selbstfreigabe** (`selfApproval` in `reviewers.json`): Dort genannte Personen dürfen eigene Fotos ohne zweite Person freigeben. Als Nachweis gilt dann: Pull Request von dieser Person eingereicht **und** von ihr gemergt. GitHub erlaubt kein Approve des eigenen Pull Requests, darum zählt hier der Merge. Die Action vermerkt jede Selbstfreigabe im Protokoll. Für die Pilotwehr `ff-rollhofen` gilt das seit 06.12.2026 bis auf Weiteres nur für den Admin (`FrnkMrz`), solange es noch keine zweite prüfende Person gibt. Die Ausnahme endet, wenn der Eintrag aus `reviewers.json` entfernt wird.
 5. Das Ergebnis jedes Laufs (welches Foto, welcher Pull Request, wer freigegeben hat) steht nur im Protokoll der Action, nicht öffentlich.
 
 Damit kann ein Foto zwar ungeprüft ins private Repo gelangen, aber nie öffentlich werden.
@@ -300,7 +301,7 @@ Hinter `Config.photos.enabled` (Notbremse, zunächst aus):
 |---|---|---|
 | 0 | Entscheidungen (Abschnitt 10), Pilotwehr und Pilotgebiet | Klarheit |
 | 1 | Repo, Format und Schema, Reader mit Tests, Builder mit EXIF-Prüfung, Vorlage-Entwurf, Testverzeichnis | erledigt (PR #1) |
-| 2 | `packages/redact`: GPS-Pflicht, manuelles Schwärzen, Neukodieren, Checkliste; Webseite `apps/upload` mit Speichern des sauberen JPEGs | Fotos lassen sich sauber erzeugen, ohne Konto |
+| 2 | `packages/redact`: GPS-Pflicht, manuelles Schwärzen, Neukodieren, Checkliste; Webseite `site/upload` (veröffentlicht unter `/upload/`) mit Speichern des sauberen JPEGs | erledigt: Fotos lassen sich sauber erzeugen, ohne Konto |
 | 3 | Vorlage fertig: privates Quell-Repo mit Prüf-Check im Pull Request, Veröffentlichung ohne Geschichte ins öffentliche Repo **nur mit nachgewiesener Freigabe durch eine zweite Person** (4.4.1), Löschtest; Einreichen aus `apps/upload` per Pull Request | Weg A funktioniert für die Pilotwehr `ff-rollhofen` |
 | 4 | Hydrantenjäger-App: Aufnahme, Schwärzen und Einreichen mit denselben Modulen | Aufnahme direkt vor Ort |
 | 5 | OpenFireMap-Einbindung hinter Schalter, Datenschutzerklärung | Pilot im Testgebiet, Suchradius vor Ort einstellen |

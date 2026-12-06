@@ -1,0 +1,121 @@
+import exifr from 'exifr';
+import sharp from 'sharp';
+import { describe, expect, it } from 'vitest';
+import { checkPhotoMetadata, readJpegMetadata } from '../packages/core/jpeg-exif.js';
+import {
+  CHECKLIST_DE,
+  exifDateToIso,
+  extractSourceInfo,
+  finalizeJpeg,
+  outputSize,
+  parseLatLonText,
+  rectFromPoints,
+  scaleRects,
+  suggestFileName,
+  validateBeforeSave
+} from '../packages/redact/core.js';
+import { gpsJpeg, plainJpeg } from './helpers.js';
+
+const allChecked = Object.fromEntries(CHECKLIST_DE.map((c) => [c.id, true]));
+
+describe('Quelle auslesen', () => {
+  it('übernimmt GPS, Genauigkeit, Blickrichtung und Datum aus einem Handyfoto', async () => {
+    // Handyfoto nachgestellt: Kameradaten und Aufnahmezeit im EXIF, GPS im GPS-Bereich
+    const phone = await sharp({ create: { width: 800, height: 600, channels: 3, background: '#777' } })
+      .jpeg()
+      .withExif({
+        IFD0: { Make: 'Handy', Model: 'X', DateTime: '2027:01:14 08:15:00' },
+        IFD2: { DateTimeOriginal: '2027:01:13 07:00:00' },
+        IFD3: { GPSLatitudeRef: 'N', GPSLatitude: '49/1 27/1 1422/100', GPSLongitudeRef: 'E', GPSLongitude: '11/1 4/1 3918/100' }
+      })
+      .toBuffer();
+    const info = extractSourceInfo(new Uint8Array(phone));
+    expect(info.hasGps).toBe(true);
+    expect(info.lat).toBeCloseTo(49 + 27 / 60 + 14.22 / 3600, 5);
+    expect(info.lon).toBeCloseTo(11 + 4 / 60 + 39.18 / 3600, 5);
+    expect(info.date).toBe('2027-01-13'); // Aufnahmezeit vor Dateizeit, ohne Uhrzeit
+  });
+
+  it('ohne GPS oder bei kaputter Datei: keine Position', async () => {
+    expect(extractSourceInfo(await plainJpeg()).hasGps).toBe(false);
+    expect(extractSourceInfo(new Uint8Array([1, 2, 3]))).toMatchObject({ hasGps: false, lat: null, date: null });
+  });
+
+  it('Position 0/0 gilt als fehlend', async () => {
+    expect(extractSourceInfo(await gpsJpeg({ lat: 0, lon: 0 })).hasGps).toBe(false);
+  });
+
+  it('EXIF-Datum', () => {
+    expect(exifDateToIso('2027:01:14 08:15:00')).toBe('2027-01-14');
+    expect(exifDateToIso('0000:00:00 00:00:00')).toBeNull();
+    expect(exifDateToIso(undefined)).toBeNull();
+  });
+});
+
+describe('Geometrie der Schwärzflächen', () => {
+  it('verkleinert auf 1600 px, vergrößert nie', () => {
+    expect(outputSize(4032, 3024)).toMatchObject({ width: 1600, height: 1200 });
+    expect(outputSize(3024, 4032)).toMatchObject({ width: 1200, height: 1600 });
+    expect(outputSize(800, 600)).toMatchObject({ width: 800, height: 600, scale: 1 });
+  });
+
+  it('Rechteck aus Eckpunkten, begrenzt und mit Mindestgröße', () => {
+    expect(rectFromPoints(100, 80, 20, 10, 800, 600)).toEqual({ x: 20, y: 10, w: 80, h: 70 });
+    expect(rectFromPoints(-50, -50, 30, 30, 800, 600)).toEqual({ x: 0, y: 0, w: 30, h: 30 });
+    expect(rectFromPoints(10, 10, 12, 40, 800, 600)).toBeNull();
+  });
+
+  it('beim Verkleinern wird die Fläche nie kleiner als das Original', () => {
+    const [r] = scaleRects([{ x: 101, y: 51, w: 33, h: 17 }], 0.3968);
+    expect(r.x).toBeLessThanOrEqual(101 * 0.3968);
+    expect(r.y).toBeLessThanOrEqual(51 * 0.3968);
+    expect(r.x + r.w).toBeGreaterThanOrEqual(134 * 0.3968);
+    expect(r.y + r.h).toBeGreaterThanOrEqual(68 * 0.3968);
+  });
+});
+
+describe('Speichern', () => {
+  it('verlangt Art, Position und vollständige Checkliste', () => {
+    expect(validateBeforeSave({ kind: 'fire_hydrant', lat: 49.45, lon: 11.07, checklist: allChecked })).toEqual([]);
+    const e = validateBeforeSave({ kind: 'x', lat: null, lon: null, checklist: { persons: true } });
+    expect(e).toHaveLength(3);
+    expect(e[2]).toMatch(/3 offen/);
+  });
+
+  it('finalizeJpeg: Ergebnis besteht die Builder-Prüfung und enthält nur erlaubte Felder', async () => {
+    const canvasLike = await plainJpeg(1600, 1200); // so liefert canvas.toBlob ein JPEG (nur JFIF)
+    const out = finalizeJpeg(canvasLike, { lat: 49.45395, lon: 11.07755, accuracyM: 6, bearingDeg: 12, date: '2027-01-14' });
+    expect(checkPhotoMetadata(out).errors).toEqual([]);
+    const meta = readJpegMetadata(out);
+    expect(meta.orientation).toBe(1);
+    expect(meta.lat).toBeCloseTo(49.45395, 6);
+    const all = await exifr.parse(Buffer.from(out), { ifd0: true, exif: true, gps: true, translateKeys: true });
+    expect(all.Make).toBeUndefined();
+    expect(all.DateTimeOriginal).toBeUndefined();
+    expect(all.GPSDateStamp).toBe('2027:01:14');
+    expect(all.GPSTimeStamp).toBeUndefined();
+  });
+
+  it('finalizeJpeg ohne optionale Felder', async () => {
+    const out = finalizeJpeg(await plainJpeg(1000, 800), { lat: 49.45, lon: 11.07, accuracyM: null, bearingDeg: null, date: null });
+    expect(checkPhotoMetadata(out).ok).toBe(true);
+  });
+
+  it('finalizeJpeg lehnt kaputte Daten ab', () => {
+    expect(() => finalizeJpeg(new Uint8Array([1, 2, 3]), { lat: 49, lon: 11 })).toThrow();
+  });
+
+  it('Dateiname ohne Originalnamen', () => {
+    const n = suggestFileName('fire_hydrant', '2027-01-14', new Uint8Array([1, 2, 3]));
+    expect(n).toMatch(/^fire_hydrant-2027-01-14-[0-9a-f]{8}\.jpg$/);
+    expect(suggestFileName('defibrillator', null, new Uint8Array([1]))).toMatch(/^defibrillator-ohne-datum-/);
+  });
+
+  it('Koordinaten von Hand', () => {
+    expect(parseLatLonText('49.45395, 11.07755')).toEqual({ lat: 49.45395, lon: 11.07755 });
+    expect(parseLatLonText('49,45395 11,07755')).toEqual({ lat: 49.45395, lon: 11.07755 });
+    expect(parseLatLonText('49,45395, 11,07755')).toEqual({ lat: 49.45395, lon: 11.07755 });
+    expect(parseLatLonText('irgendwo')).toBeNull();
+    expect(parseLatLonText('95, 11')).toBeNull();
+  });
+});
