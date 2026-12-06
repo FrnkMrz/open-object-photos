@@ -2,7 +2,7 @@
 
 Offene Objektfotos für Hydranten, Defibrillatoren und Feuerwachen, zugeordnet nur über die GPS-Position.
 
-> **Status: Phase 3a.** Format, Builder, Reader, die Seite zum Schwärzen (auch iPhone-Fotos im HEIC-Format) und die Veröffentlichung mit Freigabe-Prüfung laufen. Einreichen direkt aus der Webseite folgt in Phase 3b. Pilotbetrieb mit `ff-rollhofen`.
+> **Status: Phase 3.** Format, Builder, Reader, die Seite zum Schwärzen (auch iPhone-Fotos im HEIC-Format), Einreichen über GitHubs Upload-Seite und die Veröffentlichung mit Freigabe-Prüfung laufen. Pilotbetrieb mit `ff-rollhofen`. Anleitung für Wehren: [docs/anleitung.md](docs/anleitung.md).
 > Plan: [docs/plan.md](docs/plan.md) · Format: [docs/format.md](docs/format.md) · Demo mit Testdaten: <https://frnkmrz.github.io/open-object-photos/>
 
 ## Entwicklung
@@ -37,7 +37,7 @@ Vor Ort liegt Schnee oder Laub, der Unterflurhydrant ist nicht zu sehen. Eine Ka
 | `template/` | Vorlage-Repository für Feuerwehren | Entwurf |
 | `packages/redact/`, `site/upload/` | Schwärzen und Bereinigen im Browser; Webseite [Foto bearbeiten](https://frnkmrz.github.io/open-object-photos/upload/) (Einreichen per Pull Request folgt in Phase 3) | Phase 2 ✓ |
 | `packages/publish/`, `template/` | Freigabe-Prüfung über die GitHub-API, Veröffentlichung ohne Geschichte ins öffentliche Repo; Vorlage für das private Quell-Repo | Phase 3a ✓ |
-| Einreichen aus der Webseite | Foto direkt als Pull Request ins Quell-Repo (GitHub-Anmeldung im Browser) | Phase 3b |
+| Einreichen aus der Webseite | Link auf GitHubs Upload-Seite im richtigen Ordner (`?repo=konto/repo`), dort Pull Request; kein Token, kein Server | Phase 3b ✓ |
 | Hydrantenjäger-App | Aufnahme vor Ort mit denselben Modulen (eigenes Repo) | Phase 4 |
 | `apps/builder/` | Webseite: Ordner mit Fotos → fertiges Verzeichnis als ZIP, für eigenen Webspace | Phase 6 |
 
