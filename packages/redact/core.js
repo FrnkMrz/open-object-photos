@@ -7,6 +7,7 @@
  */
 import { KINDS } from '../core/constants.js';
 import { isValidLatLon } from '../core/geo.js';
+import { isHeif, readHeifMetadata } from '../core/heif.js';
 import { buildExifSegment, checkPhotoMetadata, parseJpeg, readJpegMetadata, rewriteJpeg } from '../core/jpeg-exif.js';
 
 export { KINDS };
@@ -57,14 +58,14 @@ export function isoDate(date) {
 
 /**
  * Liest aus dem Original, was übernommen werden darf: Position, Genauigkeit, Blickrichtung, Datum.
- * Für Nicht-JPEG oder beschädigte Dateien: alles null.
+ * Liest JPEG und HEIF (HEIC vom iPhone, AVIF). Für andere oder beschädigte Dateien: alles null.
  * @param {Uint8Array} bytes
  */
 export function extractSourceInfo(bytes) {
   const empty = { lat: null, lon: null, accuracyM: null, bearingDeg: null, date: null, hasGps: false };
   let meta;
   try {
-    meta = readJpegMetadata(bytes);
+    meta = isHeif(bytes) ? readHeifMetadata(bytes) : readJpegMetadata(bytes);
   } catch {
     return empty;
   }

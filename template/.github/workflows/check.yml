@@ -1,0 +1,37 @@
+# Prüft eingereichte Fotos mit dem Builder von open-object-photos (nichts wird veröffentlicht).
+name: Fotos prüfen
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: source
+      - name: Fotos vorhanden?
+        id: count
+        run: echo "n=$(find source/photos -type f -iname '*.jp*g' | wc -l)" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v4
+        if: steps.count.outputs.n != '0'
+        with:
+          repository: FrnkMrz/open-object-photos
+          ref: main
+          path: tool
+      - uses: actions/setup-node@v4
+        if: steps.count.outputs.n != '0'
+        with:
+          node-version: 22
+      - run: npm ci --omit=dev
+        if: steps.count.outputs.n != '0'
+        working-directory: tool
+      - name: Builder-Prüfung
+        if: steps.count.outputs.n != '0'
+        run: node tool/packages/builder/cli.js source "$RUNNER_TEMP/out"

@@ -2,7 +2,29 @@
  * Schwärzen und Bereinigen: Browser-Teil (Bild laden, auf Canvas zeichnen, Geräteposition).
  * Nichts davon schickt Daten weg; alles bleibt im Browser.
  */
+import { isHeif } from '../core/heif.js';
 import { extractSourceInfo, finalizeJpeg, OUTPUT_JPEG_QUALITY, OUTPUT_LONG_EDGE_PX, outputSize, scaleRects } from './core.js';
+
+function isHeifType(file, bytes) {
+  return /hei[cf]|avif/i.test(file.type) || /\.(heic|heif|avif)$/i.test(file.name || '') || isHeif(bytes);
+}
+
+/** Notweg über <img>: Safari dekodiert HEIC dort, auch wenn createImageBitmap scheitert. */
+async function decodeViaImage(file) {
+  const url = URL.createObjectURL(file);
+  try {
+    const img = new Image();
+    img.decoding = 'async';
+    img.src = url;
+    await img.decode();
+    if (!img.naturalWidth) return null;
+    return await createImageBitmap(img);
+  } catch {
+    return null;
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
 
 export * from './core.js';
 
@@ -12,16 +34,20 @@ export * from './core.js';
  * @returns {Promise<{bitmap: ImageBitmap, width:number, height:number, source: ReturnType<typeof extractSourceInfo>}>}
  */
 export async function loadPhoto(file) {
-  if (!/^image\/(jpeg|png|webp)$/.test(file.type || 'image/jpeg')) {
-    throw new Error('Bitte ein JPEG-, PNG- oder WebP-Bild wählen (HEIC-Fotos vom iPhone vorher als JPEG exportieren).');
-  }
   const bytes = new Uint8Array(await file.arrayBuffer());
-  const source = file.type === 'image/jpeg' || file.type === '' ? extractSourceInfo(bytes) : extractSourceInfo(new Uint8Array());
+  const source = extractSourceInfo(bytes); // JPEG und HEIC/HEIF/AVIF, sonst leer
   let bitmap;
   try {
     bitmap = await createImageBitmap(file, { imageOrientation: 'from-image' });
   } catch {
-    throw new Error('Das Bild lässt sich nicht öffnen.');
+    bitmap = await decodeViaImage(file); // z. B. HEIC in Safari
+  }
+  if (!bitmap) {
+    throw new Error(
+      isHeifType(file, bytes)
+        ? 'Dieser Browser kann HEIC-Fotos nicht öffnen. Auf dem iPhone die Seite in Safari öffnen, oder das Foto als JPEG wählen.'
+        : 'Das Bild lässt sich nicht öffnen. Bitte ein JPEG-, HEIC-, PNG- oder WebP-Foto wählen.'
+    );
   }
   if (!source.date && file.lastModified) {
     const d = new Date(file.lastModified);

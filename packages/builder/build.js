@@ -109,7 +109,7 @@ async function assertSafeOutDir(sourceDir, outDir) {
   }
 }
 
-async function listPhotos(sourceDir) {
+export async function listPhotos(sourceDir) {
   const photosDir = path.join(sourceDir, 'photos');
   const found = [];
   const problems = [];
