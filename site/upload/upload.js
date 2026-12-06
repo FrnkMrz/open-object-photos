@@ -32,6 +32,7 @@ const state = {
   urls: [], // Objekt-URLs der Vorschau/Kopie, werden beim Zurücksetzen freigegeben
   submittedName: null, // Einzelfoto: schon eingereicht (gleicher Name = gleicher Inhalt)
   token: null,
+  busy: false, // während Bereinigen/Einreichen: keine Navigation, kein neues Foto
   // Sammelmodus: null oder { items: [{ file, fromCamera, status: 'open'|'done'|'sent'|'skipped', kind, savedName, bytes, pr }], index }
   batch: null
 };
@@ -207,10 +208,7 @@ async function onFile(file, fromCamera) {
       const it = state.batch.items[state.batch.index];
       if (it.status === 'open') it.status = 'skipped';
       alert(`${it.file.name || 'Foto'}: ${e.message} Es wird übersprungen.`);
-      const j = nextOpen();
-      if (j >= 0) return openItem(j);
-      renderBatch();
-      return;
+      return advance();
     }
     alert(e.message);
     return;
@@ -276,7 +274,7 @@ function renderBatch() {
       if (i === b.index) li.setAttribute('aria-current', 'true');
       const btn = Object.assign(document.createElement('button'), { type: 'button', className: `secondary ${it.status}` });
       btn.textContent = `${it.file.name || 'Foto'} – ${STATUS_DE[it.status]}${it.kind && it.status !== 'open' && it.status !== 'skipped' ? ` (${KIND_LABELS_DE[it.kind]})` : ''}`;
-      btn.disabled = it.status === 'sent';
+      btn.disabled = state.busy || it.status === 'sent';
       btn.addEventListener('click', () => openItem(i));
       li.append(btn);
       return li;
@@ -285,8 +283,18 @@ function renderBatch() {
   $('submit').hidden = !sum.done && !$('submit-result').childElementCount;
   $('submit-all').hidden = !sum.done;
   $('submit-all').textContent = `${sum.done} ${sum.done === 1 ? 'Foto' : 'Fotos'} einreichen`;
-  $('batch-next').disabled = nextOpen() < 0;
-  $('batch-skip').disabled = b.items[b.index].status !== 'open';
+  $('submit-all').disabled = state.busy;
+  $('batch-clear').disabled = state.busy;
+  $('batch-next').disabled = state.busy || nextOpen() < 0;
+  $('batch-skip').disabled = state.busy || b.items[b.index].status !== 'open';
+}
+
+/** Sperrt Navigation und Fotoauswahl, solange ein Foto bereinigt oder eingereicht wird (async). */
+function setBusy(busy) {
+  state.busy = busy;
+  $('save').disabled = busy || !state.photo;
+  for (const id of ['camera', 'file']) $(id).disabled = busy;
+  renderBatch();
 }
 
 /** Nach dem Übernehmen oder Überspringen: nächstes offenes Foto, sonst zum Einreichen. */
@@ -324,7 +332,7 @@ $('submit-all').addEventListener('click', async () => {
   if (!accessReady(status)) return;
   const ready = state.batch.items.filter((it) => it.status === 'done');
   const files = ready.map((it) => ({ kind: it.kind, name: it.savedName, bytes: it.bytes }));
-  $('submit-all').disabled = true;
+  setBusy(true);
   status.className = 'status';
   try {
     const r = await submitPhotos({ token: state.token, repo: currentRepo(), files, progress: (m) => (status.textContent = m) });
@@ -340,8 +348,7 @@ $('submit-all').addEventListener('click', async () => {
     status.textContent = e.message;
     $('submit-result').replaceChildren(fallbackBox(files));
   } finally {
-    $('submit-all').disabled = false;
-    renderBatch();
+    setBusy(false);
   }
 });
 
@@ -524,6 +531,7 @@ function resetResult() {
 
 /** Bereinigtes JPEG aus dem aktuellen Stand. */
 async function renderCurrent() {
+  const kind = state.kind;
   const s = state.photo.source;
   const info = {
     lat: state.pos.lat,
@@ -533,7 +541,7 @@ async function renderCurrent() {
     date: s.date
   };
   const { bytes, width, height } = await renderCleanJpeg(state.photo.bitmap, state.rects, info);
-  return { bytes, width, height, info, kind: state.kind, name: suggestFileName(state.kind, info.date, bytes) };
+  return { bytes, width, height, info, kind, name: suggestFileName(kind, info.date, bytes) };
 }
 
 function describe({ bytes, width, height, info }) {
@@ -549,14 +557,17 @@ function describe({ bytes, width, height, info }) {
 $('save').addEventListener('click', async () => {
   if (refreshErrors(true).length) return;
   const status = $('save-status');
-  $('save').disabled = true;
+  // Eintrag der Sammlung vor dem Warten festhalten (die Navigation ist zwar gesperrt, aber sicher ist sicher)
+  const item = state.batch ? state.batch.items[state.batch.index] : null;
+  setBusy(true);
+  let next = false;
   try {
     const out = await renderCurrent();
 
-    if (state.batch) {
+    if (item) {
       // Sammlung: nur übernehmen, eingereicht wird am Ende alles zusammen
-      Object.assign(state.batch.items[state.batch.index], { status: 'done', kind: out.kind, savedName: out.name, bytes: out.bytes });
-      advance();
+      Object.assign(item, { status: 'done', kind: out.kind, savedName: out.name, bytes: out.bytes });
+      next = true;
       return;
     }
 
@@ -588,6 +599,7 @@ $('save').addEventListener('click', async () => {
     status.className = 'status warn';
     status.textContent = e.message;
   } finally {
-    $('save').disabled = false;
+    setBusy(false);
+    if (next) advance();
   }
 });
