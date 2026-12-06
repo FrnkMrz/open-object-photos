@@ -19,14 +19,15 @@ Feste Vorgaben:
 ## 2. Ablauf im Überblick
 
 ```
- Feuerwehr                                         Einsatzkraft vor Ort
- ────────────────────────────────────────         ──────────────────────────────────────────
- Aufnahme-Werkzeug (im Browser, kein Server)       OpenFireMap
-   └─ Foto mit GPS, Art wählen, Schwärzen,           ├─ Tipp auf Hydrant  → Position des Hydranten
+ Feuerwehr                                           Einsatzkraft vor Ort
+ ──────────────────────────────────────────────      ────────────────────────────────────────────
+ Hydrantenjäger-App oder Webseite (im Browser)       OpenFireMap
+   └─ Art, Foto mit GPS, schwärzen,                  ├─ Tipp auf Hydrant  → Position des Hydranten
       EXIF bis auf GPS/Datum entfernen               │  oder „Fotos hier“ → eigene GPS-Position
- Prüfung (zweite Person, im Browser)                 ├─ Zellen im 100-m-Umkreis laden
- Veröffentlichung (GitHub Action)                    └─ Fotos derselben Art, nach Abstand sortiert,
-   └─ Verzeichnis auf GitHub Pages der Wehr  ─────▶      das nächste zuerst
+ Pull Request ins private Quell-Repo                 ├─ Zellen im 100-m-Umkreis laden
+   └─ Check + Freigabe durch 2. Person               └─ Fotos derselben Art, nach Abstand,
+ GitHub Action baut Manifest und Zellen                 das nächste zuerst
+   └─ öffentliches Repo der Wehr (Pages)         ──▶
 ```
 
 ## 3. Zuordnung: zwei Positionen zusammenbringen
@@ -78,33 +79,77 @@ Ohne Referrer und ohne Cookies (`referrerpolicy="no-referrer"`, `credentials: 'o
 
 Optional „Fotos für dieses Gebiet speichern“: lädt alle Zellen eines Gebiets in den Gerätespeicher. Danach kein Abruf mehr vor Ort, auch ohne Netz. Größe vorab, Löschknopf.
 
-## 4. Fotos aufnehmen, schwärzen, prüfen
+## 4. Fotos aufnehmen, schwärzen, einreichen, prüfen
 
-### 4.1 Aufnahme-Werkzeug (läuft nur im Browser)
+Aufnehmen, Speichern und Anzeigen sind getrennte Rollen. Egal auf welchem Weg ein Foto entsteht, am Ende liegt es im selben Verzeichnis der Wehr.
 
-Kleine Web-App (PWA) im neuen Projekt für das Handy. Lädt nichts hoch.
+### 4.1 Gemeinsamer Bearbeitungsschritt
+
+Alle Wege nutzen denselben Kern (`packages/core`, später ein Schwärz-Modul `packages/redact`), damit die Regeln überall gleich sind:
 
 1. **Art wählen:** Hydrant, Defibrillator, Feuerwache.
-2. **Foto aufnehmen oder auswählen.** Ohne GPS-Position kein Speichern. Fehlt sie im Foto, übernimmt das Werkzeug die Geräteposition beim Aufnehmen (mit Genauigkeit). Ist die Genauigkeit schlechter als 20 m, Hinweis „GPS ungenau, kurz warten“.
-3. **Tipp für gute Fotos:** 3 bis 8 m vom Objekt entfernt stehen, Objekt und Umgebung (Laterne, Bordstein, Baum, Schild) im Bild. Dann liegt die Fotoposition nah genug am Objekt.
+2. **GPS-Pflicht:** Ohne GPS-Position kein Speichern. Fehlt sie im Foto, wird die Geräteposition beim Aufnehmen übernommen (mit Genauigkeit). Bei mehr als 20 m Ungenauigkeit Hinweis „GPS ungenau, kurz warten“.
+3. **Tipp für gute Fotos:** 3 bis 8 m vom Objekt entfernt stehen, Objekt und Umgebung (Laterne, Bordstein, Baum, Schild) im Bild.
 4. **Schwärzen:**
    - Automatische Vorschläge auf dem Gerät: Gesichter und Personen, Kfz-Kennzeichen, Text und Ziffern (Hausnummern, Namensschilder, Klingeln). Kleines Erkennungsmodell im Browser (z. B. ONNX Runtime Web oder MediaPipe). Gefundene Stellen sind vorausgewählt.
-   - Manuell mit dem Finger ergänzen oder einen Vorschlag abwählen (z. B. das Hydrantenschild, das lesbar bleiben soll).
+   - Manuell mit dem Finger oder der Maus ergänzen oder einen Vorschlag abwählen (z. B. das Hydrantenschild, das lesbar bleiben soll).
    - Deckend (Pixel überschrieben, keine Unschärfe), damit es nicht umkehrbar ist.
-5. **Metadaten:** Das Bild wird im Browser neu kodiert. Danach enthält es nur noch **GPS-Breite, -Länge, -Genauigkeit, Blickrichtung** (falls vorhanden) und das **Aufnahmedatum**. Kameramodell, Seriennummer, Uhrzeit, Software und das eingebettete EXIF-Vorschaubild fallen weg (sonst käme ein ungeschwärztes Kleinbild mit).
+5. **Metadaten:** Neu kodieren. Danach enthält das Bild nur noch **GPS-Breite, -Länge, -Genauigkeit, Blickrichtung** (falls vorhanden) und das **Aufnahmedatum**. Kameramodell, Seriennummer, Uhrzeit, Software und das eingebettete EXIF-Vorschaubild fallen weg.
 6. **Checkliste:** keine erkennbare Person, kein lesbares Kennzeichen, keine lesbare Hausnummer oder Name, Objekt zu sehen. Ohne alle Haken kein Speichern.
-7. **Ergebnis:** das fertige JPEG. Art und Position stecken im Dateinamen bzw. in den EXIF-Daten, eine Zusatzdatei ist nicht nötig. Weitergabe an die Prüfer auf dem üblichen Weg der Wehr (Messenger, Mail).
+7. **Ergebnis:** ein sauberes JPEG, das die Builder-Prüfung besteht.
 
-### 4.2 Prüfung
+Die Verarbeitung passiert **immer auf dem Gerät**. Ein ungeschwärztes Foto verlässt nie das Handy oder den Rechner.
 
-Veröffentlicht wird nur, was **eine zweite Person** freigegeben hat. Das Prüf-Werkzeug (auch im Browser) zeigt das Bild mit Zoom, lässt die Erkennung noch einmal laufen und zeigt die Fotoposition auf der Karte (mit den Hydranten aus OSM als Orientierung, nur zur Ansicht). Knöpfe „freigeben“, „nachschwärzen“, „ablehnen“.
+### 4.2 Wege zum sauberen Foto
+
+**a) Hydrantenjäger-App (Haupt-Weg vor Ort).** Die App ist eine Web-App (Vite/PWA) und bindet den Kern direkt ein. Im App-Ablauf: Foto aufnehmen, schwärzen, Checkliste, dann einreichen (4.3). Damit entfällt ein eigenes Aufnahme-Werkzeug `apps/capture` im Projekt.
+
+**b) Webseite „Foto bearbeiten und einreichen“ (`apps/upload`, auf GitHub Pages).** Für Fotos, die schon auf dem Rechner oder Handy liegen. Für die Nutzerin sieht es aus wie ein Upload, die Verarbeitung läuft aber im Browser, es gibt keinen Server. Mehrere Fotos nacheinander, Art je Foto.
+
+**c) Andere Apps** können den Kern ebenso einbinden. Maßgeblich ist nur, dass das Ergebnis die Builder-Prüfung besteht.
+
+Bewusst **nicht** vorgesehen: ein Server, der Rohfotos annimmt und dort schwärzt. Er bekäme ungeschwärzte Fotos mit Gesichtern und Hausnummern, und wer ihn betreibt, wäre dafür datenschutzrechtlich verantwortlich.
+
+### 4.3 Einreichen
+
+| Weg | Wer | Wie |
+|---|---|---|
+| **Direkt mit Anmeldung** | Mitglieder mit GitHub-Konto in der Organisation der Wehr | App oder Webseite legen das Foto als **Pull Request** im privaten Quell-Repo an (GitHub-Anmeldung im Browser, Zugriff nur auf dieses Repo) |
+| **Ohne Konto** | alle anderen | sauberes JPEG speichern und auf dem üblichen Weg der Wehr (Messenger, Mail) an eine prüfende Person schicken, die es per Pull Request einstellt |
+| **Eigener Webspace** (Weg B in 5.1) | wer kein GitHub nutzt | Fotos in einem Ordner sammeln, dann Builder-Webseite (5.3) |
+
+Zu klären bei der Umsetzung: Die GitHub-Anmeldung aus einer reinen Browser-Seite braucht entweder einen fein eingeschränkten Zugangsschlüssel, den die Person selbst einmal anlegt, oder einen kleinen Anmeldedienst (GitHub App mit Token-Tausch). Das Zweite wäre doch ein Dienst, den jemand betreibt; darum zuerst den ersten Weg.
+
+### 4.4 Prüfen (Vier Augen)
+
+Veröffentlicht wird nur, was **eine zweite Person** freigegeben hat. Beim GitHub-Weg übernimmt das GitHub selbst:
+
+- Jedes neue Foto kommt als Pull Request ins **private** Quell-Repo.
+- Im kostenlosen GitHub-Plan lässt sich eine Pflicht-Freigabe für **private** Repos nicht einstellen (geprüft am 06.12.2026 bei `ff-rollhofen/fotos-quelle`: „Upgrade to GitHub Pro“). Darum sichert die **Veröffentlichung** das Vier-Augen-Prinzip selbst ab (4.4.1). Mit einem Bezahl- oder Gemeinnützigen-Plan kommt die Regel zusätzlich im Repo dazu.
+- Die Prüferin sieht das Bild im Pull Request in voller Größe und kann zoomen.
+- Ein automatischer Check im Pull Request führt den Builder aus: Metadaten, GPS, Bildgröße. Rot heißt: nicht freigeben.
+- Merge = Freigabe. Danach baut und veröffentlicht die Action automatisch (5.2).
+
+#### 4.4.1 Freigabe-Prüfung bei der Veröffentlichung
+
+Die Veröffentlichungs-Action im Quell-Repo veröffentlicht nur Fotos, deren Freigabe sie selbst nachweisen kann:
+
+1. Für jedes Foto in `photos/` sucht sie über die GitHub-Schnittstelle den gemergten Pull Request, mit dem die Datei in genau diesem Stand (gleicher Inhalt) hinzugekommen ist.
+2. Freigegeben ist ein Foto nur, wenn dieser Pull Request eine **Freigabe (Approve) von einer anderen Person als der einreichenden** hat, abgegeben **nach** dem letzten Commit im Pull Request.
+3. Fotos ohne solchen Nachweis (direkt auf `main` gepusht, selbst gemergt, nachträglich geändert) werden **nicht** veröffentlicht. Die Action listet sie im Lauf auf und schlägt fehl; das öffentliche Repo bleibt dann auf dem letzten guten Stand.
+4. Wer prüfen darf, steht in einer Liste im Quell-Repo (`reviewers.json`, GitHub-Namen). Freigaben von anderen zählen nicht.
+5. Das Ergebnis jedes Laufs (welches Foto, welcher Pull Request, wer freigegeben hat) steht nur im Protokoll der Action, nicht öffentlich.
+
+Damit kann ein Foto zwar ungeprüft ins private Repo gelangen, aber nie öffentlich werden.
+
+Ein eigenes Prüf-Werkzeug (`apps/review`) ist damit zunächst nicht nötig. Später kann eine Prüfseite die Fotos zusätzlich auf einer Karte zeigen und die Erkennung noch einmal laufen lassen.
 
 Geprüft wird: Ist noch eine Ziffernfolge, ein Kennzeichen oder ein Gesicht lesbar? Liegt die Fotoposition plausibel beim Objekt?
 
-### 4.3 Urheber, Lizenz, Löschen
+### 4.5 Urheber, Lizenz, Löschen
 
 - Als Urheber erscheint die **veröffentlichende Stelle**, nicht die Person. Empfohlene Lizenz: CC0.
-- Zwei Repositories je Wehr: **Quelle (privat)** mit Einreichungen und Prüfstatus, **Veröffentlichung (öffentlich)**, die eine GitHub Action bei jedem Lauf **ohne Geschichte** neu aufbaut. Ein gelöschtes Foto ist nach dem nächsten Lauf auch aus der Geschichte weg.
+- Löschen: Foto im Quell-Repo entfernen (Pull Request, Freigabe). Die öffentliche Ausgabe wird bei jedem Lauf **ohne Geschichte** neu aufgebaut, das Foto ist danach auch dort weg. Im privaten Quell-Repo bleibt es in der Geschichte, die nur die Wehr sieht.
 - „Foto melden“ im Fotodialog öffnet eine Mail an die Kontaktadresse aus dem Manifest (mit Foto-ID, ohne Standort der meldenden Person).
 
 ## 5. Verzeichnisformat
@@ -145,15 +190,55 @@ Geprüft wird: Ist noch eine Ziffernfolge, ein Kennzeichen oder ein Gesicht lesb
 
 Der Builder erzeugt beides aus den freigegebenen JPEGs (Position und Datum aus EXIF, Art aus dem Ordner bzw. Dateinamen). Die Zelle richtet sich nach der Fotoposition. Fotos nahe einer Zellgrenze findet die App trotzdem, weil sie alle Zellen im 100-m-Kreis lädt.
 
-## 6. Wo die Fotos liegen
+## 6. Wo die Fotos liegen und wer das Manifest baut
 
-Jede Stelle wählt selbst, alles kostenlos:
+Ein Verzeichnis ist nur ein **Ordner mit Dateien auf einem Webserver**. Das Manifest schreibt **niemand von Hand**: Der Builder nimmt einen Ordner mit Fotos und erzeugt Manifest, Zellen und Vorschaubilder. Vorher prüft er jedes Foto.
 
-| Hosting | Vorteil | Grenze |
-|---|---|---|
-| **GitHub Pages** (Empfehlung) | Vorlage-Repo mit fertiger Action | 1 GB je Seite, etwa 3.500 Fotos in voller Größe |
-| Codeberg Pages | europäischer gemeinnütziger Anbieter | etwas mehr Handarbeit |
-| Webspace der Gemeinde/Wehr | volle Kontrolle | Upload per FTP, CORS-Header nötig |
+### 6.1 Weg A: GitHub (Empfehlung, kostenlos)
+
+**Konten:**
+- **Eine GitHub-Organisation der Wehr** (kostenlos), z. B. `ff-musterdorf`. So hängt nichts am Privatkonto einer einzelnen Person.
+- **Persönliche GitHub-Konten** (kostenlos) für alle, die prüfen und freigeben, mindestens zwei. Wer nur fotografiert, braucht keins (4.3).
+
+**Zwei Repositories in der Organisation** (aus der Vorlage erstellt):
+- `fotos-quelle` (**privat**): `publisher.json` und `photos/<art>/*.jpg`. Nur die Wehr sieht es. Muss privat sein, damit abgelehnte oder ungeprüfte Fotos nie öffentlich in einer Git-Geschichte stehen.
+- `fotos` (**öffentlich**): nur das fertige Verzeichnis, über GitHub Pages erreichbar, z. B. `https://ff-musterdorf.github.io/fotos/`.
+
+Warum zwei: GitHub Pages direkt aus einem privaten Repo ist kostenpflichtig. Darum baut die Action im privaten Repo und schreibt das Ergebnis als einzelnen Commit ohne Geschichte (Force-Push) ins öffentliche Repo. Dafür wird einmal ein Schlüssel hinterlegt (Deploy-Key mit Schreibrecht nur auf `fotos`). Die Vorlage bringt eine Anleitung dafür mit. (Gemeinnützige Organisationen bekommen bei GitHub teils kostenlose Bezahlpläne; dann ginge es auch mit einem Repo und die Pflicht-Freigabe ließe sich zusätzlich im Repo einstellen. Prüfen.)
+
+### 6.2 Ablauf bei Weg A
+
+1. Foto wird eingereicht (Pull Request im Quell-Repo, 4.3).
+2. Der automatische Check prüft das Foto.
+3. Zweite Person gibt frei (Merge).
+4. Die Action baut das Verzeichnis (Manifest automatisch) und veröffentlicht es ins öffentliche Repo.
+5. Wenige Minuten später sehen OpenFireMap und andere Apps das Foto.
+
+### 6.3 Weg B: eigener Webspace (Gemeinde-Server, Strato, IONOS …)
+
+- **Konto:** der vorhandene Webspace mit FTP-Zugang. Kein GitHub nötig.
+- Die Fotos liegen in einem Ordner auf dem eigenen Rechner (`photos/<art>/…`).
+- **Builder-Webseite** (`apps/builder`, auf GitHub Pages): Ordner auswählen, „Verzeichnis bauen“, die Seite prüft alle Fotos, baut Manifest, Zellen und Vorschaubilder **im Browser** und liefert eine ZIP-Datei. Diese entpackt man per FTP auf den Webspace. Keine Kommandozeile, kein Node.
+- Alternativ für Technikaffine: `npx`/`node packages/builder/cli.js` auf dem eigenen Rechner.
+- Der Webserver muss Abrufe von fremden Seiten erlauben (CORS-Header, eine Zeile in `.htaccess`). Die Anleitung enthält die Zeile.
+- Vier Augen nur als Absprache, technisch nicht erzwungen.
+- Löschen: Foto aus dem Ordner nehmen, neu bauen, neu hochladen (alten Inhalt vorher löschen).
+
+### 6.4 Weg C: Cloud-Speicher
+
+Cloudflare R2, Amazon S3 o. Ä. gehen ebenso (Konto beim Anbieter, CORS einstellen, Builder-Ergebnis hochladen), sind für Feuerwehren aber unnötig kompliziert. Nextcloud-Freigaben eignen sich schlecht, weil sie keine festen Ordner-Adressen liefern.
+
+### 6.5 Registry
+
+Damit Apps ein Verzeichnis finden, wird es einmal in `registry/publishers.json` im Projekt eingetragen (Name, Adresse, Gebiet), per Issue oder Pull Request. Geprüft wird einmal je Wehr (Adresse erreichbar, Manifest gültig, Kontakt plausibel), nicht je Foto.
+
+### 6.6 Grenzen
+
+| Hosting | Grenze |
+|---|---|
+| GitHub Pages | 1 GB je Seite, etwa 3.500 Fotos in voller Größe; danach Verzeichnis auf mehrere Repos/Gebiete teilen |
+| Codeberg Pages | wie GitHub, etwas mehr Handarbeit (europäischer gemeinnütziger Anbieter) |
+| Webspace | je nach Tarif |
 
 ## 7. Das neue GitHub-Projekt
 
@@ -166,14 +251,18 @@ open-object-photos/
     format.md               Verzeichnisformat, JSON-Schema
     bildregeln.md           Wie fotografieren, was geschwärzt wird
     datenschutz.md          Datenflüsse, Löschung, Mustertext für Wehren und Apps
-    anleitung-wehr.md       Einrichten, Fotografieren, Prüfen
-  apps/capture/             Aufnahme-Werkzeug (PWA)
-  apps/review/              Prüf-Werkzeug
+    anleitung-wehr.md       Einrichten (Weg A und B), Fotografieren, Prüfen
+  packages/core/            Zellen, Geometrie, EXIF prüfen und schreiben (Browser und Node)
+  packages/redact/          Schwärzen und Neukodieren im Browser, von App und Webseite genutzt
   packages/reader/          JS-Bibliothek für Apps
   packages/builder/         freigegebene JPEGs → Verzeichnis, prüft EXIF auf Reste
-  template/                 Vorlage-Repo für Wehren
+  apps/upload/              Webseite: Fotos bearbeiten, schwärzen, einreichen
+  apps/builder/             Webseite: Ordner → fertiges Verzeichnis als ZIP (Weg B)
+  template/                 Vorlage für Wehren: Quell-Repo mit Prüf-Check und Veröffentlichung ins öffentliche Repo
   registry/publishers.json  bekannte Verzeichnisse (URL, bbox, Kontakt), per PR erweiterbar
 ```
+
+Die Aufnahme vor Ort übernimmt die **Hydrantenjäger-App** (eigenes Repo); sie bindet `packages/core` und `packages/redact` ein.
 
 Der Builder prüft beim Veröffentlichen jedes Bild: Enthält es andere EXIF-Felder als GPS und Datum, ein eingebettetes Vorschaubild oder gar keine GPS-Position, bricht der Lauf ab.
 
@@ -197,7 +286,7 @@ Hinter `Config.photos.enabled` (Notbremse, zunächst aus):
 
 1. **Einstellung „Objektfotos“** (aus), Speicherschlüssel `ofm_photos`. Beim Einschalten kurzer Hinweis: welche Hosts, was sie sehen (IP-Adresse und die 100-m-Zelle beim Ansehen).
 2. **Manifeste:** ab Zoom 15 die Manifeste der Wehren laden, deren Gebiet im Ausschnitt liegt.
-3. **Popup am Hydranten/AED/Wache:** Liegen laut Manifest Fotos dieser Art in der Nähe, Knopf „Fotos in der Nähe“. Sonst nichts.
+3. **Popup am Hydranten/AED/Wache:** Liegen laut Manifest Fotos dieser Art in der Nähe, Knopf „Fotos in der Nähe“. Sonst nichts. Die Bilder werden erst beim Tipp auf den Knopf geladen (entschieden 05.12.2026: Knopf als Standard). Eine Einstellung „Fotos sofort laden“ (aus, widerrufbar) kann sie später direkt im Popup zeigen; erst dieser Abruf verrät dem Host das 100-m-Feld.
 4. **Knopf „Fotos hier“** (nur mit eingeschalteter Funktion, neben dem Standort-Knopf): sucht um die eigene GPS-Position.
 5. **Fotodialog** über `registerDialog()`: Vorschau, voll beim Antippen, Wischen, Abstand und Richtung, Datum, Herausgeber, Lizenz, „Foto melden“. In der Karte ein Pfeil für Aufnahmeort und Blickrichtung. Mobil bildschirmfüllend.
 6. **„Fotos für dieses Gebiet speichern“** im Menü, mit Größe vorab und Löschknopf.
@@ -210,12 +299,14 @@ Hinter `Config.photos.enabled` (Notbremse, zunächst aus):
 | Phase | Inhalt | Ergebnis |
 |---|---|---|
 | 0 | Entscheidungen (Abschnitt 10), Pilotwehr und Pilotgebiet | Klarheit |
-| 1 | Repo, Format und Schema, Reader mit Tests, Builder mit EXIF-Prüfung, Vorlage-Repo | Testverzeichnis mit eigenen unkritischen Fotos auf GitHub Pages |
-| 2 | Aufnahme-Werkzeug: Art, GPS-Pflicht, manuelles Schwärzen, EXIF bis auf GPS/Datum entfernen, Checkliste | Fotos lassen sich sauber erzeugen |
-| 3 | Prüf-Werkzeug, Veröffentlichung ohne Geschichte, Löschtest | Veröffentlichen und Entfernen nachweisbar |
-| 4 | OpenFireMap-Einbindung hinter Schalter, Datenschutzerklärung | Pilot im Testgebiet, Suchradius vor Ort einstellen |
-| 5 | Automatische Erkennung (Gesichter, Kennzeichen, Ziffern) als Vorschlag | Weniger Handarbeit beim Schwärzen |
-| 6 | Wintertest, Anleitung für Wehren, Registry öffnen, Gebiet speichern, Hydrantenblatt | Andere Wehren machen mit |
+| 1 | Repo, Format und Schema, Reader mit Tests, Builder mit EXIF-Prüfung, Vorlage-Entwurf, Testverzeichnis | erledigt (PR #1) |
+| 2 | `packages/redact`: GPS-Pflicht, manuelles Schwärzen, Neukodieren, Checkliste; Webseite `apps/upload` mit Speichern des sauberen JPEGs | Fotos lassen sich sauber erzeugen, ohne Konto |
+| 3 | Vorlage fertig: privates Quell-Repo mit Prüf-Check im Pull Request, Veröffentlichung ohne Geschichte ins öffentliche Repo **nur mit nachgewiesener Freigabe durch eine zweite Person** (4.4.1), Löschtest; Einreichen aus `apps/upload` per Pull Request | Weg A funktioniert für die Pilotwehr `ff-rollhofen` |
+| 4 | Hydrantenjäger-App: Aufnahme, Schwärzen und Einreichen mit denselben Modulen | Aufnahme direkt vor Ort |
+| 5 | OpenFireMap-Einbindung hinter Schalter, Datenschutzerklärung | Pilot im Testgebiet, Suchradius vor Ort einstellen |
+| 6 | Builder-Webseite `apps/builder` (Weg B), Anleitung für Webspace | Wehren ohne GitHub können mitmachen |
+| 7 | Automatische Erkennung (Gesichter, Kennzeichen, Ziffern) als Vorschlag | weniger Handarbeit beim Schwärzen |
+| 8 | Wintertest, Anleitung für Wehren, Registry öffnen, Gebiet speichern, Hydrantenblatt, optional Prüfseite mit Karte | andere Wehren machen mit |
 
 ## 10. Offene Entscheidungen
 
@@ -226,6 +317,8 @@ Hinter `Config.photos.enabled` (Notbremse, zunächst aus):
 5. **Lizenz-Empfehlung** für Wehren: CC0 oder CC BY (nur Stelle als Urheber).
 6. **Pilotwehr und Pilotgebiet.**
 7. **Rechtlicher Blick** auf Mustertext und Bildregeln vor dem öffentlichen Einschalten.
+8. **GitHub-Anmeldung aus App und Webseite:** selbst angelegter, eingeschränkter Zugangsschlüssel (kein Dienst nötig) oder GitHub App mit kleinem Anmeldedienst (bequemer, aber ein Dienst, den jemand betreibt).
+9. **Gemeinnützigen GitHub-Plan** für Wehren prüfen (dann ginge es mit einem Repo statt zwei).
 
 ## 11. Risiken
 
