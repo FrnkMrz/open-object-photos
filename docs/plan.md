@@ -125,10 +125,22 @@ Zu klären bei der Umsetzung: Die GitHub-Anmeldung aus einer reinen Browser-Seit
 Veröffentlicht wird nur, was **eine zweite Person** freigegeben hat. Beim GitHub-Weg übernimmt das GitHub selbst:
 
 - Jedes neue Foto kommt als Pull Request ins **private** Quell-Repo.
-- Die Regel „mindestens eine Freigabe durch eine andere Person“ ist im Repo eingestellt; ohne Freigabe kein Merge.
+- Im kostenlosen GitHub-Plan lässt sich eine Pflicht-Freigabe für **private** Repos nicht einstellen (geprüft am 06.12.2026 bei `ff-rollhofen/fotos-quelle`: „Upgrade to GitHub Pro“). Darum sichert die **Veröffentlichung** das Vier-Augen-Prinzip selbst ab (4.4.1). Mit einem Bezahl- oder Gemeinnützigen-Plan kommt die Regel zusätzlich im Repo dazu.
 - Die Prüferin sieht das Bild im Pull Request in voller Größe und kann zoomen.
 - Ein automatischer Check im Pull Request führt den Builder aus: Metadaten, GPS, Bildgröße. Rot heißt: nicht freigeben.
 - Merge = Freigabe. Danach baut und veröffentlicht die Action automatisch (5.2).
+
+#### 4.4.1 Freigabe-Prüfung bei der Veröffentlichung
+
+Die Veröffentlichungs-Action im Quell-Repo veröffentlicht nur Fotos, deren Freigabe sie selbst nachweisen kann:
+
+1. Für jedes Foto in `photos/` sucht sie über die GitHub-Schnittstelle den gemergten Pull Request, mit dem die Datei in genau diesem Stand (gleicher Inhalt) hinzugekommen ist.
+2. Freigegeben ist ein Foto nur, wenn dieser Pull Request eine **Freigabe (Approve) von einer anderen Person als der einreichenden** hat, abgegeben **nach** dem letzten Commit im Pull Request.
+3. Fotos ohne solchen Nachweis (direkt auf `main` gepusht, selbst gemergt, nachträglich geändert) werden **nicht** veröffentlicht. Die Action listet sie im Lauf auf und schlägt fehl; das öffentliche Repo bleibt dann auf dem letzten guten Stand.
+4. Wer prüfen darf, steht in einer Liste im Quell-Repo (`reviewers.json`, GitHub-Namen). Freigaben von anderen zählen nicht.
+5. Das Ergebnis jedes Laufs (welches Foto, welcher Pull Request, wer freigegeben hat) steht nur im Protokoll der Action, nicht öffentlich.
+
+Damit kann ein Foto zwar ungeprüft ins private Repo gelangen, aber nie öffentlich werden.
 
 Ein eigenes Prüf-Werkzeug (`apps/review`) ist damit zunächst nicht nötig. Später kann eine Prüfseite die Fotos zusätzlich auf einer Karte zeigen und die Erkennung noch einmal laufen lassen.
 
@@ -192,7 +204,7 @@ Ein Verzeichnis ist nur ein **Ordner mit Dateien auf einem Webserver**. Das Mani
 - `fotos-quelle` (**privat**): `publisher.json` und `photos/<art>/*.jpg`. Nur die Wehr sieht es. Muss privat sein, damit abgelehnte oder ungeprüfte Fotos nie öffentlich in einer Git-Geschichte stehen.
 - `fotos` (**öffentlich**): nur das fertige Verzeichnis, über GitHub Pages erreichbar, z. B. `https://ff-musterdorf.github.io/fotos/`.
 
-Warum zwei: GitHub Pages direkt aus einem privaten Repo ist kostenpflichtig. Darum baut die Action im privaten Repo und schreibt das Ergebnis als einzelnen Commit ohne Geschichte (Force-Push) ins öffentliche Repo. Dafür wird einmal ein Schlüssel hinterlegt (Deploy-Key mit Schreibrecht nur auf `fotos`). Die Vorlage bringt eine Anleitung dafür mit. (Gemeinnützige Organisationen bekommen bei GitHub teils kostenlose Bezahlpläne, dann ginge es auch mit einem Repo; prüfen.)
+Warum zwei: GitHub Pages direkt aus einem privaten Repo ist kostenpflichtig. Darum baut die Action im privaten Repo und schreibt das Ergebnis als einzelnen Commit ohne Geschichte (Force-Push) ins öffentliche Repo. Dafür wird einmal ein Schlüssel hinterlegt (Deploy-Key mit Schreibrecht nur auf `fotos`). Die Vorlage bringt eine Anleitung dafür mit. (Gemeinnützige Organisationen bekommen bei GitHub teils kostenlose Bezahlpläne; dann ginge es auch mit einem Repo und die Pflicht-Freigabe ließe sich zusätzlich im Repo einstellen. Prüfen.)
 
 ### 6.2 Ablauf bei Weg A
 
@@ -289,7 +301,7 @@ Hinter `Config.photos.enabled` (Notbremse, zunächst aus):
 | 0 | Entscheidungen (Abschnitt 10), Pilotwehr und Pilotgebiet | Klarheit |
 | 1 | Repo, Format und Schema, Reader mit Tests, Builder mit EXIF-Prüfung, Vorlage-Entwurf, Testverzeichnis | erledigt (PR #1) |
 | 2 | `packages/redact`: GPS-Pflicht, manuelles Schwärzen, Neukodieren, Checkliste; Webseite `apps/upload` mit Speichern des sauberen JPEGs | Fotos lassen sich sauber erzeugen, ohne Konto |
-| 3 | Vorlage fertig: privates Quell-Repo mit Prüf-Check im Pull Request und Pflicht-Freigabe, Veröffentlichung ohne Geschichte ins öffentliche Repo, Löschtest; Einreichen aus `apps/upload` per Pull Request | Weg A funktioniert für eine Testwehr |
+| 3 | Vorlage fertig: privates Quell-Repo mit Prüf-Check im Pull Request, Veröffentlichung ohne Geschichte ins öffentliche Repo **nur mit nachgewiesener Freigabe durch eine zweite Person** (4.4.1), Löschtest; Einreichen aus `apps/upload` per Pull Request | Weg A funktioniert für die Pilotwehr `ff-rollhofen` |
 | 4 | Hydrantenjäger-App: Aufnahme, Schwärzen und Einreichen mit denselben Modulen | Aufnahme direkt vor Ort |
 | 5 | OpenFireMap-Einbindung hinter Schalter, Datenschutzerklärung | Pilot im Testgebiet, Suchradius vor Ort einstellen |
 | 6 | Builder-Webseite `apps/builder` (Weg B), Anleitung für Webspace | Wehren ohne GitHub können mitmachen |
