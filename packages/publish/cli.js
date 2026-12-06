@@ -1,0 +1,74 @@
+#!/usr/bin/env node
+/**
+ * Veröffentlichen mit Freigabe-Prüfung (läuft in der GitHub Action des privaten Quell-Repos).
+ *
+ * Aufruf: node packages/publish/cli.js <quellordner> <zielordner> --repo <owner/name> [--branch main]
+ *   - <quellordner> ist ein Git-Checkout mit voller Geschichte (fetch-depth: 0)
+ *   - Umgebungsvariable GITHUB_TOKEN: Lesezugriff auf Pull Requests des Quell-Repos
+ *
+ * Bricht ab (Exit 1), wenn auch nur ein Foto keine nachweisbare Freigabe hat. Dann wird nichts gebaut.
+ */
+import { execFileSync } from 'node:child_process';
+import { readFile, writeFile } from 'node:fs/promises';
+import path from 'node:path';
+import { buildDirectory, BuildError, listPhotos } from '../builder/build.js';
+import { ApprovalError, checkApprovals, githubClient, parseReviewers } from './approvals.js';
+
+function arg(name, fallback) {
+  const i = process.argv.indexOf(`--${name}`);
+  return i > 0 ? process.argv[i + 1] : fallback;
+}
+
+const [sourceDir, outDir] = process.argv.slice(2).filter((a, i, all) => !a.startsWith('--') && !all[i - 1]?.startsWith('--'));
+const repo = arg('repo');
+const branch = arg('branch', 'main');
+if (!sourceDir || !outDir || !repo) {
+  console.error('Aufruf: publish <quellordner> <zielordner> --repo <owner/name> [--branch main]');
+  process.exit(2);
+}
+
+try {
+  const reviewers = parseReviewers(JSON.parse(await readFile(path.join(sourceDir, 'reviewers.json'), 'utf8')));
+  const { found, problems } = await listPhotos(sourceDir);
+  if (problems.length) throw new BuildError('Quellordner unsauber', problems);
+
+  const lastCommitByFile = {};
+  for (const p of found) {
+    lastCommitByFile[p.rel] = execFileSync('git', ['-C', sourceDir, 'log', '-1', '--format=%H', '--', p.rel], { encoding: 'utf8' }).trim();
+  }
+
+  const { approved, rejected } = await checkApprovals({
+    repo,
+    branch,
+    lastCommitByFile,
+    reviewers,
+    get: githubClient({ token: process.env.GITHUB_TOKEN })
+  });
+
+  console.log(`Freigabe-Prüfung: ${approved.length} freigegeben, ${rejected.length} ohne Freigabe`);
+  for (const a of approved) {
+    console.log(`  ✓ ${a.file}  PR #${a.pr}  ${a.mode === 'self' ? `Selbstfreigabe (Ausnahme) durch ${a.by}` : `freigegeben von ${a.by}`}`);
+  }
+  for (const r of rejected) console.log(`  ✗ ${r.file}${r.pr ? `  PR #${r.pr}` : ''}  ${r.reason}`);
+  if (rejected.length) {
+    console.error('Abbruch: Fotos ohne Freigabe. Das öffentliche Verzeichnis bleibt unverändert.');
+    process.exit(1);
+  }
+
+  const { manifest, photoCount, cellCount } = await buildDirectory({ sourceDir, outDir, log: (m) => console.log(m) });
+  await writeFile(path.join(outDir, '.nojekyll'), '');
+  await writeFile(
+    path.join(outDir, 'README.md'),
+    `# ${manifest.publisher}: Objektfotos\n\nÖffentliches Fotoverzeichnis nach dem Format von [open-object-photos](https://github.com/FrnkMrz/open-object-photos).\n` +
+      `Automatisch erzeugt, ohne Git-Geschichte, bitte nichts von Hand ändern.\n\n` +
+      `- Fotos: ${photoCount} in ${cellCount} Zelle(n)\n- Stand: ${manifest.updated}\n- Lizenz: ${manifest.license}\n- Meldungen: ${manifest.contact}\n`
+  );
+  console.log(`Fertig: ${photoCount} Foto(s) in ${cellCount} Zelle(n) → ${outDir}`);
+} catch (e) {
+  if (e instanceof BuildError || e instanceof ApprovalError) {
+    console.error(`Abbruch: ${e.message}`);
+    for (const p of e.problems ?? []) console.error(`  - ${p}`);
+    process.exit(1);
+  }
+  throw e;
+}

@@ -2,7 +2,7 @@
 
 Offene Objektfotos für Hydranten, Defibrillatoren und Feuerwachen, zugeordnet nur über die GPS-Position.
 
-> **Status: Phase 2.** Format, Builder, Reader und die Seite zum Schwärzen laufen; Veröffentlichung mit Freigabe-Prüfung folgt in Phase 3. Noch keine echten Fotos veröffentlichen.
+> **Status: Phase 3a.** Format, Builder, Reader, die Seite zum Schwärzen (auch iPhone-Fotos im HEIC-Format) und die Veröffentlichung mit Freigabe-Prüfung laufen. Einreichen direkt aus der Webseite folgt in Phase 3b. Pilotbetrieb mit `ff-rollhofen`.
 > Plan: [docs/plan.md](docs/plan.md) · Format: [docs/format.md](docs/format.md) · Demo mit Testdaten: <https://frnkmrz.github.io/open-object-photos/>
 
 ## Entwicklung
@@ -36,13 +36,14 @@ Vor Ort liegt Schnee oder Laub, der Unterflurhydrant ist nicht zu sehen. Eine Ka
 | `schema/`, `registry/` | JSON-Schemas, Liste bekannter Verzeichnisse | Phase 1 ✓ |
 | `template/` | Vorlage-Repository für Feuerwehren | Entwurf |
 | `packages/redact/`, `site/upload/` | Schwärzen und Bereinigen im Browser; Webseite [Foto bearbeiten](https://frnkmrz.github.io/open-object-photos/upload/) (Einreichen per Pull Request folgt in Phase 3) | Phase 2 ✓ |
-| `template/` fertig | Privates Quell-Repo mit Prüf-Check und Pflicht-Freigabe, Veröffentlichung ohne Geschichte | Phase 3 |
+| `packages/publish/`, `template/` | Freigabe-Prüfung über die GitHub-API, Veröffentlichung ohne Geschichte ins öffentliche Repo; Vorlage für das private Quell-Repo | Phase 3a ✓ |
+| Einreichen aus der Webseite | Foto direkt als Pull Request ins Quell-Repo (GitHub-Anmeldung im Browser) | Phase 3b |
 | Hydrantenjäger-App | Aufnahme vor Ort mit denselben Modulen (eigenes Repo) | Phase 4 |
 | `apps/builder/` | Webseite: Ordner mit Fotos → fertiges Verzeichnis als ZIP, für eigenen Webspace | Phase 6 |
 
 ## English summary
 
-Open photos of fire hydrants, defibrillators and fire stations, matched only by GPS position. No OpenStreetMap tags, no central hosting: each fire brigade publishes a static photo directory (e.g. on GitHub Pages). Apps fetch only the ~100 m cells around a location; the exact position never leaves the device. House numbers, licence plates, name signs and faces are redacted; camera metadata is stripped, GPS is kept. Every photo is reviewed by a second person before publication. Status: phase 1 (format, builder, reader, test directory). Redaction/upload page, publisher template, Hydrantenjäger integration and a browser-based builder follow. See [docs/plan.md](docs/plan.md) and [docs/format.md](docs/format.md) (German).
+Open photos of fire hydrants, defibrillators and fire stations, matched only by GPS position. No OpenStreetMap tags, no central hosting: each fire brigade publishes a static photo directory (e.g. on GitHub Pages). Apps fetch only the ~100 m cells around a location; the exact position never leaves the device. House numbers, licence plates, name signs and faces are redacted; camera metadata is stripped, GPS is kept. Every photo is reviewed by a second person before publication. Status: phase 3a (format, builder, reader, redaction page incl. iPhone HEIC, approval-checked publishing without history). Submitting from the web page, Hydrantenjäger integration and a browser-based builder follow. See [docs/plan.md](docs/plan.md) and [docs/format.md](docs/format.md) (German).
 
 ## Lizenz
 

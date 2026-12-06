@@ -211,6 +211,19 @@ export function readJpegMetadata(bytes) {
     const s = exifSegments[0];
     tiff = readTiff(bytes.subarray(s.offset + 4 + 6, s.end));
   }
+  return { jpeg, exifSegmentCount: exifSegments.length, ...fieldsFromTiff(tiff) };
+}
+
+/**
+ * Liest einen TIFF-Block (EXIF ohne "Exif\0\0"-Vorspann), z. B. aus einem HEIC-Container.
+ * @param {Uint8Array} tiffBytes
+ */
+export function readTiffMetadata(tiffBytes) {
+  return fieldsFromTiff(readTiff(tiffBytes));
+}
+
+/** Position, Genauigkeit, Blickrichtung, Datum und Ausrichtung aus einem gelesenen TIFF-Block. */
+function fieldsFromTiff(tiff) {
   const gps = tiff?.gps;
   const str = (tag) => (gps?.get(tag)?.type === 2 ? gps.get(tag).value : null);
   const num = (tag) => {
@@ -219,10 +232,7 @@ export function readJpegMetadata(bytes) {
   };
   const dateStamp = str(TAG.GPS_DATE_STAMP);
   const orientationEntry = tiff?.ifd0.get(TAG.ORIENTATION);
-
   return {
-    jpeg,
-    exifSegmentCount: exifSegments.length,
     tiff,
     lat: gps ? dmsToDecimal(gps.get(TAG.GPS_LAT), str(TAG.GPS_LAT_REF)) : null,
     lon: gps ? dmsToDecimal(gps.get(TAG.GPS_LON), str(TAG.GPS_LON_REF)) : null,

@@ -20,9 +20,10 @@
       <section aria-labelledby="h-file">
         <h2 id="h-file">1. Foto wählen</h2>
         <div class="row">
-          <label class="button">Foto aufnehmen<input id="camera" type="file" accept="image/jpeg" capture="environment" /></label>
-          <label class="button secondary">Foto aus Datei<input id="file" type="file" accept="image/jpeg,image/png,image/webp" /></label>
+          <label class="button">Foto aufnehmen<input id="camera" type="file" accept="image/*" capture="environment" /></label>
+          <label class="button secondary">Foto aus Datei<input id="file" type="file" accept="image/jpeg,image/heic,image/heif,image/avif,image/png,image/webp,.heic,.heif" /></label>
         </div>
+        <p class="hint">iPhone: In Safari öffnen. HEIC-Fotos werden direkt gelesen. Fehlt die Position im Foto (iOS entfernt sie manchmal beim Auswählen), am Objekt „Aktuelle Position des Geräts“ nutzen.</p>
         <p class="hint">Tipp: 3 bis 8 m vom Objekt entfernt stehen, Objekt und Umgebung (Bordstein, Laterne, Schild) ins Bild.</p>
       </section>
 
