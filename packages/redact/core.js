@@ -1,0 +1,179 @@
+/**
+ * Schwärzen und Bereinigen: reine Logik ohne DOM (Browser und Node, testbar).
+ * Der Browser-Teil (Bild laden, Canvas, Geräteposition) liegt in browser.js.
+ *
+ * Ergebnis ist immer ein JPEG, das checkPhotoMetadata() besteht: nur GPS-Position, Genauigkeit,
+ * Blickrichtung, Datum (ohne Uhrzeit) und Ausrichtung = 1. Alles andere aus dem Original fällt weg.
+ */
+import { KINDS } from '../core/constants.js';
+import { isValidLatLon } from '../core/geo.js';
+import { buildExifSegment, checkPhotoMetadata, parseJpeg, readJpegMetadata, rewriteJpeg } from '../core/jpeg-exif.js';
+
+export { KINDS };
+
+/** Längste Kante des veröffentlichten Fotos (Pixel). */
+export const OUTPUT_LONG_EDGE_PX = 1600;
+
+/** JPEG-Qualität beim Neukodieren. */
+export const OUTPUT_JPEG_QUALITY = 0.85;
+
+/** Ab dieser Ungenauigkeit (Meter) warnt die Oberfläche. */
+export const GPS_WARN_ACCURACY_M = 20;
+
+/** Kleinste Schwärzfläche (Pixel im Originalbild), damit kein versehentlicher Klick als Fläche zählt. */
+export const MIN_RECT_PX = 4;
+
+export const KIND_LABELS_DE = Object.freeze({
+  fire_hydrant: 'Hydrant',
+  defibrillator: 'Defibrillator',
+  fire_station: 'Feuerwache'
+});
+
+/** Pflicht-Checkliste vor dem Speichern. */
+export const CHECKLIST_DE = Object.freeze([
+  { id: 'persons', text: 'Keine erkennbare Person, kein Gesicht' },
+  { id: 'plates', text: 'Kein lesbares Kfz-Kennzeichen' },
+  { id: 'addresses', text: 'Keine lesbare Hausnummer, kein Name, keine Adresse, kein Klingelschild' },
+  { id: 'object', text: 'Das Objekt (Hydrant, Defibrillator oder Wache) ist zu sehen' }
+]);
+
+const TAG_DATETIME = 0x0132;
+const TAG_DATETIME_ORIGINAL = 0x9003;
+
+/** "2027:01:14 08:15:00" → "2027-01-14"; sonst null. */
+export function exifDateToIso(value) {
+  const m = typeof value === 'string' ? /^(\d{4}):(\d{2}):(\d{2})/.exec(value) : null;
+  if (!m) return null;
+  const [, y, mo, d] = m;
+  if (Number(mo) < 1 || Number(mo) > 12 || Number(d) < 1 || Number(d) > 31 || Number(y) < 1990) return null;
+  return `${y}-${mo}-${d}`;
+}
+
+/** Datum (lokal) als JJJJ-MM-TT. */
+export function isoDate(date) {
+  const p = (n) => String(n).padStart(2, '0');
+  return `${date.getFullYear()}-${p(date.getMonth() + 1)}-${p(date.getDate())}`;
+}
+
+/**
+ * Liest aus dem Original, was übernommen werden darf: Position, Genauigkeit, Blickrichtung, Datum.
+ * Für Nicht-JPEG oder beschädigte Dateien: alles null.
+ * @param {Uint8Array} bytes
+ */
+export function extractSourceInfo(bytes) {
+  const empty = { lat: null, lon: null, accuracyM: null, bearingDeg: null, date: null, hasGps: false };
+  let meta;
+  try {
+    meta = readJpegMetadata(bytes);
+  } catch {
+    return empty;
+  }
+  const hasGps = isValidLatLon(meta.lat, meta.lon) && !(meta.lat === 0 && meta.lon === 0);
+  const str = (map, tag) => (map?.get(tag)?.type === 2 ? map.get(tag).value : null);
+  const date =
+    meta.date ??
+    exifDateToIso(str(meta.tiff?.exif, TAG_DATETIME_ORIGINAL)) ??
+    exifDateToIso(str(meta.tiff?.ifd0, TAG_DATETIME));
+  return {
+    lat: hasGps ? meta.lat : null,
+    lon: hasGps ? meta.lon : null,
+    accuracyM: hasGps && Number.isFinite(meta.accuracyM) ? meta.accuracyM : null,
+    bearingDeg: Number.isFinite(meta.bearingDeg) ? meta.bearingDeg : null,
+    date,
+    hasGps
+  };
+}
+
+/** Zielgröße: längste Kante höchstens maxEdge, nie vergrößern. */
+export function outputSize(width, height, maxEdge = OUTPUT_LONG_EDGE_PX) {
+  if (!(width > 0 && height > 0)) throw new Error('Ungültige Bildgröße');
+  const scale = Math.min(1, maxEdge / Math.max(width, height));
+  return { width: Math.max(1, Math.round(width * scale)), height: Math.max(1, Math.round(height * scale)), scale };
+}
+
+/**
+ * Rechteck aus zwei Eckpunkten, auf das Bild begrenzt. null, wenn zu klein.
+ * @returns {{x:number,y:number,w:number,h:number}|null}
+ */
+export function rectFromPoints(x1, y1, x2, y2, imgW, imgH) {
+  const clamp = (v, max) => Math.max(0, Math.min(max, v));
+  const left = clamp(Math.min(x1, x2), imgW);
+  const top = clamp(Math.min(y1, y2), imgH);
+  const right = clamp(Math.max(x1, x2), imgW);
+  const bottom = clamp(Math.max(y1, y2), imgH);
+  const w = right - left;
+  const h = bottom - top;
+  if (w < MIN_RECT_PX || h < MIN_RECT_PX) return null;
+  return { x: left, y: top, w, h };
+}
+
+/** Rechtecke von Originalkoordinaten auf eine andere Bildgröße umrechnen (großzügig gerundet, damit nichts durchscheint). */
+export function scaleRects(rects, scale) {
+  return rects.map((r) => {
+    const x = Math.floor(r.x * scale);
+    const y = Math.floor(r.y * scale);
+    return { x, y, w: Math.ceil((r.x + r.w) * scale) - x, h: Math.ceil((r.y + r.h) * scale) - y };
+  });
+}
+
+/**
+ * Prüft die Angaben vor dem Speichern. Liefert eine Liste deutscher Fehlermeldungen (leer = ok).
+ * @param {{kind?:string, lat?:number|null, lon?:number|null, checklist?:Record<string,boolean>}} s
+ */
+export function validateBeforeSave({ kind, lat, lon, checklist = {} }) {
+  const errors = [];
+  if (!KINDS.includes(kind)) errors.push('Bitte die Art wählen.');
+  if (!isValidLatLon(lat, lon) || (lat === 0 && lon === 0)) errors.push('Position fehlt: aus dem Foto, vom Gerät oder von Hand eintragen.');
+  const missing = CHECKLIST_DE.filter((c) => !checklist[c.id]);
+  if (missing.length) errors.push(`Checkliste nicht vollständig (${missing.length} offen).`);
+  return errors;
+}
+
+/**
+ * Macht aus dem neu kodierten Canvas-JPEG das veröffentlichbare Foto: entfernt alles, setzt nur die
+ * erlaubten EXIF-Felder und prüft das Ergebnis mit denselben Regeln wie der Builder.
+ * @param {Uint8Array} canvasJpeg  Ergebnis von canvas.toBlob('image/jpeg')
+ * @param {{lat:number, lon:number, accuracyM?:number|null, bearingDeg?:number|null, date?:string|null}} info
+ * @returns {Uint8Array}
+ */
+export function finalizeJpeg(canvasJpeg, info) {
+  parseJpeg(canvasJpeg); // wirft bei kaputten Daten
+  const exif = buildExifSegment({
+    lat: info.lat,
+    lon: info.lon,
+    orientation: 1, // das Bild ist schon aufrecht gezeichnet
+    ...(Number.isFinite(info.accuracyM) ? { accuracyM: info.accuracyM } : {}),
+    ...(Number.isFinite(info.bearingDeg) ? { bearingDeg: info.bearingDeg } : {}),
+    ...(info.date && /^\d{4}-\d{2}-\d{2}$/.test(info.date) ? { date: info.date } : {})
+  });
+  const out = rewriteJpeg(canvasJpeg, exif);
+  const check = checkPhotoMetadata(out);
+  if (!check.ok) throw new Error(`Interne Prüfung fehlgeschlagen: ${check.errors.join('; ')}`);
+  return out;
+}
+
+/** Kurzer, nicht umkehrbarer Kennwert für Dateinamen (FNV-1a, 32 Bit). */
+function shortHash(bytes) {
+  let h = 0x811c9dc5;
+  const step = Math.max(1, Math.floor(bytes.length / 65536));
+  for (let i = 0; i < bytes.length; i += step) {
+    h ^= bytes[i];
+    h = Math.imul(h, 0x01000193) >>> 0;
+  }
+  return h.toString(16).padStart(8, '0');
+}
+
+/** Dateiname ohne Originalnamen (der kann Namen oder Orte verraten). */
+export function suggestFileName(kind, date, bytes) {
+  return `${kind}-${date ?? 'ohne-datum'}-${shortHash(bytes)}.jpg`;
+}
+
+/** Position von Hand: "49.4539, 11.0775" oder "49,4539 11,0775" → {lat, lon} oder null. */
+export function parseLatLonText(text) {
+  if (typeof text !== 'string') return null;
+  const nums = text.trim().match(/-?\d+(?:[.,]\d+)?/g);
+  if (!nums || nums.length !== 2) return null;
+  // Komma als Dezimaltrenner nur, wenn die Zahlen sonst nicht trennbar wären
+  const [lat, lon] = nums.map((n) => Number(n.replace(',', '.')));
+  return isValidLatLon(lat, lon) && !(lat === 0 && lon === 0) ? { lat, lon } : null;
+}

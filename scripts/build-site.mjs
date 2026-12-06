@@ -16,7 +16,7 @@ const out = path.join(root, 'dist/site');
 await rm(out, { recursive: true, force: true });
 await mkdir(out, { recursive: true });
 await cp(path.join(root, 'site'), out, { recursive: true });
-for (const dir of ['packages/core', 'packages/reader', 'schema', 'registry']) {
+for (const dir of ['packages/core', 'packages/reader', 'packages/redact', 'schema', 'registry']) {
   await cp(path.join(root, dir), path.join(out, dir), { recursive: true });
 }
 const { photoCount } = await buildDirectory({

@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="de">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' blob:; connect-src 'none'; base-uri 'self'; form-action 'none'" />
+    <meta name="referrer" content="no-referrer" />
+    <title>Foto bearbeiten – open-object-photos</title>
+    <link rel="stylesheet" href="upload.css" />
+    <script type="module" src="upload.js"></script>
+  </head>
+  <body>
+    <main>
+      <h1>Foto bearbeiten</h1>
+      <p class="lead">
+        Für Fotos von Hydranten, Defibrillatoren und Feuerwachen. Alles passiert <strong>nur in diesem Browser</strong>:
+        Das Foto wird nirgends hochgeladen. Am Ende speicherst du ein bereinigtes Foto, das du an die Prüfer deiner Wehr gibst.
+      </p>
+
+      <section aria-labelledby="h-file">
+        <h2 id="h-file">1. Foto wählen</h2>
+        <div class="row">
+          <label class="button">Foto aufnehmen<input id="camera" type="file" accept="image/jpeg" capture="environment" /></label>
+          <label class="button secondary">Foto aus Datei<input id="file" type="file" accept="image/jpeg,image/png,image/webp" /></label>
+        </div>
+        <p class="hint">Tipp: 3 bis 8 m vom Objekt entfernt stehen, Objekt und Umgebung (Bordstein, Laterne, Schild) ins Bild.</p>
+      </section>
+
+      <div id="work" hidden>
+        <section aria-labelledby="h-kind">
+          <h2 id="h-kind">2. Art</h2>
+          <div class="row" role="radiogroup" aria-labelledby="h-kind" id="kinds"></div>
+        </section>
+
+        <section aria-labelledby="h-pos">
+          <h2 id="h-pos">3. Position</h2>
+          <p id="pos-status" class="status" role="status"></p>
+          <div class="row">
+            <button type="button" id="pos-photo" class="secondary">Position aus dem Foto</button>
+            <button type="button" id="pos-device" class="secondary">Aktuelle Position des Geräts</button>
+          </div>
+          <div class="row">
+            <label class="grow">Von Hand (Breite, Länge)
+              <input id="pos-text" inputmode="decimal" placeholder="49.45395, 11.07755" autocomplete="off" />
+            </label>
+            <button type="button" id="pos-manual" class="secondary">Übernehmen</button>
+          </div>
+        </section>
+
+        <section aria-labelledby="h-redact">
+          <h2 id="h-redact">4. Schwärzen</h2>
+          <p class="hint">
+            Mit Finger oder Maus Rechtecke ziehen über <strong>Hausnummern, Kfz-Kennzeichen, Namen, Klingelschilder und Personen</strong>.
+            Die Flächen werden deckend schwarz. Das Hydrantenschild darf lesbar bleiben.
+          </p>
+          <div class="canvas-wrap"><canvas id="canvas" aria-label="Foto, Schwärzflächen mit Maus oder Finger ziehen"></canvas></div>
+          <div class="row">
+            <span id="rect-count" class="status"></span>
+            <button type="button" id="undo" class="secondary">Letzte Fläche entfernen</button>
+            <button type="button" id="clear" class="secondary">Alle Flächen entfernen</button>
+          </div>
+        </section>
+
+        <section aria-labelledby="h-check">
+          <h2 id="h-check">5. Prüfen</h2>
+          <p class="hint">Sieh das Bild noch einmal genau an, auch den Hintergrund.</p>
+          <div id="checklist"></div>
+        </section>
+
+        <section aria-labelledby="h-save">
+          <h2 id="h-save">6. Speichern</h2>
+          <ul id="errors" class="errors" role="alert"></ul>
+          <button type="button" id="save">Bereinigtes Foto speichern</button>
+          <div id="result" role="status"></div>
+        </section>
+      </div>
+    </main>
+  </body>
+</html>
