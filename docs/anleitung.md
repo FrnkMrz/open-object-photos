@@ -11,6 +11,27 @@ Technischer Hintergrund: [plan.md](plan.md), Dateiformat: [format.md](format.md)
   `https://frnkmrz.github.io/open-object-photos/upload/?repo=ff-rollhofen/fotos-quelle`.
   Auf dem iPhone in Safari öffnen und über „Teilen“ → „Zum Home-Bildschirm“ ablegen.
 
+## GitHub-Zugang einmal einrichten
+
+Die Bearbeiten-Seite reicht Fotos mit einem Knopf ein. Dafür braucht sie einen **Token**: einen Schlüssel, der nur
+für das Quell-Repo gilt und nur Dateien hinzufügen und Pull Requests anlegen darf. Einmal je Person und Gerät.
+
+1. Auf der Bearbeiten-Seite „GitHub-Zugang“ aufklappen, „Token bei GitHub anlegen“ antippen und bei GitHub anmelden.
+   Name, Laufzeit (1 Jahr) und Rechte sind schon ausgefüllt.
+2. **Resource owner:** die Organisation der Wehr (z. B. `ff-rollhofen`).
+3. **Repository access:** „Only select repositories“, dann nur das Quell-Repo (z. B. `fotos-quelle`).
+4. **Permissions:** Prüfen, dass bei „Contents“ und „Pull requests“ jeweils „Read and write“ steht.
+5. „Generate token“, den Token (beginnt mit `github_pat_`) kopieren. GitHub zeigt ihn nur einmal.
+6. Auf der Bearbeiten-Seite einfügen, „Auf diesem Gerät merken“ lassen, „Übernehmen“.
+
+Gut zu wissen:
+- Der Token geht nur an GitHub. Wer ihn hat, kann im Quell-Repo Fotos vorschlagen, aber nichts veröffentlichen:
+  Veröffentlicht wird nur, was eine zweite Person freigibt.
+- Verliert jemand das Gerät: Token unter GitHub → Settings → Developer settings → Personal access tokens widerrufen.
+- Fordert GitHub eine Freigabe durch die Organisation an („pending approval“), gibt sie die Person frei, die die
+  Organisation verwaltet (Organisation → Settings → Personal access tokens → Pending requests).
+- Nach einem Jahr läuft der Token ab. Die Seite meldet das, dann einfach neu anlegen.
+
 ## 1. Foto aufnehmen
 
 - Das Objekt formatfüllend, aber mit etwas Umgebung, damit man es vor Ort wiederfindet.
@@ -20,25 +41,31 @@ Technischer Hintergrund: [plan.md](plan.md), Dateiformat: [format.md](format.md)
 
 ## 2. Bearbeiten (auf der Bearbeiten-Seite)
 
-1. „Foto aufnehmen“ oder „Foto aus Datei“.
+1. „Foto aufnehmen“ oder „Fotos aus Datei“.
 2. Art wählen: Hydrant, Defibrillator oder Feuerwache.
 3. Position: aus dem Foto (bevorzugt), sonst „Aktuelle Position des Geräts“ direkt am Objekt, sonst von Hand.
    Wählt man auf dem iPhone ein Foto aus der Mediathek, kann iOS den Standort vorher entfernen. Dann Geräteposition vor Ort nehmen.
 4. Schwärzen: Rechtecke über Hausnummern, Kfz-Kennzeichen, Namen, Klingelschilder und Gesichter ziehen. Die Flächen sind deckend schwarz, nicht verwischt.
-5. Checkliste abhaken, „Bereinigtes Foto speichern“.
+5. Checkliste abhaken, **„Foto einreichen“**.
 
-Das gespeicherte Foto enthält nur noch Position, Genauigkeit, Blickrichtung und Datum. Kameradaten, Uhrzeit und der
-Originalname sind entfernt. Die Seite schickt nichts ins Netz, alles passiert im Browser.
+Die Seite bereinigt das Foto und legt es direkt als Pull Request im Quell-Repo an. Danach erscheint „Pull Request #… ansehen“.
+Das eingereichte Foto enthält nur noch Position, Genauigkeit, Blickrichtung und Datum. Kameradaten, Uhrzeit und der
+Originalname sind entfernt. Das Original verlässt das Gerät nie.
 
-## 3. Einreichen
+## 3. Viele Fotos auf einmal (Sammlung)
 
-Unter „7. Einreichen“ auf der Bearbeiten-Seite:
+1. Unter „Fotos aus Datei“ alle Fotos auf einmal wählen (iPhone: in der Mediathek mehrere antippen).
+   Oben erscheint die Liste „Sammlung“ mit dem Stand jedes Fotos.
+2. Jedes Foto wie oben bearbeiten, dann **„Übernehmen und weiter“**. Die Art bleibt vom letzten Foto gewählt,
+   die Checkliste musst du bei jedem Foto neu abhaken. Unbrauchbare Fotos „überspringen“.
+   Mit „Foto aufnehmen“ kommen weitere Fotos hinten in die Liste.
+3. Am Ende in der Sammlung **„N Fotos einreichen“**: alle Fotos landen in einem Pull Request.
 
-1. „Upload-Seite auf GitHub öffnen“. Es öffnet sich GitHub im richtigen Ordner (z. B. `photos/fire_hydrant/`).
-2. „choose your files“ und die gespeicherte Datei wählen (iPhone: „Durchsuchen“ → „Downloads“).
-3. Unten **„Create a new branch for this commit and start a pull request“** wählen, „Commit changes“, auf der nächsten Seite „Create pull request“.
+Die Sammlung lebt nur in diesem Browser-Tab: Neu laden oder Schließen leert sie, noch nicht eingereichte Fotos sind dann weg.
 
-Nie „Commit directly to the main branch“ (bei Admins vorausgewählt): Ein Foto ohne Pull Request stoppt die Veröffentlichung für alle Fotos.
+Ohne Token geht es auch: Nach einem Fehlversuch bietet die Seite „Ohne Token: Datei herunterladen und bei GitHub
+hochladen“. Dort auf GitHubs Upload-Seite unbedingt „Create a new branch for this commit and start a pull request“
+wählen, nie „Commit directly to the main branch“: Ein Foto ohne Pull Request stoppt die Veröffentlichung für alle Fotos.
 
 ## 4. Prüfen und freigeben (zweite Person)
 
