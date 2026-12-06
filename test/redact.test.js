@@ -12,7 +12,9 @@ import {
   rectFromPoints,
   scaleRects,
   suggestFileName,
-  validateBeforeSave
+  validateBeforeSave,
+  githubUploadUrl,
+  parseRepo
 } from '../packages/redact/core.js';
 import { gpsJpeg, plainJpeg } from './helpers.js';
 
@@ -117,5 +119,20 @@ describe('Speichern', () => {
     expect(parseLatLonText('49,45395, 11,07755')).toEqual({ lat: 49.45395, lon: 11.07755 });
     expect(parseLatLonText('irgendwo')).toBeNull();
     expect(parseLatLonText('95, 11')).toBeNull();
+  });
+});
+
+describe('Einreichen über GitHub', () => {
+  it('parseRepo nimmt konto/repo und kopierte URLs, sonst null', () => {
+    expect(parseRepo('ff-rollhofen/fotos-quelle')).toBe('ff-rollhofen/fotos-quelle');
+    expect(parseRepo(' https://github.com/ff-rollhofen/fotos-quelle.git/ ')).toBe('ff-rollhofen/fotos-quelle');
+    for (const bad of ['', 'ff-rollhofen', '../x', 'a/..', 'a/b/c', 'a b/c', 'https://evil.example/a/b', null]) expect(parseRepo(bad)).toBeNull();
+  });
+
+  it('githubUploadUrl zeigt auf den Ordner der Art', () => {
+    expect(githubUploadUrl('ff-rollhofen/fotos-quelle', 'fire_hydrant')).toBe('https://github.com/ff-rollhofen/fotos-quelle/upload/main/photos/fire_hydrant');
+    expect(() => githubUploadUrl('x', 'fire_hydrant')).toThrow();
+    expect(() => githubUploadUrl('a/b', 'auto')).toThrow();
+    expect(() => githubUploadUrl('a/b', 'fire_hydrant', '../x')).toThrow();
   });
 });

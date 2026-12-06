@@ -303,7 +303,7 @@ Hinter `Config.photos.enabled` (Notbremse, zunächst aus):
 | 1 | Repo, Format und Schema, Reader mit Tests, Builder mit EXIF-Prüfung, Vorlage-Entwurf, Testverzeichnis | erledigt (PR #1) |
 | 2 | `packages/redact`: GPS-Pflicht, manuelles Schwärzen, Neukodieren, Checkliste; Webseite `site/upload` (veröffentlicht unter `/upload/`) mit Speichern des sauberen JPEGs | erledigt: Fotos lassen sich sauber erzeugen, ohne Konto |
 | 3a | Vorlage fertig: privates Quell-Repo mit Prüf-Check im Pull Request, Veröffentlichung ohne Geschichte ins öffentliche Repo **nur mit nachgewiesener Freigabe durch eine zweite Person** (4.4.1, `packages/publish/`), Löschtest; Bearbeiten-Seite liest iPhone-Fotos (HEIC) | Weg A funktioniert für die Pilotwehr `ff-rollhofen` |
-| 3b | Einreichen aus `site/upload/` per Pull Request (GitHub-Anmeldung im Browser) | Foto vom iPhone ohne Umweg über den Rechner im Quell-Repo |
+| 3b | Einreichen aus `site/upload/`: Link auf GitHubs eigene Upload-Seite im richtigen Ordner, dort neuer Branch und Pull Request. Kein Token, kein Server (GitHubs Anmelde-Endpunkte erlauben keine Aufrufe aus fremden Webseiten, eine eigene Anmeldung bräuchte einen Vermittler-Server). Anleitung `docs/anleitung.md` | Foto vom iPhone ohne Umweg über den Rechner im Quell-Repo |
 | 4 | Hydrantenjäger-App: Aufnahme, Schwärzen und Einreichen mit denselben Modulen | Aufnahme direkt vor Ort |
 | 5 | OpenFireMap-Einbindung hinter Schalter, Datenschutzerklärung | Pilot im Testgebiet, Suchradius vor Ort einstellen |
 | 6 | Builder-Webseite `apps/builder` (Weg B), Anleitung für Webspace | Wehren ohne GitHub können mitmachen |

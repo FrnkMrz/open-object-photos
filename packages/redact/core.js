@@ -169,6 +169,27 @@ export function suggestFileName(kind, date, bytes) {
   return `${kind}-${date ?? 'ohne-datum'}-${shortHash(bytes)}.jpg`;
 }
 
+/** "owner/name" eines GitHub-Repos, sonst null (auch aus einer kopierten Repo-URL). */
+export function parseRepo(text) {
+  if (typeof text !== 'string') return null;
+  const t = text.trim().replace(/^https:\/\/github\.com\//i, '').replace(/\/+$/, '').replace(/\.git$/i, '');
+  const m = /^([A-Za-z0-9](?:[A-Za-z0-9-]{0,38}))\/((?!\.\.?$)[A-Za-z0-9_.-]{1,100})$/.exec(t);
+  return m ? `${m[1]}/${m[2]}` : null;
+}
+
+/**
+ * Link auf GitHubs eigene Seite „Upload files“ im passenden Ordner des Quell-Repos.
+ * Dort wählt man die gespeicherte Datei und „Create a new branch … and start a pull request“.
+ * Kein Token, keine Anmeldung über diese Seite: angemeldet wird bei GitHub selbst.
+ */
+export function githubUploadUrl(repo, kind, branch = 'main') {
+  const r = parseRepo(repo);
+  if (!r) throw new Error('Ungültiges Repo (Form: konto/repo)');
+  if (!KINDS.includes(kind)) throw new Error(`Unbekannte Art "${kind}"`);
+  if (!/^[A-Za-z0-9._/-]{1,100}$/.test(branch) || branch.includes('..')) throw new Error('Ungültiger Zweig');
+  return `https://github.com/${r}/upload/${branch}/photos/${kind}`;
+}
+
 /** Position von Hand: "49.4539, 11.0775" oder "49,4539 11,0775" → {lat, lon} oder null. */
 export function parseLatLonText(text) {
   if (typeof text !== 'string') return null;

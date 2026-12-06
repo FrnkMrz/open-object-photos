@@ -1,13 +1,16 @@
 // Bearbeitungsseite: Foto wählen, Art, Position, schwärzen, Checkliste, bereinigtes JPEG speichern.
 // Keine Netzabrufe (CSP connect-src 'none'); das Foto verlässt den Browser nur als Download.
+// Eingereicht wird über GitHubs eigene Upload-Seite (Link), ohne Token und ohne Abruf von hier.
 import {
   CHECKLIST_DE,
   getDevicePosition,
+  githubUploadUrl,
   GPS_WARN_ACCURACY_M,
   KIND_LABELS_DE,
   KINDS,
   loadPhoto,
   parseLatLonText,
+  parseRepo,
   rectFromPoints,
   renderCleanJpeg,
   suggestFileName,
@@ -25,6 +28,43 @@ const state = {
   checklist: {},
   downloadUrl: null
 };
+
+// --- Einreichen über GitHub -----------------------------------------------------
+
+// Quell-Repo: aus ?repo=konto/repo (Link der Wehr), sonst zuletzt verwendet. Kein Geheimnis, nur ein Name.
+const REPO_KEY = 'oop-upload-repo';
+{
+  const fromUrl = parseRepo(new URLSearchParams(location.search).get('repo') ?? '');
+  let stored = null;
+  try {
+    stored = parseRepo(localStorage.getItem(REPO_KEY) ?? '');
+  } catch {
+    /* Speicher gesperrt (privates Surfen) */
+  }
+  $('repo').value = fromUrl ?? stored ?? '';
+}
+
+function updateUploadLink() {
+  const link = $('upload-link');
+  const repo = parseRepo($('repo').value);
+  const ok = Boolean(repo && state.kind);
+  $('repo-error').textContent = $('repo').value.trim() && !repo ? 'Bitte in der Form konto/repo angeben, z. B. ff-rollhofen/fotos-quelle.' : '';
+  if (ok) {
+    link.href = githubUploadUrl(repo, state.kind);
+    link.removeAttribute('aria-disabled');
+    $('upload-target').textContent = `Ordner photos/${state.kind}/ in ${repo}`;
+    try {
+      localStorage.setItem(REPO_KEY, repo);
+    } catch {
+      /* egal */
+    }
+  } else {
+    link.removeAttribute('href');
+    link.setAttribute('aria-disabled', 'true');
+    $('upload-target').textContent = repo ? '' : 'Erst das Quell-Repo eintragen.';
+  }
+}
+$('repo').addEventListener('input', updateUploadLink);
 
 // --- Aufbau ----------------------------------------------------------------
 
@@ -245,6 +285,7 @@ function resetResult() {
   if (state.downloadUrl) URL.revokeObjectURL(state.downloadUrl);
   state.downloadUrl = null;
   $('result').replaceChildren();
+  $('submit').hidden = true;
 }
 
 $('save').addEventListener('click', async () => {
@@ -276,6 +317,8 @@ $('save').addEventListener('click', async () => {
     const img = Object.assign(document.createElement('img'), { src: state.downloadUrl, alt: 'Bereinigtes Foto' });
     $('result').append(p, a, img);
     a.click();
+    $('submit').hidden = false;
+    updateUploadLink();
   } catch (e) {
     $('errors').replaceChildren(Object.assign(document.createElement('li'), { textContent: e.message }));
   } finally {

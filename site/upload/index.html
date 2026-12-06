@@ -74,6 +74,28 @@
           <button type="button" id="save">Bereinigtes Foto speichern</button>
           <div id="result" role="status"></div>
         </section>
+
+        <section aria-labelledby="h-submit" id="submit" hidden>
+          <h2 id="h-submit">7. Einreichen</h2>
+          <p class="hint">
+            Das Einreichen läuft über GitHub selbst. Diese Seite sendet nichts und kennt keine Zugangsdaten.
+            Du brauchst ein GitHub-Konto mit Zugriff auf das Quell-Repo deiner Wehr.
+          </p>
+          <div class="row">
+            <label class="grow">Quell-Repo (konto/repo)
+              <input id="repo" placeholder="ff-rollhofen/fotos-quelle" autocomplete="off" autocapitalize="off" spellcheck="false" />
+            </label>
+          </div>
+          <ol class="steps">
+            <li>Das bereinigte Foto ist gespeichert (auf dem iPhone in der App „Dateien“ unter „Downloads“).</li>
+            <li><a id="upload-link" class="button" target="_blank" rel="noopener noreferrer">Upload-Seite auf GitHub öffnen</a>
+              <span id="upload-target" class="hint"></span></li>
+            <li>Dort „choose your files“ antippen und die gespeicherte Datei wählen (auf dem iPhone über „Durchsuchen“).</li>
+            <li>Unten <strong>„Create a new branch for this commit and start a pull request“</strong> wählen (nicht „Commit directly to the main branch“, das ist vorausgewählt), dann „Commit changes“ und auf der nächsten Seite „Create pull request“.</li>
+            <li>Eine zweite Person aus <code>reviewers.json</code> sieht sich das Foto an, gibt frei und mergt. Erst dann wird es veröffentlicht.</li>
+          </ol>
+          <p id="repo-error" class="status warn" role="status"></p>
+        </section>
       </div>
     </main>
   </body>

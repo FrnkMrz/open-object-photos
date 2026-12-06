@@ -23,4 +23,7 @@ canvas { display: block; width: 100%; height: auto; touch-action: none; cursor: 
 .errors { color: #b91c1c; padding-left: 1.2rem; }
 .errors:empty { display: none; }
 #result { margin-top: 1rem; }
+.steps { padding-left: 1.3rem; }
+.steps li { margin: 0.5rem 0; }
+a.button[aria-disabled='true'] { opacity: 0.5; pointer-events: none; }
 #result img { max-width: 100%; height: auto; border-radius: 0.4rem; display: block; margin-top: 0.5rem; }
