@@ -27,3 +27,11 @@ canvas { display: block; width: 100%; height: auto; touch-action: none; cursor: 
 .steps li { margin: 0.5rem 0; }
 a.button[aria-disabled='true'] { opacity: 0.5; pointer-events: none; }
 #result img { max-width: 100%; height: auto; border-radius: 0.4rem; display: block; margin-top: 0.5rem; }
+.batch-list { padding-left: 1.6rem; margin: 0.5rem 0; }
+.batch-list li { margin: 0.2rem 0; }
+.batch-list button { padding: 0.25rem 0.5rem; text-align: left; width: 100%; }
+.batch-list li[aria-current='true'] button { border-color: var(--accent); border-width: 2px; }
+.batch-list .done { color: #15803d; }
+.batch-list .skipped { opacity: 0.7; }
+.batch-group { margin: 0.75rem 0; }
+.batch-group ul { font-size: 0.85rem; margin: 0.35rem 0; padding-left: 1.2rem; word-break: break-all; }

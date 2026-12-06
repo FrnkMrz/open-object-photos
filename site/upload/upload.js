@@ -14,6 +14,7 @@ import {
   rectFromPoints,
   renderCleanJpeg,
   suggestFileName,
+  summarizeBatch,
   validateBeforeSave
 } from '../packages/redact/browser.js';
 
@@ -26,7 +27,9 @@ const state = {
   rects: [],
   drag: null,
   checklist: {},
-  downloadUrl: null
+  downloadUrl: null,
+  // Sammelmodus: null oder { items: [{ file, fromCamera, status: 'open'|'done'|'skipped', kind, savedName }], index }
+  batch: null
 };
 
 // --- Einreichen über GitHub -----------------------------------------------------
@@ -63,6 +66,37 @@ function updateUploadLink() {
     link.setAttribute('aria-disabled', 'true');
     $('upload-target').textContent = repo ? '' : 'Erst das Quell-Repo eintragen.';
   }
+  renderBatchLinks(repo);
+}
+
+/** Sammelmodus: je Art ein Upload-Link mit den Namen der gespeicherten Dateien. */
+function renderBatchLinks(repo) {
+  const inBatch = Boolean(state.batch);
+  $('upload-single').hidden = inBatch;
+  $('upload-batch').hidden = !inBatch;
+  if (!inBatch) return;
+  const { byKind } = summarizeBatch(state.batch.items);
+  $('batch-links').replaceChildren(
+    ...byKind.map((g) => {
+      const box = Object.assign(document.createElement('div'), { className: 'batch-group' });
+      const a = Object.assign(document.createElement('a'), {
+        className: 'button',
+        target: '_blank',
+        rel: 'noopener noreferrer',
+        textContent: `${g.label}: ${g.names.length} Foto${g.names.length === 1 ? '' : 's'} hochladen`
+      });
+      if (repo) a.href = githubUploadUrl(repo, g.kind);
+      else a.setAttribute('aria-disabled', 'true');
+      const hint = Object.assign(document.createElement('span'), {
+        className: 'hint',
+        textContent: repo ? ` Ordner photos/${g.kind}/. Diese Dateien wählen:` : ' Erst das Quell-Repo eintragen.'
+      });
+      const list = document.createElement('ul');
+      list.append(...g.names.map((n) => Object.assign(document.createElement('li'), { textContent: n })));
+      box.append(a, hint, list);
+      return box;
+    })
+  );
 }
 $('repo').addEventListener('input', updateUploadLink);
 
@@ -101,11 +135,23 @@ for (const item of CHECKLIST_DE) {
 async function onFile(file, fromCamera) {
   if (!file) return;
   resetResult();
+  renderBatch();
   try {
     state.photo?.bitmap.close?.();
     state.photo = await loadPhoto(file);
   } catch (e) {
     $('work').hidden = true;
+    state.photo = null;
+    if (state.batch) {
+      // Nicht lesbares Foto in der Sammlung: überspringen und mit dem nächsten weitermachen
+      const it = state.batch.items[state.batch.index];
+      if (it.status === 'open') it.status = 'skipped';
+      alert(`${it.file.name || 'Foto'}: ${e.message} Es wird übersprungen.`);
+      const j = nextOpen();
+      if (j >= 0) return openItem(j);
+      renderBatch();
+      return;
+    }
     alert(e.message);
     return;
   }
@@ -124,8 +170,96 @@ async function onFile(file, fromCamera) {
   $('h-kind').scrollIntoView({ behavior: 'smooth', block: 'start' });
 }
 
-$('camera').addEventListener('change', (e) => onFile(e.target.files[0], true));
-$('file').addEventListener('change', (e) => onFile(e.target.files[0], false));
+/**
+ * Gewählte Dateien: ein einzelnes Foto ohne Sammlung wie bisher; mehrere Fotos starten eine Sammlung,
+ * bei laufender Sammlung kommen neue Fotos (auch aus der Kamera) hinten dazu.
+ */
+function onFiles(files, fromCamera) {
+  if (!files.length) return;
+  if (!state.batch && files.length === 1) return onFile(files[0], fromCamera);
+  if (!state.batch) state.batch = { items: [], index: 0 };
+  const first = state.batch.items.length;
+  state.batch.items.push(...files.map((file) => ({ file, fromCamera, status: 'open', kind: null, savedName: null })));
+  openItem(first);
+}
+
+function openItem(i) {
+  state.batch.index = i;
+  return onFile(state.batch.items[i].file, state.batch.items[i].fromCamera);
+}
+
+/** Nächstes offenes Foto nach dem aktuellen (ringsum), sonst -1. */
+function nextOpen() {
+  const { items, index } = state.batch;
+  for (let k = 1; k <= items.length; k++) {
+    const j = (index + k) % items.length;
+    if (items[j].status === 'open') return j;
+  }
+  return -1;
+}
+
+const STATUS_DE = { open: 'offen', done: 'gespeichert', skipped: 'übersprungen' };
+
+function renderBatch() {
+  const b = state.batch;
+  $('batch').hidden = !b;
+  $('batch-nav').hidden = !b;
+  if (!b) return;
+  const sum = summarizeBatch(b.items);
+  $('batch-status').textContent =
+    `Foto ${b.index + 1} von ${sum.total} · ${sum.done} gespeichert · ${sum.skipped} übersprungen · ${sum.open} offen` +
+    (sum.open ? '' : ' · Alle erledigt, unten bei „7. Einreichen“ hochladen.');
+  $('batch-list').replaceChildren(
+    ...b.items.map((it, i) => {
+      const li = document.createElement('li');
+      if (i === b.index) li.setAttribute('aria-current', 'true');
+      const btn = Object.assign(document.createElement('button'), { type: 'button', className: `secondary ${it.status}` });
+      btn.textContent = `${it.file.name || 'Foto'} – ${STATUS_DE[it.status]}${it.status === 'done' ? ` (${KIND_LABELS_DE[it.kind]})` : ''}`;
+      btn.addEventListener('click', () => openItem(i));
+      li.append(btn);
+      return li;
+    })
+  );
+  $('batch-next').disabled = nextOpen() < 0;
+  $('batch-skip').disabled = b.items[b.index].status !== 'open';
+}
+
+$('batch-next').addEventListener('click', () => {
+  const j = nextOpen();
+  if (j >= 0) openItem(j);
+});
+$('batch-skip').addEventListener('click', () => {
+  state.batch.items[state.batch.index].status = 'skipped';
+  const j = nextOpen();
+  if (j >= 0) openItem(j);
+  else {
+    renderBatch();
+    updateUploadLink();
+    $('submit').hidden = summarizeBatch(state.batch.items).done === 0;
+  }
+});
+$('batch-clear').addEventListener('click', () => {
+  if (!confirm('Sammlung leeren? Bereits gespeicherte Dateien bleiben in „Downloads“.')) return;
+  state.batch = null;
+  state.photo?.bitmap.close?.();
+  state.photo = null;
+  resetResult();
+  renderBatch();
+  $('work').hidden = true;
+});
+
+// Warnung beim Verlassen, solange in der Sammlung noch Fotos offen sind
+window.addEventListener('beforeunload', (e) => {
+  if (state.batch && summarizeBatch(state.batch.items).open) e.preventDefault();
+});
+
+for (const id of ['camera', 'file']) {
+  $(id).addEventListener('change', (e) => {
+    const files = [...e.target.files];
+    e.target.value = ''; // dieselbe Datei später erneut wählbar
+    onFiles(files, id === 'camera');
+  });
+}
 
 // --- Position ----------------------------------------------------------------
 
@@ -285,7 +419,8 @@ function resetResult() {
   if (state.downloadUrl) URL.revokeObjectURL(state.downloadUrl);
   state.downloadUrl = null;
   $('result').replaceChildren();
-  $('submit').hidden = true;
+  // In der Sammlung bleibt „Einreichen“ sichtbar, sobald ein Foto gespeichert ist.
+  $('submit').hidden = !(state.batch && summarizeBatch(state.batch.items).done);
 }
 
 $('save').addEventListener('click', async () => {
@@ -317,6 +452,10 @@ $('save').addEventListener('click', async () => {
     const img = Object.assign(document.createElement('img'), { src: state.downloadUrl, alt: 'Bereinigtes Foto' });
     $('result').append(p, a, img);
     a.click();
+    if (state.batch) {
+      Object.assign(state.batch.items[state.batch.index], { status: 'done', kind: state.kind, savedName: name });
+      renderBatch();
+    }
     $('submit').hidden = false;
     updateUploadLink();
   } catch (e) {

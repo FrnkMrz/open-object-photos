@@ -20,7 +20,7 @@ Technischer Hintergrund: [plan.md](plan.md), Dateiformat: [format.md](format.md)
 
 ## 2. Bearbeiten (auf der Bearbeiten-Seite)
 
-1. „Foto aufnehmen“ oder „Foto aus Datei“.
+1. „Foto aufnehmen“ oder „Fotos aus Datei“.
 2. Art wählen: Hydrant, Defibrillator oder Feuerwache.
 3. Position: aus dem Foto (bevorzugt), sonst „Aktuelle Position des Geräts“ direkt am Objekt, sonst von Hand.
    Wählt man auf dem iPhone ein Foto aus der Mediathek, kann iOS den Standort vorher entfernen. Dann Geräteposition vor Ort nehmen.
@@ -37,6 +37,18 @@ Unter „7. Einreichen“ auf der Bearbeiten-Seite:
 1. „Upload-Seite auf GitHub öffnen“. Es öffnet sich GitHub im richtigen Ordner (z. B. `photos/fire_hydrant/`).
 2. „choose your files“ und die gespeicherte Datei wählen (iPhone: „Durchsuchen“ → „Downloads“).
 3. Unten **„Create a new branch for this commit and start a pull request“** wählen, „Commit changes“, auf der nächsten Seite „Create pull request“.
+
+### Viele Fotos auf einmal (Sammlung)
+
+1. Unter „Fotos aus Datei“ alle Fotos auf einmal wählen (iPhone: in der Mediathek mehrere antippen).
+   Oben erscheint die Liste „Sammlung“ mit dem Stand jedes Fotos.
+2. Jedes Foto wie oben bearbeiten und speichern, dann „Weiter zum nächsten Foto“. Die Art bleibt vom letzten Foto
+   gewählt, die Checkliste musst du bei jedem Foto neu abhaken. Unbrauchbare Fotos „überspringen“.
+   Mit „Foto aufnehmen“ kommen weitere Fotos hinten in die Liste.
+3. Unter „7. Einreichen“ steht je Art eine Taste, z. B. „Hydrant: 7 Fotos hochladen“, mit den Namen der Dateien.
+   Auf GitHubs Upload-Seite genau diese Dateien auf einmal wählen. Jede Art ist ein eigener Pull Request.
+
+Die Sammlung lebt nur in diesem Browser-Tab: Neu laden oder Schließen leert sie, gespeicherte Dateien bleiben in „Downloads“.
 
 Nie „Commit directly to the main branch“ (bei Admins vorausgewählt): Ein Foto ohne Pull Request stoppt die Veröffentlichung für alle Fotos.
 

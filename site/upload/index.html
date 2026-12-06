@@ -21,10 +21,20 @@
         <h2 id="h-file">1. Foto wählen</h2>
         <div class="row">
           <label class="button">Foto aufnehmen<input id="camera" type="file" accept="image/*" capture="environment" /></label>
-          <label class="button secondary">Foto aus Datei<input id="file" type="file" accept="image/jpeg,image/heic,image/heif,image/avif,image/png,image/webp,.heic,.heif" /></label>
+          <label class="button secondary">Fotos aus Datei<input id="file" type="file" multiple accept="image/jpeg,image/heic,image/heif,image/avif,image/png,image/webp,.heic,.heif" /></label>
         </div>
         <p class="hint">iPhone: In Safari öffnen. HEIC-Fotos werden direkt gelesen. Fehlt die Position im Foto (iOS entfernt sie manchmal beim Auswählen), am Objekt „Aktuelle Position des Geräts“ nutzen.</p>
+        <p class="hint">Mehrere Fotos auf einmal wählen geht auch: Dann bearbeitest du sie nacheinander und reichst am Ende alle Fotos einer Art auf einmal ein.</p>
         <p class="hint">Tipp: 3 bis 8 m vom Objekt entfernt stehen, Objekt und Umgebung (Bordstein, Laterne, Schild) ins Bild.</p>
+      </section>
+
+      <section aria-labelledby="h-batch" id="batch" hidden>
+        <h2 id="h-batch">Sammlung</h2>
+        <p id="batch-status" class="status" role="status"></p>
+        <ol id="batch-list" class="batch-list"></ol>
+        <div class="row">
+          <button type="button" id="batch-clear" class="secondary">Sammlung leeren</button>
+        </div>
       </section>
 
       <div id="work" hidden>
@@ -73,6 +83,10 @@
           <ul id="errors" class="errors" role="alert"></ul>
           <button type="button" id="save">Bereinigtes Foto speichern</button>
           <div id="result" role="status"></div>
+          <div id="batch-nav" class="row" hidden>
+            <button type="button" id="batch-next">Weiter zum nächsten Foto</button>
+            <button type="button" id="batch-skip" class="secondary">Dieses Foto überspringen</button>
+          </div>
         </section>
 
         <section aria-labelledby="h-submit" id="submit" hidden>
@@ -87,10 +101,12 @@
             </label>
           </div>
           <ol class="steps">
-            <li>Das bereinigte Foto ist gespeichert (auf dem iPhone in der App „Dateien“ unter „Downloads“).</li>
-            <li><a id="upload-link" class="button" target="_blank" rel="noopener noreferrer">Upload-Seite auf GitHub öffnen</a>
+            <li>Das bereinigte Foto ist gespeichert, in der Sammlung alle (auf dem iPhone in der App „Dateien“ unter „Downloads“).</li>
+            <li id="upload-single"><a id="upload-link" class="button" target="_blank" rel="noopener noreferrer">Upload-Seite auf GitHub öffnen</a>
               <span id="upload-target" class="hint"></span></li>
-            <li>Dort „choose your files“ antippen und die gespeicherte Datei wählen (auf dem iPhone über „Durchsuchen“).</li>
+            <li id="upload-batch" hidden>Je Art die Upload-Seite öffnen (jede Art ist ein eigener Ordner, also ein eigener Pull Request):
+              <div id="batch-links"></div></li>
+            <li>Dort „choose your files“ antippen und die gespeicherte(n) Datei(en) wählen, mehrere auf einmal gehen (auf dem iPhone über „Durchsuchen“).</li>
             <li>Unten <strong>„Create a new branch for this commit and start a pull request“</strong> wählen (nicht „Commit directly to the main branch“, das ist vorausgewählt), dann „Commit changes“ und auf der nächsten Seite „Create pull request“.</li>
             <li>Eine zweite Person aus <code>reviewers.json</code> sieht sich das Foto an, gibt frei und mergt. Erst dann wird es veröffentlicht.</li>
           </ol>
