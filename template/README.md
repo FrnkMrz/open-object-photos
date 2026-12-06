@@ -42,7 +42,7 @@ Pull Requests selbst mergen und damit freigeben (z. B. solange es nur eine Perso
 Ausführlich für Mitglieder: [Anleitung](https://github.com/FrnkMrz/open-object-photos/blob/main/docs/anleitung.md).
 Link zur Bearbeiten-Seite für dieses Repo: `https://frnkmrz.github.io/open-object-photos/upload/?repo=<konto>/<repo>`.
 
-1. Foto per Pull Request einreichen (Bearbeiten-Seite → „Einreichen“ öffnet GitHubs Upload-Seite im richtigen Ordner). „Fotos prüfen“ (`check.yml`) prüft die Metadaten-Regeln.
+1. Foto per Pull Request einreichen (Bearbeiten-Seite → „Foto einreichen“, einmal einen Token nur für dieses Repo eintragen, siehe Anleitung). „Fotos prüfen“ (`check.yml`) prüft die Metadaten-Regeln.
 2. Eine zweite Person aus `reviewers.json` gibt frei (Approve) und mergt.
 3. „Veröffentlichen“ (`publish.yml`) prüft für jedes Foto die Freigabe über die GitHub-API, baut das
    Verzeichnis und schiebt es ohne Geschichte ins öffentliche Repo. Ein Foto ohne Freigabe (z. B. direkt

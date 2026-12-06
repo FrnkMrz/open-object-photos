@@ -145,9 +145,10 @@ describe('Sammelmodus', () => {
       { status: 'done', kind: 'fire_hydrant', savedName: 'fire_hydrant-a.jpg' },
       { status: 'skipped', kind: 'fire_hydrant', savedName: null },
       { status: 'open', kind: null },
-      { status: 'done', kind: 'fire_hydrant', savedName: 'fire_hydrant-b.jpg' }
+      { status: 'done', kind: 'fire_hydrant', savedName: 'fire_hydrant-b.jpg' },
+      { status: 'sent', kind: 'fire_hydrant', savedName: 'fire_hydrant-c.jpg' }
     ]);
-    expect(s).toMatchObject({ total: 5, done: 3, skipped: 1, open: 1 });
+    expect(s).toMatchObject({ total: 6, done: 3, sent: 1, skipped: 1, open: 1 });
     expect(s.byKind).toEqual([
       { kind: 'fire_hydrant', label: 'Hydrant', names: ['fire_hydrant-a.jpg', 'fire_hydrant-b.jpg'] },
       { kind: 'fire_station', label: 'Feuerwache', names: ['fire_station-a.jpg'] }

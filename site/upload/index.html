@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' blob:; connect-src 'none'; base-uri 'self'; form-action 'none'" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' blob:; connect-src https://api.github.com; base-uri 'self'; form-action 'none'" />
     <meta name="referrer" content="no-referrer" />
     <title>Foto bearbeiten – open-object-photos</title>
     <link rel="stylesheet" href="upload.css" />
@@ -13,9 +13,38 @@
     <main>
       <h1>Foto bearbeiten</h1>
       <p class="lead">
-        Für Fotos von Hydranten, Defibrillatoren und Feuerwachen. Alles passiert <strong>nur in diesem Browser</strong>:
-        Das Foto wird nirgends hochgeladen. Am Ende speicherst du ein bereinigtes Foto, das du an die Prüfer deiner Wehr gibst.
+        Für Fotos von Hydranten, Defibrillatoren und Feuerwachen. Bearbeitet wird <strong>nur in diesem Browser</strong>.
+        Hochgeladen wird erst das bereinigte Foto, mit einem Knopf direkt als Pull Request in das Quell-Repo deiner Wehr.
+        Dort prüft eine zweite Person, bevor etwas veröffentlicht wird.
       </p>
+
+      <details id="access" class="access">
+        <summary>GitHub-Zugang <span id="access-state" class="hint"></span></summary>
+        <p class="hint">
+          Einmal einrichten: einen GitHub-Token nur für das Quell-Repo anlegen (Schritt für Schritt in der
+          <a href="https://github.com/FrnkMrz/open-object-photos/blob/main/docs/anleitung.md#github-zugang-einmal-einrichten" target="_blank" rel="noopener noreferrer">Anleitung</a>)
+          und hier eintragen. Der Token geht nur an GitHub, an niemanden sonst.
+        </p>
+        <p><a id="token-new" class="button secondary" target="_blank" rel="noopener noreferrer"
+          href="https://github.com/settings/personal-access-tokens/new?name=OpenFireMap+Fotos&amp;description=Fotos+einreichen+%C3%BCber+die+Bearbeiten-Seite&amp;expires_in=366&amp;contents=write&amp;pull_requests=write">Token bei GitHub anlegen</a></p>
+        <p class="hint">Dort bei „Resource owner“ die Organisation wählen (z. B. ff-rollhofen), bei „Repository access“ „Only select repositories“ und nur das Quell-Repo. Den Token kopieren und hier einfügen.</p>
+        <div class="row">
+          <label class="grow">Quell-Repo (konto/repo)
+            <input id="repo" placeholder="ff-rollhofen/fotos-quelle" autocomplete="off" autocapitalize="off" spellcheck="false" />
+          </label>
+        </div>
+        <div class="row">
+          <label class="grow">GitHub-Token
+            <input id="token" type="password" placeholder="github_pat_…" autocomplete="off" autocapitalize="off" spellcheck="false" />
+          </label>
+        </div>
+        <label class="check"><input type="checkbox" id="remember" checked /> Auf diesem Gerät merken</label>
+        <div class="row">
+          <button type="button" id="access-save">Übernehmen</button>
+          <button type="button" id="access-forget" class="secondary">Token vergessen</button>
+        </div>
+        <p id="access-status" class="status" role="status"></p>
+      </details>
 
       <section aria-labelledby="h-file">
         <h2 id="h-file">1. Foto wählen</h2>
@@ -24,7 +53,7 @@
           <label class="button secondary">Fotos aus Datei<input id="file" type="file" multiple accept="image/jpeg,image/heic,image/heif,image/avif,image/png,image/webp,.heic,.heif" /></label>
         </div>
         <p class="hint">iPhone: In Safari öffnen. HEIC-Fotos werden direkt gelesen. Fehlt die Position im Foto (iOS entfernt sie manchmal beim Auswählen), am Objekt „Aktuelle Position des Geräts“ nutzen.</p>
-        <p class="hint">Mehrere Fotos auf einmal wählen geht auch: Dann bearbeitest du sie nacheinander und reichst am Ende alle Fotos einer Art auf einmal ein.</p>
+        <p class="hint">Mehrere Fotos auf einmal wählen geht auch: Dann bearbeitest du sie nacheinander und reichst am Ende alle zusammen mit einem Knopf ein.</p>
         <p class="hint">Tipp: 3 bis 8 m vom Objekt entfernt stehen, Objekt und Umgebung (Bordstein, Laterne, Schild) ins Bild.</p>
       </section>
 
@@ -32,6 +61,11 @@
         <h2 id="h-batch">Sammlung</h2>
         <p id="batch-status" class="status" role="status"></p>
         <ol id="batch-list" class="batch-list"></ol>
+        <div id="submit" hidden>
+          <button type="button" id="submit-all">Fotos einreichen</button>
+          <p id="submit-status" class="status" role="status"></p>
+          <div id="submit-result"></div>
+        </div>
         <div class="row">
           <button type="button" id="batch-clear" class="secondary">Sammlung leeren</button>
         </div>
@@ -79,38 +113,15 @@
         </section>
 
         <section aria-labelledby="h-save">
-          <h2 id="h-save">6. Speichern</h2>
+          <h2 id="h-save">6. Einreichen</h2>
           <ul id="errors" class="errors" role="alert"></ul>
-          <button type="button" id="save">Bereinigtes Foto speichern</button>
-          <div id="result" role="status"></div>
+          <button type="button" id="save">Foto einreichen</button>
+          <p id="save-status" class="status" role="status"></p>
+          <div id="result"></div>
           <div id="batch-nav" class="row" hidden>
-            <button type="button" id="batch-next">Weiter zum nächsten Foto</button>
+            <button type="button" id="batch-next" class="secondary">Zum nächsten offenen Foto</button>
             <button type="button" id="batch-skip" class="secondary">Dieses Foto überspringen</button>
           </div>
-        </section>
-
-        <section aria-labelledby="h-submit" id="submit" hidden>
-          <h2 id="h-submit">7. Einreichen</h2>
-          <p class="hint">
-            Das Einreichen läuft über GitHub selbst. Diese Seite sendet nichts und kennt keine Zugangsdaten.
-            Du brauchst ein GitHub-Konto mit Zugriff auf das Quell-Repo deiner Wehr.
-          </p>
-          <div class="row">
-            <label class="grow">Quell-Repo (konto/repo)
-              <input id="repo" placeholder="ff-rollhofen/fotos-quelle" autocomplete="off" autocapitalize="off" spellcheck="false" />
-            </label>
-          </div>
-          <ol class="steps">
-            <li>Das bereinigte Foto ist gespeichert, in der Sammlung alle (auf dem iPhone in der App „Dateien“ unter „Downloads“).</li>
-            <li id="upload-single"><a id="upload-link" class="button" target="_blank" rel="noopener noreferrer">Upload-Seite auf GitHub öffnen</a>
-              <span id="upload-target" class="hint"></span></li>
-            <li id="upload-batch" hidden>Je Art die Upload-Seite öffnen (jede Art ist ein eigener Ordner, also ein eigener Pull Request):
-              <div id="batch-links"></div></li>
-            <li>Dort „choose your files“ antippen und die gespeicherte(n) Datei(en) wählen, mehrere auf einmal gehen (auf dem iPhone über „Durchsuchen“).</li>
-            <li>Unten <strong>„Create a new branch for this commit and start a pull request“</strong> wählen (nicht „Commit directly to the main branch“, das ist vorausgewählt), dann „Commit changes“ und auf der nächsten Seite „Create pull request“.</li>
-            <li>Eine zweite Person aus <code>reviewers.json</code> sieht sich das Foto an, gibt frei und mergt. Erst dann wird es veröffentlicht.</li>
-          </ol>
-          <p id="repo-error" class="status warn" role="status"></p>
         </section>
       </div>
     </main>
