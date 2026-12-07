@@ -1,7 +1,7 @@
 // Demo: sucht im Testverzeichnis dieser Seite. Keine Daten verlassen den Browser außer den Datei-Abrufen.
 import { compassLabelDe, PhotoReader } from './packages/reader/index.js';
 
-const KIND_LABEL = { fire_hydrant: 'Hydrant', suction_point: 'Ansaugpunkt', defibrillator: 'Defibrillator', fire_station: 'Feuerwache' };
+const KIND_LABEL = { fire_hydrant: 'Hydrant', suction_point: 'Ansaugpunkt', water_tank: 'Zisterne', defibrillator: 'Defibrillator', fire_station: 'Feuerwache' };
 const $ = (id) => document.getElementById(id);
 
 const requests = [];

@@ -179,6 +179,29 @@ describe('PhotoReader', () => {
     expect(MAX_PHOTOS_SHOWN).toBe(6);
   });
 
+  it('Zisterne (water_tank): nur Fotos dieser Art, Hydranten daneben zählen nicht', async () => {
+    const key = cellKey(cellOf(P.lat, P.lon));
+    const dir = 'https://z.example.org/';
+    const fetch = diskFetch({
+      [`${dir}manifest.json`]: {
+        format: 'open-object-photos/1', publisher: 'FF Z', contact: 'x@example.org', license: 'CC0-1.0', zoom: 18,
+        bbox: [P.lon, P.lat, P.lon, P.lat], cells: { [key]: { water_tank: 1, fire_hydrant: 1 } }
+      },
+      [`${dir}z18/${key}/index.json`]: {
+        cell: key,
+        photos: [
+          { id: 'c1'.padEnd(16, '0'), kind: 'water_tank', lat: P.lat, lon: P.lon, date: '2026-12-07', w: 10, h: 10 },
+          { id: 'd1'.padEnd(16, '0'), kind: 'fire_hydrant', lat: P.lat, lon: P.lon, date: '2026-12-07', w: 10, h: 10 }
+        ]
+      }
+    });
+    const reader = new PhotoReader({ publishers: [{ name: 'Z', url: dir }], fetch });
+    await reader.loadManifestsFor(bounds);
+    expect(reader.hasPhotosNear({ ...P, kind: 'water_tank' })).toBe(true);
+    const hits = await reader.photosNear({ ...P, kind: 'water_tank', fetchRadiusM: 0 });
+    expect(hits.map((p) => p.id.slice(0, 2))).toEqual(['c1']);
+  });
+
   it('ein defektes Verzeichnis stört die anderen nicht', async () => {
     const fetch = diskFetch();
     const reader = new PhotoReader({

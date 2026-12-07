@@ -27,6 +27,7 @@ export const MIN_RECT_PX = 4;
 export const KIND_LABELS_DE = Object.freeze({
   fire_hydrant: 'Hydrant',
   suction_point: 'Ansaugpunkt',
+  water_tank: 'Zisterne',
   defibrillator: 'Defibrillator',
   fire_station: 'Feuerwache'
 });
@@ -43,7 +44,7 @@ export const CHECKLIST_DE = Object.freeze([
   { id: 'persons', text: 'Keine erkennbare Person, kein Gesicht' },
   { id: 'plates', text: 'Kein lesbares Kfz-Kennzeichen' },
   { id: 'addresses', text: 'Keine lesbare Hausnummer, kein Name, keine Adresse, kein Klingelschild' },
-  { id: 'object', text: 'Das Objekt (Hydrant, Ansaugpunkt, Defibrillator oder Wache) ist zu sehen' },
+  { id: 'object', text: 'Das Objekt (Hydrant, Ansaugpunkt, Zisterne, Defibrillator oder Wache) ist zu sehen' },
   // Rechtebestätigung: nie vorausgefüllt, gilt nach dem Abhaken für die ganze Sitzung (confirm: true)
   { id: 'rights', confirm: true, text: RIGHTS_TEXT }
 ]);

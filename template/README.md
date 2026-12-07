@@ -18,6 +18,7 @@ publisher.json              Wer veröffentlicht, Kontakt für Meldungen, Bildliz
 reviewers.json              Wer freigeben darf (GitHub-Namen), befristete Ausnahmen
 photos/fire_hydrant/*.jpg   Hydranten
 photos/suction_point/*.jpg  Ansaugpunkte
+photos/water_tank/*.jpg     Zisternen (Löschwasserbehälter)
 photos/defibrillator/*.jpg  Defibrillatoren
 photos/fire_station/*.jpg   Feuerwachen
 ```
