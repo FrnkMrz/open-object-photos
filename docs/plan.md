@@ -1,6 +1,6 @@
 # Objektfotos: Projektplan
 
-Stand: 05.12.2026. Entstanden als Planung im Projekt [OpenFireMap](https://github.com/FrnkMrz/OpenFireMapV2).
+Stand: 07.12.2026. Entstanden als Planung im Projekt [OpenFireMap](https://github.com/FrnkMrz/OpenFireMapV2).
 
 ## 1. Ziel und feste Vorgaben
 
@@ -91,7 +91,7 @@ Alle Wege nutzen denselben Kern (`packages/core`, später ein Schwärz-Modul `pa
 2. **GPS-Pflicht:** Ohne GPS-Position kein Speichern. Fehlt sie im Foto, wird die Geräteposition beim Aufnehmen übernommen (mit Genauigkeit). Bei mehr als 20 m Ungenauigkeit Hinweis „GPS ungenau, kurz warten“.
 3. **Tipp für gute Fotos:** 3 bis 8 m vom Objekt entfernt stehen, Objekt und Umgebung (Laterne, Bordstein, Baum, Schild) im Bild.
 4. **Schwärzen:**
-   - Automatische Vorschläge auf dem Gerät: Gesichter und Personen, Kfz-Kennzeichen, Text und Ziffern (Hausnummern, Namensschilder, Klingeln). Kleines Erkennungsmodell im Browser (z. B. ONNX Runtime Web oder MediaPipe). Gefundene Stellen sind vorausgewählt.
+   - Automatische Vorschläge auf dem Gerät: Gesichter, Personen, Kfz-Kennzeichen. Dieselben offenen Modelle wie in der Inhaltsprüfung (4.6), im Browser. Gefundene Stellen sind vorausgewählt. Hausnummern und anderer Text vorerst nicht (4.6.4).
    - Manuell mit dem Finger oder der Maus ergänzen oder einen Vorschlag abwählen (z. B. das Hydrantenschild, das lesbar bleiben soll).
    - Deckend (Pixel überschrieben, keine Unschärfe), damit es nicht umkehrbar ist.
 5. **Metadaten:** Neu kodieren. Danach enthält das Bild nur noch **GPS-Breite, -Länge, -Genauigkeit, Blickrichtung** (falls vorhanden) und das **Aufnahmedatum**. Kameramodell, Seriennummer, Uhrzeit, Software und das eingebettete EXIF-Vorschaubild fallen weg.
@@ -127,7 +127,7 @@ Veröffentlicht wird nur, was **eine zweite Person** freigegeben hat. Beim GitHu
 - Jedes neue Foto kommt als Pull Request ins **private** Quell-Repo.
 - Im kostenlosen GitHub-Plan lässt sich eine Pflicht-Freigabe für **private** Repos nicht einstellen (geprüft am 06.12.2026 bei `ff-rollhofen/fotos-quelle`: „Upgrade to GitHub Pro“). Darum sichert die **Veröffentlichung** das Vier-Augen-Prinzip selbst ab (4.4.1). Mit einem Bezahl- oder Gemeinnützigen-Plan kommt die Regel zusätzlich im Repo dazu.
 - Die Prüferin sieht das Bild im Pull Request in voller Größe und kann zoomen.
-- Ein automatischer Check im Pull Request führt den Builder aus: Metadaten, GPS, Bildgröße. Rot heißt: nicht freigeben.
+- Ein automatischer Check im Pull Request führt den Builder aus: Metadaten, GPS, Bildgröße, später auch die Inhaltsprüfung (4.6). Rot heißt: nicht freigeben.
 - Merge = Freigabe. Danach baut und veröffentlicht die Action automatisch (5.2).
 
 #### 4.4.1 Freigabe-Prüfung bei der Veröffentlichung
@@ -152,6 +152,48 @@ Geprüft wird: Ist noch eine Ziffernfolge, ein Kennzeichen oder ein Gesicht lesb
 - Als Urheber erscheint die **veröffentlichende Stelle**, nicht die Person. Empfohlene Lizenz: CC0.
 - Löschen: Foto im Quell-Repo entfernen (Pull Request, Freigabe). Die öffentliche Ausgabe wird bei jedem Lauf **ohne Geschichte** neu aufgebaut, das Foto ist danach auch dort weg. Im privaten Quell-Repo bleibt es in der Geschichte, die nur die Wehr sieht.
 - „Foto melden“ im Fotodialog öffnet eine Mail an die Kontaktadresse aus dem Manifest (mit Foto-ID, ohne Standort der meldenden Person).
+
+### 4.6 Automatische Inhaltsprüfung
+
+Ziel: Anzügliche Bilder, Gesichter, erkennbare Personen und lesbare Kennzeichen kommen nie ins öffentliche Verzeichnis, auch wenn eine Prüferin etwas übersieht. Die Automatik ergänzt die zweite Person, sie ersetzt sie nicht.
+
+Grundsätze:
+- **Nur offene, frei lizenzierte Modelle** aus öffentlichen Repos, keine eigene KI und kein Bezahldienst (Google Vision, AWS Rekognition, Sightengine usw.: nicht offen, Fotos gingen an einen weiteren Anbieter).
+- **Kein eigener Server.** Die Prüfung läuft im Browser (Vorschläge) und in GitHub Actions des Quell-Repos (Sperre). Das Foto liegt dort ohnehin, es geht an niemanden zusätzlich.
+- Modelldateien mit fester Version und Prüfsumme (SHA-256), im Actions-Cache gehalten. Ein geändertes Modell ist eine bewusste Änderung per Pull Request.
+
+#### 4.6.1 Was geprüft wird
+
+| Prüfung | Kandidat (Stand 07.12.2026, vor Einsatz prüfen) | Lizenz | Folge |
+|---|---|---|---|
+| Anzüglich | [Falconsai/nsfw_image_detection](https://huggingface.co/Falconsai/nsfw_image_detection) (ViT, ONNX), Alternative [nsfwjs](https://github.com/infinitered/nsfwjs) | Apache 2.0 / MIT | **Sperre** |
+| Gesichter | MediaPipe Face Detector | Apache 2.0 | **Sperre** |
+| Personen | MediaPipe Object Detector (EfficientDet-Lite, Klasse „person“) | Apache 2.0 | **Sperre** ab einer Mindestgröße im Bild, darunter Hinweis |
+| Kennzeichen | Kennzeichen-Detektor aus [open-image-models](https://github.com/ankandrew/open-image-models) (YOLOv9, ONNX) | Code MIT, Lizenz der Gewichte vor Einsatz klären | **Sperre** |
+| Autos | MediaPipe Object Detector (Klasse „car“) | Apache 2.0 | kein Befund: Autos sind auf Straßenfotos normal, entscheidend ist das Kennzeichen |
+
+Geschwärzte Stellen sind schwarze Flächen, dort findet die Erkennung nichts mehr. Ein sauber geschwärztes Foto besteht die Prüfung also.
+
+Schwellenwerte (Wahrscheinlichkeit, Mindestgröße) werden im Pilot an echten Hydrantenfotos eingestellt und stehen in einer Datei im Repo.
+
+#### 4.6.2 Zwei Stufen
+
+1. **Sperre in GitHub Actions** (zuerst bauen):
+   - Der Check im Pull Request läuft die Modelle über jedes neue Foto und zeigt die Befunde mit Bildausschnitt im Check-Protokoll. Rot heißt: nicht freigeben.
+   - Im kostenlosen GitHub-Plan lassen sich Pflicht-Checks für private Repos nicht erzwingen (wie die Pflicht-Freigabe, 4.4). Darum läuft dieselbe Prüfung **noch einmal in der Veröffentlichungs-Action** (4.4.1). Ein Foto mit Befund wird nicht veröffentlicht, die Action schlägt fehl, das öffentliche Repo bleibt auf dem letzten guten Stand.
+2. **Vorschläge im Browser** (danach): Upload-Seite und Hydrantenjäger laufen dieselben Modelle auf dem Gerät. Gefundene Gesichter, Personen und Kennzeichen sind als Schwärz-Rechtecke vorausgewählt, ein anzügliches Bild lässt sich nicht übernehmen. Das spart Arbeit und erspart Ablehnungen, ist aber keine Sicherung: Wer will, kann den eigenen Browser umgehen. Die Sperre ist Stufe 1.
+
+#### 4.6.3 Fehlalarme
+
+Ein Modell kann etwas für ein Gesicht halten, das keins ist (Plakat, Statue, Muster). Ausnahme nur so:
+- Eine Person aus `reviewers.json`, nicht die einreichende, gibt das Foto im Pull Request ausdrücklich frei (z. B. Label oder Kommentar mit fester Formel, nach dem letzten Commit).
+- Die Veröffentlichungs-Action prüft diesen Nachweis wie die Freigabe in 4.4.1 und vermerkt jede Ausnahme im Protokoll.
+- **Anzügliche Bilder sind von der Ausnahme ausgenommen.** Ein Fehlalarm dort wird durch ein neues Foto gelöst.
+
+#### 4.6.4 Bewusst noch nicht
+
+- **Hausnummern und anderer Text:** Jedes Hydrantenschild enthält Ziffern, eine Regel „kein Text im Bild“ würde fast jedes Foto sperren. Bleibt vorerst bei Checkliste und zweiter Person; später höchstens ein Hinweis „Text gefunden“.
+- Erkennung von Namen, Klingelschildern, Fensterblicken: nicht verlässlich automatisierbar, Sache der Prüferin.
 
 ## 5. Verzeichnisformat
 
@@ -307,7 +349,8 @@ Hinter `Config.photos.enabled` (Notbremse, zunächst aus):
 | 4 | Hydrantenjäger-App: Aufnahme, Schwärzen und Einreichen mit denselben Modulen | Aufnahme direkt vor Ort |
 | 5 | OpenFireMap-Einbindung hinter Schalter, Datenschutzerklärung | Pilot im Testgebiet, Suchradius vor Ort einstellen |
 | 6 | Builder-Webseite `apps/builder` (Weg B), Anleitung für Webspace | Wehren ohne GitHub können mitmachen |
-| 7 | Automatische Erkennung (Gesichter, Kennzeichen, Ziffern) als Vorschlag | weniger Handarbeit beim Schwärzen |
+| 7a | Inhaltsprüfung als Sperre (4.6): Modelle auswählen und Lizenzen prüfen, Check im Pull Request und erneut in der Veröffentlichung, Fehlalarm-Freigabe, Schwellen an Pilotfotos einstellen | Anzügliche Bilder, Gesichter, Personen und Kennzeichen werden nie veröffentlicht |
+| 7b | Dieselben Modelle im Browser (Upload-Seite, Hydrantenjäger): Schwärz-Vorschläge, anzügliche Bilder nicht übernehmbar | weniger Handarbeit, weniger Ablehnungen |
 | 8 | Wintertest, Anleitung für Wehren, Registry öffnen, Gebiet speichern, Hydrantenblatt, optional Prüfseite mit Karte | andere Wehren machen mit |
 
 ## 10. Offene Entscheidungen
@@ -321,12 +364,15 @@ Hinter `Config.photos.enabled` (Notbremse, zunächst aus):
 7. **Rechtlicher Blick** auf Mustertext und Bildregeln vor dem öffentlichen Einschalten.
 8. **GitHub-Anmeldung aus App und Webseite:** selbst angelegter, eingeschränkter Zugangsschlüssel (kein Dienst nötig) oder GitHub App mit kleinem Anmeldedienst (bequemer, aber ein Dienst, den jemand betreibt).
 9. **Gemeinnützigen GitHub-Plan** für Wehren prüfen (dann ginge es mit einem Repo statt zwei).
+10. **Inhaltsprüfung (4.6):** endgültige Modelle, Lizenz der Kennzeichen-Gewichte, Schwellenwerte, Form der Fehlalarm-Freigabe (Label oder Kommentar).
 
 ## 11. Risiken
 
 | Risiko | Gegenmaßnahme |
 |---|---|
-| Hausnummer oder Kennzeichen rutscht durch | automatische Vorschläge, deckendes Schwärzen, Checkliste, zweite Person mit Zoom, Meldeweg, Löschen ohne Geschichte |
+| Hausnummer oder Kennzeichen rutscht durch | Kennzeichen: automatische Sperre (4.6); beide: Vorschläge, deckendes Schwärzen, Checkliste, zweite Person mit Zoom, Meldeweg, Löschen ohne Geschichte |
+| Jemand reicht anzügliche Bilder oder Fotos mit Gesichtern ein | Einreichen nur mit Token der Wehr, automatische Sperre im Check und in der Veröffentlichung (4.6), zweite Person, keine Ausnahme bei anzüglichen Bildern |
+| Erkennung irrt (Fehlalarm oder Übersehen) | Fehlalarm: Freigabe durch Prüferin mit Protokoll; Übersehen: zweite Person bleibt Pflicht, Schwellen im Pilot einstellen |
 | Ungeschwärztes EXIF-Vorschaubild | Neukodierung im Browser, Builder bricht bei EXIF-Resten ab |
 | GPS ungenau (Häuserschlucht, Wald) | Genauigkeit im Foto gespeichert und angezeigt, Hinweis beim Aufnehmen, Treffer nach Abstand sortiert |
 | Zwei Hydranten dicht beieinander | alle Fotos im Umkreis mit Abstand, Richtung und Blickpfeil, das Bild klärt den Rest |
