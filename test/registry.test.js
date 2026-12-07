@@ -41,6 +41,6 @@ describe('Registry und Vorlagen', () => {
     const r = registry.publishers.find((p) => p.url === 'https://ff-rollhofen.github.io/fotos/');
     expect(r.test).toBeUndefined();
     expect(r.bbox).toEqual([-180, -90, 180, 90]);
-    expect(r.sourceRepo).toBe('ff-rollhofen/fotos');
+    expect(r.sourceRepo).toBe('ff-rollhofen/fotos-quelle');
   });
 });
