@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="de">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' blob:; connect-src https://api.github.com; base-uri 'self'; form-action 'none'" />
+    <meta name="referrer" content="no-referrer" />
+    <meta name="robots" content="noindex" />
+    <title>Meine Fotos – open-object-photos</title>
+    <link rel="stylesheet" href="../upload/upload.css" />
+    <link rel="stylesheet" href="manage.css" />
+    <script type="module" src="manage.js"></script>
+  </head>
+  <body>
+    <main>
+      <h1>Meine Fotos</h1>
+      <p class="lead">
+        Alle Fotos im Quell-Repo deiner Wehr. Gelöschte Fotos verschwinden mit der nächsten Veröffentlichung
+        (läuft von selbst, meist wenige Minuten) aus dem öffentlichen Verzeichnis und aus der Karte.
+      </p>
+
+      <p id="access-missing" class="access" hidden>
+        Auf diesem Gerät ist noch kein GitHub-Zugang eingerichtet. Bitte zuerst auf der Seite
+        <a id="upload-link-setup" href="../upload/">Foto bearbeiten</a> einrichten, dann hier neu laden.
+      </p>
+      <p id="repo-line" class="hint" hidden>
+        Quell-Repo <strong id="repo-name"></strong> · <a id="upload-link" href="../upload/">Fotos hinzufügen</a>
+      </p>
+
+      <div id="filters" class="row" role="group" aria-label="Art" hidden></div>
+      <p id="status" class="status" role="status"></p>
+      <ul id="grid" class="grid"></ul>
+    </main>
+
+    <div id="delbar" class="delbar" hidden>
+      <span id="delbar-info"></span>
+      <span class="delbar-actions">
+        <button type="button" id="select-none" class="secondary">Auswahl aufheben</button>
+        <button type="button" id="delete">Löschen</button>
+      </span>
+    </div>
+  </body>
+</html>

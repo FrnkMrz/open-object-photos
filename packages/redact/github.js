@@ -87,6 +87,52 @@ function messageFor(status, what, data) {
 }
 
 /**
+ * Kleiner Zugang zur GitHub-REST-API eines Repos (auch für die Seite „Meine Fotos“).
+ * api: ein Abruf; apiRetry: bei vorübergehender Ablehnung erneut; get: lesend, wirft bei Fehler.
+ * Option raw: Dateiinhalt als Bytes statt JSON (z. B. /git/blobs/<sha>).
+ * @param {{ token:string, repo:string, fetch?:typeof fetch, sleep?:(ms:number)=>Promise<void> }} o  token und repo schon geprüft
+ */
+export function githubApi({ token: tok, repo, fetch: fetchImpl = globalThis.fetch, sleep = (ms) => new Promise((r) => setTimeout(r, ms)) }) {
+  const api = async (method, path, body, what, { raw = false } = {}) => {
+    let res;
+    try {
+      res = await fetchImpl(`https://api.github.com/repos/${repo}${path}`, {
+        method,
+        headers: {
+          accept: raw ? 'application/vnd.github.raw+json' : 'application/vnd.github+json',
+          authorization: `Bearer ${tok}`,
+          'x-github-api-version': '2022-11-28',
+          ...(body ? { 'content-type': 'application/json' } : {})
+        },
+        ...(body ? { body: JSON.stringify(body) } : {})
+      });
+    } catch {
+      const fail = () => new SubmitError(`Keine Verbindung zu GitHub (${what}). Netz prüfen und erneut versuchen.`);
+      return { status: 0, ok: false, data: null, retryAfterS: null, fail };
+    }
+    const data = res.status === 204 ? null : raw && res.ok ? new Uint8Array(await res.arrayBuffer()) : await res.json().catch(() => null);
+    const retryAfterS = Number(res.headers?.get?.('retry-after')) || null;
+    if (!res.ok) console.warn(`GitHub ${method} ${path}: ${res.status}`, data); // Einzelheiten für die Fehlersuche
+    return { status: res.status, ok: res.ok, data, retryAfterS, fail: () => new SubmitError(messageFor(res.status, what, data)) };
+  };
+  /** Wie api, aber bei vorübergehender Ablehnung bis zu RETRY_DELAYS_MS.length-mal erneut (nur inhaltsadressierte Schritte). */
+  const apiRetry = async (method, path, body, what, opts) => {
+    for (let attempt = 0; ; attempt++) {
+      const res = await api(method, path, body, what, opts);
+      if (res.ok || attempt >= RETRY_DELAYS_MS.length || !isRetryable(res.status, res.data)) return res;
+      await sleep(Math.min(Math.max(RETRY_DELAYS_MS[attempt], (res.retryAfterS ?? 0) * 1000), 60000));
+    }
+  };
+  /** Lesender Abruf: Netzfehler als Meldung statt still. */
+  const get = async (path, what, opts) => {
+    const res = await apiRetry('GET', path, null, what, opts);
+    if (!res.ok) throw res.fail();
+    return res;
+  };
+  return { api, apiRetry, get };
+}
+
+/**
  * Reicht Dateien als Pull Request ein.
  * @param {object} o
  * @param {string} o.token
@@ -117,42 +163,7 @@ export async function submitPhotos({
     if (!/^[A-Za-z0-9_-]+\.jpg$/.test(f.name)) throw new SubmitError(`Ungültiger Dateiname "${f.name}"`);
   }
 
-  const api = async (method, path, body, what) => {
-    let res;
-    try {
-      res = await fetchImpl(`https://api.github.com/repos/${r}${path}`, {
-        method,
-        headers: {
-          accept: 'application/vnd.github+json',
-          authorization: `Bearer ${tok}`,
-          'x-github-api-version': '2022-11-28',
-          ...(body ? { 'content-type': 'application/json' } : {})
-        },
-        ...(body ? { body: JSON.stringify(body) } : {})
-      });
-    } catch {
-      const fail = () => new SubmitError(`Keine Verbindung zu GitHub (${what}). Netz prüfen und erneut versuchen.`);
-      return { status: 0, ok: false, data: null, retryAfterS: null, fail };
-    }
-    const data = res.status === 204 ? null : await res.json().catch(() => null);
-    const retryAfterS = Number(res.headers?.get?.('retry-after')) || null;
-    if (!res.ok) console.warn(`GitHub ${method} ${path}: ${res.status}`, data); // Einzelheiten für die Fehlersuche
-    return { status: res.status, ok: res.ok, data, retryAfterS, fail: () => new SubmitError(messageFor(res.status, what, data)) };
-  };
-  /** Wie api, aber bei vorübergehender Ablehnung bis zu RETRY_DELAYS_MS.length-mal erneut (nur inhaltsadressierte Schritte). */
-  const apiRetry = async (method, path, body, what) => {
-    for (let attempt = 0; ; attempt++) {
-      const res = await api(method, path, body, what);
-      if (res.ok || attempt >= RETRY_DELAYS_MS.length || !isRetryable(res.status, res.data)) return res;
-      await sleep(Math.min(Math.max(RETRY_DELAYS_MS[attempt], (res.retryAfterS ?? 0) * 1000), 60000));
-    }
-  };
-  /** Lesender Abruf: Netzfehler als Meldung statt still. */
-  const get = async (path, what) => {
-    const res = await apiRetry('GET', path, null, what);
-    if (!res.ok) throw res.fail();
-    return res;
-  };
+  const { api, apiRetry, get } = githubApi({ token: tok, repo: r, fetch: fetchImpl, sleep });
 
   progress('Verbinde mit GitHub …');
   const info = await get('', 'Repo lesen');
