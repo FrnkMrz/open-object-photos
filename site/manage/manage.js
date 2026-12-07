@@ -1,14 +1,23 @@
 // Seite „Meine Fotos“: Fotos im Quell-Repo ansehen und löschen.
 // Netzabrufe nur zu api.github.com mit dem Token, den die Seite „Foto bearbeiten“ auf diesem Gerät gemerkt hat.
 // Fotos werden nur für die Vorschau geladen und bleiben im Browser.
+// Ortsnamen kommen aus places.json im öffentlichen Verzeichnis (raw.githubusercontent.com, ohne Token).
 import { KIND_LABELS_DE, KINDS, parseRepo } from '../packages/redact/core.js';
 import { parseToken } from '../packages/redact/github.js';
 import { deletePhotos, listPhotos, photoBytes, withdrawPhotos } from '../packages/redact/manage.js';
 import { readJpegMetadata } from '../packages/core/jpeg-exif.js';
+import { firstPath, groupByDate, groupByPlace, groupBySameObject } from '../packages/redact/grouping.js';
 
 const $ = (id) => document.getElementById(id);
 const REPO_KEY = 'oop-upload-repo';
 const TOKEN_KEY = 'oop-github-token';
+const VIEW_KEY = 'oop-manage-view';
+const VIEWS = [
+  ['date', 'Nach Datum'],
+  ['place', 'Nach Ort'],
+  ['object', 'Am selben Objekt'],
+  ['all', 'Ohne Gruppen']
+];
 const PREVIEW_CONCURRENCY = 3;
 const MAP_URL = 'https://openfiremap.org/';
 
@@ -22,8 +31,20 @@ const read = (k) => {
 
 const repo = parseRepo(new URLSearchParams(location.search).get('repo') ?? '') ?? parseRepo(read(REPO_KEY) ?? '');
 const token = parseToken(read(TOKEN_KEY) ?? '');
+// Öffentliches Verzeichnis: ?public=konto/repo, sonst wie im Veröffentlichen-Job <konto>/fotos
+const publicRepo = parseRepo(new URLSearchParams(location.search).get('public') ?? '') ?? (repo ? `${repo.split('/')[0]}/fotos` : null);
 
-const state = { photos: [], filter: 'all', selected: new Set(), busy: false, cards: new Map() };
+const state = {
+  photos: [],
+  filter: 'all',
+  view: VIEWS.some(([v]) => v === read(VIEW_KEY)) ? read(VIEW_KEY) : 'date',
+  places: null, // null: lädt noch, false: nicht verfügbar
+  open: null, // geöffnete Gruppen (ids); null bis zum ersten Zeichnen
+  selected: new Set(),
+  busy: false,
+  cards: new Map(),
+  queued: new Set()
+};
 
 function status(text, kind) {
   $('status').className = `status ${kind ?? ''}`;
@@ -94,7 +115,10 @@ const observer = new IntersectionObserver(
       if (!e.isIntersecting) continue;
       observer.unobserve(e.target);
       const p = state.photos.find((x) => x.path === e.target.dataset.path);
-      if (p) queue.push(p);
+      if (p && !state.queued.has(p.path)) {
+        state.queued.add(p.path);
+        queue.push(p);
+      }
     }
     pump();
   },
@@ -109,23 +133,43 @@ function renderFilters() {
   if (!options.some(([k]) => k === state.filter)) state.filter = 'all';
   $('filters').hidden = state.photos.length === 0;
   $('filters').replaceChildren(
+    Object.assign(document.createElement('span'), { className: 'row-label', textContent: 'Art:' }),
     ...options.map(([k, label]) => {
       const b = Object.assign(document.createElement('button'), { type: 'button', className: 'secondary', textContent: label });
       b.setAttribute('aria-pressed', String(k === state.filter));
       b.addEventListener('click', () => {
         state.filter = k;
         renderFilters();
-        applyFilter();
+        renderGrid();
       });
       return b;
     })
   );
 }
 
-function applyFilter() {
-  for (const p of state.photos) state.cards.get(p.path).hidden = state.filter !== 'all' && p.kind !== state.filter;
+function renderViews() {
+  $('views').hidden = state.photos.length === 0;
+  $('views').replaceChildren(
+    Object.assign(document.createElement('span'), { className: 'row-label', textContent: 'Ordnen:' }),
+    ...VIEWS.map(([v, label]) => {
+      const b = Object.assign(document.createElement('button'), { type: 'button', className: 'secondary', textContent: label });
+      b.setAttribute('aria-pressed', String(v === state.view));
+      b.addEventListener('click', () => {
+        if (state.view === v) return;
+        state.view = v;
+        state.open = null;
+        try {
+          localStorage.setItem(VIEW_KEY, v);
+        } catch {
+          /* ohne Speicher: nur für diesen Besuch */
+        }
+        renderViews();
+        renderGrid();
+      });
+      return b;
+    })
+  );
 }
-
 function card(p) {
   const li = Object.assign(document.createElement('li'), { className: 'card' });
   li.dataset.path = p.path;
@@ -156,16 +200,94 @@ function card(p) {
   return li;
 }
 
-function renderGrid() {
-  state.cards.clear();
-  const items = state.photos.map((p) => {
-    const li = card(p);
+function cardFor(p) {
+  let li = state.cards.get(p.path);
+  if (!li) {
+    li = card(p);
     state.cards.set(p.path, li);
-    return li;
+  }
+  if (!state.queued.has(p.path)) observer.observe(li);
+  return li;
+}
+
+function gridOf(items) {
+  const ul = Object.assign(document.createElement('ul'), { className: 'grid' });
+  ul.append(...items.map(cardFor));
+  return ul;
+}
+
+const itemsOf = (g) => g.items ?? g.children.flatMap(itemsOf);
+
+/** Gruppe als aufklappbarer Abschnitt; Fotos erst beim Aufklappen (geschlossene Abschnitte laden keine Vorschau). */
+function groupEl(g, depth) {
+  const d = Object.assign(document.createElement('details'), { className: `group depth-${Math.min(depth, 2)}` });
+  d.open = state.open.has(g.id);
+  const summary = document.createElement('summary');
+  const title = Object.assign(document.createElement('span'), { className: 'group-title', textContent: g.label });
+  const count = Object.assign(document.createElement('span'), { className: 'group-count', textContent: `${g.count} ${g.count === 1 ? 'Foto' : 'Fotos'}` });
+  const pick = Object.assign(document.createElement('button'), { type: 'button', className: 'secondary pick' });
+  const all = itemsOf(g);
+  const syncPick = () => {
+    const on = all.every((p) => state.selected.has(p.path));
+    pick.textContent = on ? 'Auswahl aufheben' : 'Alle auswählen';
+    pick.setAttribute('aria-label', `${pick.textContent}: ${g.label}`);
+  };
+  syncPick();
+  pick.addEventListener('click', (ev) => {
+    ev.preventDefault(); // nicht auf- oder zuklappen
+    const on = !all.every((p) => state.selected.has(p.path));
+    for (const p of all) setSelected(p.path, on);
+    renderDelbar();
   });
-  $('grid').replaceChildren(...items);
-  for (const li of items) observer.observe(li);
-  applyFilter();
+  pick.syncPick = syncPick;
+  summary.append(title, count, pick);
+  d.append(summary);
+  let filled = false;
+  const fill = () => {
+    if (filled) return;
+    filled = true;
+    d.append(...(g.children ? g.children.map((c) => groupEl(c, depth + 1)) : [gridOf(g.items)]));
+  };
+  if (d.open) fill();
+  d.addEventListener('toggle', () => {
+    if (d.open) {
+      state.open.add(g.id);
+      fill();
+    } else state.open.delete(g.id);
+  });
+  return d;
+}
+
+function setSelected(path, on) {
+  if (on) state.selected.add(path);
+  else state.selected.delete(path);
+  const li = state.cards.get(path);
+  if (li) {
+    li.classList.toggle('selected', on);
+    li.querySelector('input').checked = on;
+  }
+}
+
+function renderGrid() {
+  const photos = state.photos.filter((p) => state.filter === 'all' || p.kind === state.filter);
+  const note = $('view-note');
+  note.textContent = '';
+  if (state.view === 'all' || !photos.length) {
+    $('grid').replaceChildren(gridOf(photos));
+    return;
+  }
+  const places = state.places || null;
+  if (state.view !== 'date' && state.places === null) note.textContent = 'Ortsnamen werden geladen …';
+  if (state.view !== 'date' && state.places === false) {
+    note.textContent = 'Ortsnamen sind noch nicht verfügbar (sie entstehen bei der nächsten Veröffentlichung).';
+  }
+  const groups = state.view === 'date' ? groupByDate(photos) : state.view === 'place' ? groupByPlace(photos, places) : groupBySameObject(photos, places);
+  if (!state.open) state.open = new Set(firstPath(groups));
+  $('grid').replaceChildren(...groups.map((g) => groupEl(g, 0)));
+}
+
+function syncPicks() {
+  for (const b of $('grid').querySelectorAll('button.pick')) b.syncPick?.();
 }
 
 function renderDelbar() {
@@ -176,6 +298,7 @@ function renderDelbar() {
   $('delete').textContent = `${n === 1 ? 'Foto' : `${n} Fotos`} löschen`;
   $('delete').disabled = state.busy;
   $('select-none').disabled = state.busy;
+  syncPicks();
 }
 
 // --- Abläufe -------------------------------------------------------------------
@@ -187,6 +310,7 @@ async function load() {
     state.photos = r.photos;
     state.selected.clear();
     renderFilters();
+    renderViews();
     renderGrid();
     renderDelbar();
     status(r.photos.length ? '' : 'Im Quell-Repo liegen noch keine Fotos.', r.photos.length ? '' : 'ok');
@@ -196,13 +320,25 @@ async function load() {
 }
 
 $('select-none').addEventListener('click', () => {
-  state.selected.clear();
-  for (const li of state.cards.values()) {
-    li.classList.remove('selected');
-    li.querySelector('input').checked = false;
-  }
+  for (const p of [...state.selected]) setSelected(p, false);
   renderDelbar();
 });
+
+async function loadPlaces() {
+  if (!publicRepo) {
+    state.places = false;
+    return;
+  }
+  try {
+    const res = await fetch(`https://raw.githubusercontent.com/${publicRepo}/main/places.json`, { cache: 'no-cache', referrerPolicy: 'no-referrer' });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const data = await res.json();
+    state.places = data?.format === 'open-object-photos-places/1' && data.files && data.cells ? data : false;
+  } catch {
+    state.places = false;
+  }
+  if (state.photos.length && state.view !== 'date') renderGrid();
+}
 
 $('delete').addEventListener('click', async () => {
   if (state.busy || !state.selected.size) return;
@@ -254,12 +390,12 @@ $('delete').addEventListener('click', async () => {
   } finally {
     state.photos = state.photos.filter((p) => !gone.has(p.path));
     for (const p of gone) {
-      state.cards.get(p)?.remove();
       state.cards.delete(p);
       state.selected.delete(p);
     }
     renderFilters();
-    applyFilter();
+    renderViews();
+    renderGrid();
     state.busy = false;
     renderDelbar();
   }
@@ -274,5 +410,6 @@ if (!token || !repo) {
   $('repo-line').hidden = false;
   $('repo-name').textContent = repo;
   $('upload-link').href = `../upload/?repo=${encodeURIComponent(repo)}`;
+  loadPlaces();
   load();
 }
