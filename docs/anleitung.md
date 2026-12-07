@@ -47,7 +47,8 @@ Am **iPhone** vor Ort am besten „Foto aufnehmen“: Fotos aus der Mediathek, d
 (Einstellung „iPhone-Speicher optimieren“), muss iOS erst herunterladen, und das bleibt bei schwachem Netz hängen.
 
 1. „Foto aufnehmen“ oder „Foto aus Mediathek“.
-2. Art: Hydrant ist vorgewählt, sonst Ansaugpunkt, Defibrillator oder Feuerwache wählen. Die Art bleibt für die nächsten Fotos.
+2. Art: Hydrant ist bei jedem Foto vorgewählt, sonst Ansaugpunkt, Defibrillator oder Feuerwache wählen. Die Wahl gilt nur für dieses Foto.
+   Vor dem Einreichen nennt der Knopf die Arten, z. B. „25 Fotos einreichen (24 × Hydrant, 1 × Feuerwache)“.
 3. Position: aus dem Foto (bevorzugt), sonst „Aktuelle Position des Geräts“ direkt am Objekt, sonst von Hand.
    Wählt man auf dem iPhone ein Foto aus der Mediathek, kann iOS den Standort vorher entfernen. Dann Geräteposition vor Ort nehmen.
 4. Schwärzen: Rechtecke über Hausnummern, Kfz-Kennzeichen, Namen, Klingelschilder und Gesichter ziehen. Die Flächen sind deckend schwarz, nicht verwischt.

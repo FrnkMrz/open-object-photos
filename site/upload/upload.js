@@ -35,7 +35,7 @@ const PICKERS = ['camera', 'file', 'files'];
 
 const state = {
   photo: null, // { bitmap, width, height, source }
-  kind: 'fire_hydrant', // Voreinstellung; bleibt von Foto zu Foto, bis jemand eine andere Art wählt
+  kind: 'fire_hydrant', // jedes neue Foto startet mit Hydrant (nie die Art des vorigen Fotos übernehmen)
   pos: null, // { lat, lon, accuracyM, origin: 'photo'|'device'|'manual' }
   rects: [],
   drag: null,
@@ -250,12 +250,16 @@ for (const kind of KINDS) {
   b.dataset.kind = kind;
   b.setAttribute('aria-pressed', String(kind === state.kind));
   b.addEventListener('click', () => {
-    state.kind = kind;
-    for (const x of $('kinds').children) x.setAttribute('aria-pressed', String(x.dataset.kind === kind));
+    setKind(kind);
     refreshErrors();
     checkLimit();
   });
   $('kinds').append(b);
+}
+
+function setKind(kind) {
+  state.kind = kind;
+  for (const x of $('kinds').children) x.setAttribute('aria-pressed', String(x.dataset.kind === kind));
 }
 
 for (const item of CHECKLIST_DE) {
@@ -318,6 +322,9 @@ async function onFile(file, fromCamera) {
   state.pos = null;
   state.limitMsg = null;
   const it = state.batch?.items[state.batch.index];
+  // Art je Foto: schon übernommene behalten ihre Art, alle anderen starten mit Hydrant. Die Art des vorigen Fotos
+  // mitzunehmen war eine Falle: Einmal „Feuerwache“ getippt, und die ganze Sammlung wurde als Wache eingereicht.
+  setKind(it && (it.status === 'done' || it.status === 'sent') && it.kind ? it.kind : 'fire_hydrant');
   state.dupNote = it?.note ?? null;
   $('work').hidden = false;
   const s = state.photo.source;
@@ -436,7 +443,8 @@ function renderBatch() {
   );
   $('submit').hidden = !sum.done && !$('submit-result').childElementCount;
   $('submit-all').hidden = !sum.done;
-  $('submit-all').textContent = `${sum.done} ${sum.done === 1 ? 'Foto' : 'Fotos'} einreichen`;
+  $('submit-all').textContent =
+    `${sum.done} ${sum.done === 1 ? 'Foto' : 'Fotos'} einreichen` + (sum.byKind.length ? ` (${sum.byKind.map((g) => `${g.names.length} × ${g.label}`).join(', ')})` : '');
   $('submit-all').disabled = state.busy;
   $('batch-clear').disabled = state.busy;
   $('batch-next').disabled = state.busy || nextOpen() < 0;
@@ -454,8 +462,10 @@ function renderQuickbar() {
   const sum = summarizeBatch(b.items);
   const info = $('quick-info');
   const warn = state.limitMsg ? 'Höchstzahl am Objekt erreicht' : !state.pos ? 'keine Position' : state.dupNote ? 'doppelt' : null;
+  const kindLabel = KIND_LABELS_DE[state.kind] ?? 'Art wählen';
   info.replaceChildren(
-    `Foto ${b.index + 1} von ${sum.total} · ${KIND_LABELS_DE[state.kind] ?? 'Art wählen'}`,
+    `Foto ${b.index + 1} von ${sum.total} · `,
+    state.kind === 'fire_hydrant' ? kindLabel : Object.assign(document.createElement('strong'), { className: 'kind-other', textContent: kindLabel }),
     ...(warn ? [' · ', Object.assign(document.createElement('span'), { className: 'warn', textContent: warn })] : [])
   );
   $('quick-take').disabled = state.busy;

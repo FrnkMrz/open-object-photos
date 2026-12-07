@@ -67,3 +67,4 @@ label.check { display: flex; gap: 0.5rem; align-items: center; margin: 0.35rem 0
 .quick-info .warn { color: #b45309; }
 body.has-quickbar main { padding-bottom: 7rem; }
 .batch-list .duplicate { opacity: 0.7; text-decoration: line-through; }
+.quick-info .kind-other { color: #b45309; }
