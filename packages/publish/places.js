@@ -83,7 +83,11 @@ export async function reverseGeocode({ lat, lon, fetch = globalThis.fetch, wait 
   await wait();
   const detail = await nominatim({ lat, lon, zoom: 16, fetch });
   const name = admin?.category === 'boundary' || admin?.type === 'administrative' ? text(admin.name) : '';
-  return placeFromAddress({ ...(admin?.address ?? {}), ...(detail?.address ?? {}) }, name);
+  // Aus der Gemeinde-Abfrage nur Land und Bundesland: Dorf/Weiler/Stadtteil dort sind grob (nächster Ortspunkt)
+  // und dürften den genauen Ortsteil der Adresse nicht überdecken.
+  const coarse = admin?.address ?? {};
+  const wide = Object.fromEntries(['country', 'country_code', 'state', 'region'].filter((k) => coarse[k] !== undefined).map((k) => [k, coarse[k]]));
+  return placeFromAddress({ ...wide, ...(detail?.address ?? {}) }, name);
 }
 
 /** Vorherige places.json (Cache); bei jedem Problem ein leerer Cache. */
