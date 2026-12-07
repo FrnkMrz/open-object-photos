@@ -205,7 +205,10 @@ Ein Modell kann etwas für ein Gesicht halten, das keins ist (Plakat, Statue, Mu
   z18/<x>/<y>/index.json
   z18/<x>/<y>/<foto-id>.thumb.webp
   z18/<x>/<y>/<foto-id>.jpg
+  index.html                       Startseite für Menschen (nur bei der Veröffentlichung aus dem Quell-Repo)
 ```
+
+Die Startseite (`packages/publish/index-page.js`) zeigt Herausgeber, Stand, Lizenz, Kontakt und alle Fotos als Vorschaubilder mit Link zur Karte. Sie ist kein Teil des Formats: Programme lesen nur `manifest.json` und die Zellen.
 
 `manifest.json`:
 
