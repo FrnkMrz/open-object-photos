@@ -18,6 +18,11 @@
         Dort prüft eine zweite Person, bevor etwas veröffentlicht wird.
       </p>
 
+      <div id="access-ready" class="access-ready" hidden>
+        <span>GitHub-Zugang eingerichtet für <strong id="access-repo"></strong></span>
+        <button type="button" id="access-forget" class="secondary">Token verwerfen</button>
+      </div>
+
       <details id="access" class="access">
         <summary>GitHub-Zugang <span id="access-state" class="hint"></span></summary>
         <p class="hint">
@@ -41,7 +46,6 @@
         <label class="check"><input type="checkbox" id="remember" checked /> Auf diesem Gerät merken</label>
         <div class="row">
           <button type="button" id="access-save">Übernehmen</button>
-          <button type="button" id="access-forget" class="secondary">Token vergessen</button>
         </div>
         <p id="access-status" class="status" role="status"></p>
       </details>

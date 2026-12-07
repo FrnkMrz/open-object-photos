@@ -84,14 +84,20 @@ function tokenLink(repo) {
   return `https://github.com/settings/personal-access-tokens/new?${q}`;
 }
 
+/**
+ * Zugang eingerichtet: nur eine Zeile mit „Token verwerfen“. Sonst der Einrichtungsbereich, aufgeklappt.
+ */
 function showAccess(message, kind) {
   $('token-new').href = tokenLink(currentRepo());
   const ready = Boolean(state.token && currentRepo());
-  $('access-state').textContent = ready ? `· eingerichtet für ${currentRepo()}` : '· noch nicht eingerichtet';
+  $('access-ready').hidden = !ready;
+  $('access').hidden = ready;
+  $('access-repo').textContent = ready ? currentRepo() : '';
+  $('access-state').textContent = '· noch nicht eingerichtet';
   $('token').placeholder = state.token ? 'Token ist eingetragen (zum Ändern neu einfügen)' : 'github_pat_…';
   $('access-status').className = `status ${kind ?? ''}`;
   $('access-status').textContent = message ?? '';
-  $('access').open = !ready || Boolean(kind === 'warn');
+  if (!ready) $('access').open = true;
 }
 
 $('access-save').addEventListener('click', () => {
@@ -111,14 +117,15 @@ $('access-save').addEventListener('click', () => {
   $('token').value = '';
   store.set(REPO_KEY, repo);
   store.set(TOKEN_KEY, $('remember').checked ? state.token : null);
-  showAccess($('remember').checked ? 'Übernommen und auf diesem Gerät gemerkt.' : 'Übernommen (nur bis die Seite geschlossen wird).', 'ok');
-  $('access').open = false;
+  showAccess();
+  $('access-forget').focus();
 });
 $('access-forget').addEventListener('click', () => {
   state.token = null;
   store.set(TOKEN_KEY, null);
   $('token').value = '';
-  showAccess('Token vergessen.', 'ok');
+  showAccess('Token verworfen. Zum Einreichen neu einrichten.', 'ok');
+  $('token').focus();
 });
 showAccess();
 $('repo').addEventListener('input', () => ($('token-new').href = tokenLink(currentRepo())));

@@ -48,6 +48,8 @@ canvas { display: block; width: 100%; height: auto; touch-action: none; cursor: 
 .batch-group { margin: 0.75rem 0; }
 .batch-group ul { font-size: 0.85rem; margin: 0.35rem 0; padding-left: 1.2rem; word-break: break-all; }
 .access { border: 1px solid #8886; border-radius: 0.4rem; padding: 0.5rem 0.75rem; margin: 1rem 0; }
+.access-ready { display: flex; flex-wrap: wrap; gap: 0.5rem 1rem; align-items: center; justify-content: space-between; border: 1px solid #8886; border-radius: 0.4rem; padding: 0.5rem 0.75rem; margin: 1rem 0; }
+.access-ready[hidden], .access[hidden] { display: none; }
 .access summary { cursor: pointer; font-weight: 600; }
 label.check { display: flex; gap: 0.5rem; align-items: center; margin: 0.35rem 0; }
 #submit { margin: 0.75rem 0; }
