@@ -104,6 +104,37 @@ describe('Startseite des Fotoverzeichnisses', () => {
     // Anzahl je Art: Jahr 2026 hat 2 Hydranten, keine Zisterne
     expect(html).toMatch(/<b>2026<\/b> <small class="n n-all">2 Fotos<\/small><small class="n n-fire_hydrant">2 Fotos<\/small><\/summary>/);
   });
+  it('mit Kartendateien: Popups mit verschiebbarer Karte, Skript nur von der eigenen Seite', () => {
+    const cells = [
+      {
+        cell: '1/2',
+        photos: [
+          { id: '0123456789abcdef', kind: 'fire_hydrant', lat: 49.5, lon: 11.3, date: '2026-12-05' },
+          { id: '0123456789abcde0', kind: 'fire_hydrant', lat: 49.50005, lon: 11.3, date: '2026-12-06' }
+        ]
+      }
+    ];
+    const mapAssets = { script: 'map.js?v=abcdef123456', leaflet: 'vendor/leaflet-1.9.4/' };
+    const html = renderIndexPage(manifest, cells, { mapAssets });
+    expect(html).toContain("script-src 'self'; img-src 'self' https://tile.openstreetmap.org data:;");
+    expect(html).toContain('<script src="map.js?v=abcdef123456" data-leaflet="vendor/leaflet-1.9.4/"></script>');
+    // je Foto ein Popup (einmal, obwohl das Foto in mehreren Ansichten steht)
+    expect(html.match(/<div popover id="pm-0123456789abcdef"/g)).toHaveLength(1);
+    expect(html).toContain('<button type="button" class="mapbtn" popovertarget="pm-0123456789abcdef">Karte</button>');
+    expect(html).toContain('data-points="[[49.5,11.3]]"');
+    // Gruppe „Am selben Objekt“: beide Punkte, Link zur großen Karte bleibt
+    expect(html).toContain('data-points="[[49.50005,11.3],[49.5,11.3]]"');
+    expect(html).toContain('<a href="https://openfiremap.org/#19/49.50003/11.30000">Große Karte öffnen</a>');
+    expect(html).not.toContain('.webp"><');
+  });
+  it('ohne oder mit unsauberen Kartendateien kein Skript, nur Links', () => {
+    const cells = [{ cell: '1/2', photos: [{ id: '0123456789abcdef', kind: 'fire_hydrant', lat: 49.5, lon: 11.3 }] }];
+    for (const mapAssets of [undefined, { script: 'https://evil.example/x.js', leaflet: 'vendor/leaflet-1.9.4/' }, { script: 'map.js?v=abcdef', leaflet: '../x/' }]) {
+      const html = renderIndexPage(manifest, cells, { mapAssets });
+      expect(html).not.toMatch(/<script|popover|tile\.openstreetmap/);
+      expect(html).toContain('<a href="https://openfiremap.org/#19/49.5/11.3">Karte</a>');
+    }
+  });
   it('nur eine Art: kein Art-Filter', () => {
     const html = renderIndexPage(manifest, [{ cell: '1/2', photos: [{ id: 'aa', kind: 'fire_hydrant', lat: 49.5, lon: 11.3, date: '2026-12-05' }] }]);
     expect(html).not.toContain('name="kind"');
