@@ -22,7 +22,8 @@ für das Quell-Repo gilt und nur Dateien hinzufügen und Pull Requests anlegen d
 3. **Repository access:** „Only select repositories“, dann nur das Quell-Repo (z. B. `fotos-quelle`).
 4. **Permissions:** Prüfen, dass bei „Contents“ und „Pull requests“ jeweils „Read and write“ steht.
 5. „Generate token“, den Token (beginnt mit `github_pat_`) kopieren. GitHub zeigt ihn nur einmal.
-6. Auf der Bearbeiten-Seite einfügen, „Auf diesem Gerät merken“ lassen, „Übernehmen“.
+6. Auf der Bearbeiten-Seite einfügen. Steht unter „Quell-Repo“ nur grauer Beispieltext, das Repo eintippen
+   (z. B. `ff-rollhofen/fotos-quelle`). „Auf diesem Gerät merken“ lassen, „Übernehmen“.
 
 Gut zu wissen:
 - Der Token geht nur an GitHub. Wer ihn hat, kann im Quell-Repo Fotos vorschlagen, aber nichts veröffentlichen:
@@ -41,7 +42,7 @@ Gut zu wissen:
 
 ## 2. Bearbeiten (auf der Bearbeiten-Seite)
 
-1. „Foto aufnehmen“ oder „Fotos aus Datei“.
+1. „Foto aufnehmen“ oder „Foto aus Mediathek“.
 2. Art wählen: Hydrant, Defibrillator oder Feuerwache.
 3. Position: aus dem Foto (bevorzugt), sonst „Aktuelle Position des Geräts“ direkt am Objekt, sonst von Hand.
    Wählt man auf dem iPhone ein Foto aus der Mediathek, kann iOS den Standort vorher entfernen. Dann Geräteposition vor Ort nehmen.
@@ -54,7 +55,7 @@ Originalname sind entfernt. Das Original verlässt das Gerät nie.
 
 ## 3. Viele Fotos auf einmal (Sammlung)
 
-1. Unter „Fotos aus Datei“ alle Fotos auf einmal wählen (iPhone: in der Mediathek mehrere antippen).
+1. „Mehrere Fotos“ und alle Fotos auf einmal wählen (iPhone: in der Mediathek mehrere antippen, dann oben rechts bestätigen).
    Oben erscheint die Liste „Sammlung“ mit dem Stand jedes Fotos.
 2. Jedes Foto wie oben bearbeiten, dann **„Übernehmen und weiter“**. Die Art bleibt vom letzten Foto gewählt,
    die Checkliste musst du bei jedem Foto neu abhaken. Unbrauchbare Fotos „überspringen“.
