@@ -30,6 +30,7 @@ const state = {
   drag: null,
   checklist: {},
   urls: [], // Objekt-URLs der Vorschau/Kopie, werden beim Zurücksetzen freigegeben
+  batchUrls: [], // Objekt-URLs der Download-Links der Sammlung (Notweg), eigene Lebensdauer
   submittedName: null, // Einzelfoto: schon eingereicht (gleicher Name = gleicher Inhalt)
   token: null,
   busy: false, // während Bereinigen/Einreichen: keine Navigation, kein neues Foto
@@ -123,8 +124,12 @@ function accessReady(statusEl) {
   return false;
 }
 
-/** Notweg ohne Token: Kopie herunterladen und über GitHubs Upload-Seite einreichen. */
-function fallbackBox(files) {
+/**
+ * Notweg ohne Token: Kopie herunterladen und über GitHubs Upload-Seite einreichen.
+ * urls: Liste, in der die Download-Adressen landen. Wer den Kasten entfernt, gibt sie frei
+ * (Einzelfoto: state.urls über resetResult, Sammlung: state.batchUrls über setBatchResult).
+ */
+function fallbackBox(files, urls) {
   const d = document.createElement('details');
   d.append(Object.assign(document.createElement('summary'), { textContent: 'Ohne Token: Datei herunterladen und bei GitHub hochladen' }));
   const repo = currentRepo();
@@ -134,7 +139,7 @@ function fallbackBox(files) {
     const p = document.createElement('p');
     for (const f of group) {
       const url = URL.createObjectURL(new Blob([f.bytes], { type: 'image/jpeg' }));
-      state.urls.push(url);
+      urls.push(url);
       p.append(Object.assign(document.createElement('a'), { href: url, download: f.name, textContent: `${f.name} herunterladen` }), document.createElement('br'));
     }
     if (repo) {
@@ -332,12 +337,19 @@ $('batch-clear').addEventListener('click', () => {
   state.batch = null;
   state.photo?.bitmap.close?.();
   state.photo = null;
-  $('submit-result').replaceChildren();
+  setBatchResult();
   $('submit-status').textContent = '';
   resetResult();
   renderBatch();
   $('work').hidden = true;
 });
+
+/** Ergebnisbereich der Sammlung ersetzen und Download-Adressen des alten Inhalts freigeben. */
+function setBatchResult(...nodes) {
+  for (const u of state.batchUrls) URL.revokeObjectURL(u);
+  state.batchUrls = [];
+  $('submit-result').replaceChildren(...nodes);
+}
 
 $('submit-all').addEventListener('click', async () => {
   if (state.busy) return;
@@ -345,7 +357,8 @@ $('submit-all').addEventListener('click', async () => {
   const ready = state.batch.items.filter((it) => it.status === 'done');
   const files = ready.map((it) => ({ kind: it.kind, name: it.savedName, bytes: it.bytes }));
   if (!accessReady(status)) {
-    $('submit-result').replaceChildren(fallbackBox(files)); // Notweg ohne Token
+    setBatchResult(); // erst alte Adressen freigeben, dann den neuen Kasten bauen
+    $('submit-result').append(fallbackBox(files, state.batchUrls)); // Notweg ohne Token
     return;
   }
   setBusy(true);
@@ -358,11 +371,12 @@ $('submit-all').addEventListener('click', async () => {
       `Eingereicht: ${r.added.length} Foto(s) im Pull Request #${r.number}.` +
       (r.existing.length ? ` ${r.existing.length} waren schon im Repo.` : '') +
       ' Jetzt muss eine zweite Person prüfen und freigeben.';
-    $('submit-result').append(prLink(r.url, r.number));
+    setBatchResult(prLink(r.url, r.number)); // ein älterer Notweg-Kasten passt nicht mehr
   } catch (e) {
     status.className = 'status warn';
     status.textContent = e.message;
-    $('submit-result').replaceChildren(fallbackBox(files));
+    setBatchResult();
+    $('submit-result').append(fallbackBox(files, state.batchUrls));
   } finally {
     setBusy(false);
   }
@@ -577,8 +591,10 @@ $('save').addEventListener('click', async () => {
   const item = state.batch ? state.batch.items[state.batch.index] : null;
   setBusy(true);
   let next = false;
+  let out = null;
+  let submitting = false;
   try {
-    const out = await renderCurrent();
+    out = await renderCurrent();
 
     if (item) {
       // Sammlung: nur übernehmen, eingereicht wird am Ende alles zusammen
@@ -600,10 +616,11 @@ $('save').addEventListener('click', async () => {
       Object.assign(document.createElement('img'), { src: url, alt: 'Bereinigtes Foto' })
     );
     if (!accessReady(status)) {
-      $('result').append(fallbackBox([out]));
+      $('result').append(fallbackBox([out], state.urls));
       return;
     }
     status.className = 'status';
+    submitting = true;
     const r = await submitPhotos({ token: state.token, repo: currentRepo(), files: [out], progress: (m) => (status.textContent = m) });
     state.submittedName = out.name;
     status.className = 'status ok';
@@ -614,6 +631,8 @@ $('save').addEventListener('click', async () => {
   } catch (e) {
     status.className = 'status warn';
     status.textContent = e.message;
+    // Einreichen gescheitert (Token abgelaufen, keine Rechte, kein Netz): das fertige Foto trotzdem anbieten
+    if (submitting && out) $('result').append(fallbackBox([out], state.urls));
   } finally {
     setBusy(false);
     if (next) advance();
