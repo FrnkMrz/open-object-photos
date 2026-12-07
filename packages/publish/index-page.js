@@ -63,28 +63,70 @@ export async function readCells(outDir, manifest) {
   return cells;
 }
 
+/** Fotos aller Zellen, neueste zuerst, mit Zelle. */
+function allPhotos(cells) {
+  return cells
+    .flatMap(({ cell, photos: list }) => list.map((p) => ({ ...p, cell })))
+    .sort((a, b) => String(b.date ?? '').localeCompare(String(a.date ?? '')) || a.id.localeCompare(b.id));
+}
+
+/** Für die Gruppierung: Fotos über ihre Kennung zuordnen, Position aus dem Zellindex, Ortsnamen je Zelle. */
+function groupingInput(photos, places) {
+  const lookup = {
+    cells: places?.cells && typeof places.cells === 'object' ? places.cells : {},
+    files: Object.fromEntries(photos.map((p) => [p.id, { cell: p.cell, lat: p.lat, lon: p.lon }]))
+  };
+  return { lookup, grouped: photos.map((p) => ({ ...p, sha: p.id, state: 'published' })) };
+}
+
+/** Gruppen „Am selben Objekt“ wie auf der Seite (für die Kartenbilder im Veröffentlichen-Job). */
+export function objectGroups(cells, places) {
+  const { lookup, grouped } = groupingInput(allPhotos(cells), places);
+  return groupBySameObject(grouped, lookup);
+}
+
+/** Kartenlink bzw. Popup mit Kartenbild (ohne Skript: HTML-Attribut popover) für eine Gruppe mit Position. */
+function mapControl(g, n, miniMaps) {
+  const big = `https://openfiremap.org/#19/${g.pos.lat.toFixed(5)}/${g.pos.lon.toFixed(5)}`;
+  const img = miniMaps?.[g.id];
+  if (!img || !/^maps\/[0-9a-f]{16}\.webp$/.test(img)) return { button: ` <a href="${esc(big)}">Karte</a>`, popup: '' };
+  const id = `map-${n}`;
+  return {
+    button: ` <button type="button" class="mapbtn" popovertarget="${id}">Karte</button>`,
+    popup:
+      `<div popover id="${id}" class="mappop"><p><b>${esc(g.label)}</b></p>` +
+      `<img src="${esc(img)}" width="480" height="320" alt="Kartenausschnitt mit den Aufnahmeorten" loading="lazy">` +
+      `<p><small>Blaue Punkte: Aufnahmeorte der Fotos. Karte © OpenStreetMap-Mitwirkende.</small></p>` +
+      `<p class="mapact"><a href="${esc(big)}">Große Karte öffnen</a> <button type="button" popovertarget="${id}" popovertargetaction="hide">Schließen</button></p></div>\n`
+  };
+}
+
 /** Gruppen als verschachtelte <details>; aufgeklappt ist der erste Pfad (z. B. neuester Tag). */
-function renderGroups(groups, itemHtml) {
+function renderGroups(groups, itemHtml, miniMaps) {
   const open = new Set(firstPath(groups));
-  const one = (g, depth) =>
+  let n = 0;
+  const one = (g, depth) => {
+    const m = g.pos ? mapControl(g, ++n, miniMaps) : { button: '', popup: '' };
+    return (
     `<details class="g d${Math.min(depth, 2)}"${open.has(g.id) ? ' open' : ''}><summary><b>${esc(g.label)}</b> <small>${g.count} ${g.count === 1 ? 'Foto' : 'Fotos'}</small>` +
-    (g.pos ? ` <a href="${esc(`https://openfiremap.org/#19/${g.pos.lat.toFixed(5)}/${g.pos.lon.toFixed(5)}`)}">Karte</a>` : '') +
-    `</summary>\n` +
+    m.button +
+    `</summary>\n` + m.popup +
     (g.children ? g.children.map((c) => one(c, depth + 1)).join('\n') : `<ul>\n${g.items.map(itemHtml).join('\n')}\n</ul>`) +
-    `\n</details>`;
+    `\n</details>`
+    );
+  };
   return groups.map((g) => one(g, 0)).join('\n');
 }
 
 /**
  * @param {object} manifest
  * @param {Array<{cell:string, photos:Array<{id:string, kind:string, lat:number, lon:number, date?:string, w?:number, h?:number}>}>} cells
- * @param {{ uploadUrl?: string, places?: { cells?: object } }} [o]  Link zum Hochladen (ohne: kein Link);
- *   places: Inhalt von places.json (ohne oder leer: keine Ansicht „Nach Ort“)
+ * @param {{ uploadUrl?: string, places?: { cells?: object }, miniMaps?: Record<string,string> }} [o]  Link zum Hochladen
+ *   (ohne: kein Link); places: Inhalt von places.json (ohne oder leer: keine Ansicht „Nach Ort“);
+ *   miniMaps: Gruppen-id → Kartenbild (buildMiniMaps), sonst nur ein Link zur großen Karte
  */
-export function renderIndexPage(manifest, cells, { uploadUrl, places } = {}) {
-  const photos = cells
-    .flatMap(({ cell, photos: list }) => list.map((p) => ({ ...p, cell })))
-    .sort((a, b) => String(b.date ?? '').localeCompare(String(a.date ?? '')) || a.id.localeCompare(b.id));
+export function renderIndexPage(manifest, cells, { uploadUrl, places, miniMaps } = {}) {
+  const photos = allPhotos(cells);
   const counts = {};
   for (const p of photos) counts[p.kind] = (counts[p.kind] ?? 0) + 1;
   const summary = Object.entries(counts)
@@ -101,12 +143,7 @@ export function renderIndexPage(manifest, cells, { uploadUrl, places } = {}) {
       `<span>${esc(label)}${p.date ? ` · ${esc(p.date)}` : ''} · <a href="${esc(map)}">Karte</a></span></li>`
     );
   };
-  // Für die Gruppierung: Fotos über ihre Kennung zuordnen, Position aus dem Zellindex, Ortsnamen je Zelle
-  const lookup = {
-    cells: places?.cells && typeof places.cells === 'object' ? places.cells : {},
-    files: Object.fromEntries(photos.map((p) => [p.id, { cell: p.cell, lat: p.lat, lon: p.lon }]))
-  };
-  const grouped = photos.map((p) => ({ ...p, sha: p.id, state: 'published' }));
+  const { lookup, grouped } = groupingInput(photos, places);
   const views = [
     ['date', 'Nach Datum', groupByDate(grouped)],
     ...(Object.keys(lookup.cells).length ? [['place', 'Nach Ort', groupByPlace(grouped, lookup)]] : []),
@@ -118,7 +155,7 @@ export function renderIndexPage(manifest, cells, { uploadUrl, places } = {}) {
     `<p class="views-title">Ordnen:</p>\n` +
     views.map(([k, label], i) => `<input class="vr" type="radio" name="view" id="v-${k}"${i === 0 ? ' checked' : ''}><label class="vl" for="v-${k}">${label}</label>`).join('') +
     `\n` +
-    views.map(([k, , groups]) => `<section class="view v-${k}">\n${groups ? renderGroups(groups, item) : `<ul>\n${photos.map(item).join('\n')}\n</ul>`}\n</section>`).join('\n');
+    views.map(([k, , groups]) => `<section class="view v-${k}">\n${groups ? renderGroups(groups, item, miniMaps) : `<ul>\n${photos.map(item).join('\n')}\n</ul>`}\n</section>`).join('\n');
   const viewCss = views.map(([k]) => `#v-${k}:checked~.v-${k}`).join(',');
   return `<!DOCTYPE html>
 <html lang="de">
@@ -152,6 +189,13 @@ details.g details.g{margin-left:.25rem}
 details.g summary{cursor:pointer;padding:.5rem 0}
 details.g small{color:#475569;margin-left:.5rem}
 details.g>ul{margin:.25rem 0 .75rem}
+.mapbtn{margin-left:.5rem;font:inherit;font-size:.875rem;padding:.1rem .6rem;border:1px solid #94a3b8;border-radius:6px;background:#fff;color:#1d4ed8;cursor:pointer}
+.mappop{border:1px solid #94a3b8;border-radius:8px;padding:1rem;max-width:min(520px,calc(100vw - 2rem));box-shadow:0 10px 30px #0004}
+.mappop::backdrop{background:#0f172a66}
+.mappop img{width:100%;height:auto;display:block;border-radius:4px}
+.mappop p{margin:.5rem 0}
+.mapact{display:flex;justify-content:space-between;align-items:center;gap:1rem}
+.mapact button{font:inherit;padding:.35rem .8rem;border:1px solid #94a3b8;border-radius:6px;background:#fff;cursor:pointer}
 </style>
 </head>
 <body>
