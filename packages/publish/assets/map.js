@@ -49,7 +49,8 @@
       el.querySelector('.lmap-msg').textContent = 'Karte konnte nicht geladen werden.';
       return;
     }
-    if (el._map) return;
+    // Fenster inzwischen wieder zu: nicht im unsichtbaren Feld zeichnen (Größe 0), beim nächsten Öffnen erneut
+    if (el._map || !pop.matches(':popover-open')) return;
     el.replaceChildren();
     el.classList.add('ready');
     const map = L.map(el, { zoomControl: true, scrollWheelZoom: false });
@@ -124,11 +125,9 @@
     true
   );
 
-  const topPhoto = () => {
-    const open = [...document.querySelectorAll(':popover-open')];
-    const top = open[open.length - 1];
-    return top?.classList.contains('photopop') ? top : null;
-  };
+  // Ist eine Karte offen (liegt dann über dem Foto), gehören die Pfeiltasten ihr. Nicht nach der Reihenfolge im
+  // Dokument gehen: das Kartenfenster eines Fotos steht dort vor dem Fotofenster.
+  const topPhoto = () => (document.querySelector('.mappop:popover-open') ? null : document.querySelector('.photopop:popover-open'));
   document.addEventListener('keydown', (e) => {
     if ((e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') || e.altKey || e.ctrlKey || e.metaKey) return;
     const pop = topPhoto();
