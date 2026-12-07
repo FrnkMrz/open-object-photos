@@ -12,6 +12,8 @@ describe('Registry und Vorlagen', () => {
     const reg = (p) => ({ format: 'open-object-photos-registry/1', publishers: [p] });
     expect(validate(reg({ name: 'FF X', url: 'https://x.example.org/fotos/' }))).toBe(true);
     expect(validate(reg({ name: 'FF X', url: 'https://x.example.org/fotos/', bbox: [1, 2, 3] }))).toBe(false);
+    expect(validate(reg({ name: 'FF X', url: 'https://x.example.org/fotos/', sourceRepo: 'owner/photos' }))).toBe(true);
+    expect(validate(reg({ name: 'FF X', url: 'https://x.example.org/fotos/', sourceRepo: 'owner' }))).toBe(false);
   });
 
   it('registry/publishers.json passt zum Schema', async () => {
@@ -39,5 +41,6 @@ describe('Registry und Vorlagen', () => {
     const r = registry.publishers.find((p) => p.url === 'https://ff-rollhofen.github.io/fotos/');
     expect(r.test).toBeUndefined();
     expect(r.bbox).toEqual([-180, -90, 180, 90]);
+    expect(r.sourceRepo).toBe('ff-rollhofen/fotos-quelle');
   });
 });

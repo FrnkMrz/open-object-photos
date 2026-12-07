@@ -15,20 +15,20 @@ Technischer Hintergrund: [plan.md](plan.md), Dateiformat: [format.md](format.md)
 
 ## GitHub-Zugang einmal einrichten
 
-Die Bearbeiten-Seite reicht Fotos mit einem Knopf ein. Dafür braucht sie einen **Token**: einen Schlüssel, der nur
+Die Bearbeiten-Seite und die Hydrantenjäger-App reichen Fotos mit einem Knopf ein. Dafür braucht die jeweilige App einen **Token**: einen Schlüssel, der nur
 für das Quell-Repo gilt und nur Dateien hinzufügen und Pull Requests anlegen darf. Einmal je Person und Gerät.
 
-1. Auf der Bearbeiten-Seite „GitHub-Zugang“ aufklappen, „Token bei GitHub anlegen“ antippen und bei GitHub anmelden.
+1. In der Bearbeiten-Seite oder den Foto-Einstellungen des Hydrantenjägers „Token bei GitHub anlegen“ antippen und bei GitHub anmelden.
    Name, Laufzeit (1 Jahr) und Rechte sind schon ausgefüllt.
 2. **Resource owner:** die Organisation der Wehr (z. B. `ff-rollhofen`).
 3. **Repository access:** „Only select repositories“, dann nur das Quell-Repo (z. B. `fotos-quelle`).
 4. **Permissions:** Prüfen, dass bei „Contents“ und „Pull requests“ jeweils „Read and write“ steht.
 5. „Generate token“, den Token (beginnt mit `github_pat_`) kopieren. GitHub zeigt ihn nur einmal.
-6. Auf der Bearbeiten-Seite einfügen. Steht unter „Quell-Repo“ nur grauer Beispieltext, das Repo eintippen
+6. In der verwendeten App einfügen. Steht unter „Quell-Repo“ nur grauer Beispieltext, das Repo eintippen
    (z. B. `ff-rollhofen/fotos-quelle`). „Auf diesem Gerät merken“ lassen, „Übernehmen“.
 
 Gut zu wissen:
-- Der Token geht nur an GitHub. Wer ihn hat, kann im Quell-Repo Fotos vorschlagen, aber nichts veröffentlichen:
+ - Der Token geht nur an GitHub. Wer ihn hat, kann im Quell-Repo Fotos vorschlagen, aber nichts veröffentlichen:
   Veröffentlicht wird nur, was eine zweite Person freigibt.
 - Verliert jemand das Gerät: Token unter GitHub → Settings → Developer settings → Personal access tokens widerrufen.
 - Fordert GitHub eine Freigabe durch die Organisation an („pending approval“), gibt sie die Person frei, die die
@@ -38,6 +38,20 @@ Gut zu wissen:
   Dann einen neuen Token anlegen (wie oben) oder bei GitHub unter Settings → Developer settings → Fine-grained tokens den
   alten mit „Regenerate token“ verlängern, einfügen, „Übernehmen“, erneut einreichen. Fertig bearbeitete Fotos einer
   Sammlung bleiben dabei erhalten.
+
+## Mit dem Hydrantenjäger einreichen
+
+Die Hydrantenjäger-App kann ein Foto direkt vor Ort aufnehmen. In ihren Einstellungen wählst du das Quell-Repo der
+Wehr, richtest einen Fine-grained-Token mit Zugriff nur auf dieses Repo ein und aktivierst **Fotos an meine Feuerwehr
+senden**. Danach führt dich die App durch Schwärzen und Checkliste. Ein Foto kann lokal gesammelt oder direkt
+eingereicht werden; mehrere gespeicherte Fotos lassen sich gemeinsam als ein Pull Request senden. Die App behält nur
+die bereinigte JPEG-Datei in ihrer lokalen Sammlung. GPS-Aufnahmeort, Genauigkeit, optionale Blickrichtung und Datum
+bleiben in den zulässigen Bildmetadaten erhalten; Kameradaten und Uhrzeit werden entfernt.
+
+Bei einem Verbindungsabbruch kann dieselbe Einreichung erneut geöffnet werden. Die App verwendet dafür dieselbe
+Auftrags-ID: Ein schon angelegter Branch wird fortgesetzt und ein bereits angelegter Pull Request wieder angezeigt.
+Wird dieser Pull Request geschlossen, bleiben die Fotos in der Sammlung. Eine neue Einreichung startet erst, wenn du
+das ausdrücklich auswählst.
 
 ### Rechte am Foto
 

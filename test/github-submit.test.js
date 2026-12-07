@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   branchName,
   bytesToBase64,
@@ -17,8 +17,10 @@ const REPO = 'ff-rollhofen/fotos-quelle';
 const NOW = new Date('2026-12-06T14:15:30Z');
 
 /** Falsche GitHub-API (Git-Data-API), protokolliert alle Aufrufe. existing: Dateinamen, die schon im Repo liegen. */
-function fakeGitHub({ existing = [], status = {}, flaky = {}, publisher = { license: 'CC0-1.0' } } = {}) {
+function fakeGitHub({ existing = [], status = {}, flaky = {}, publisher = { license: 'CC0-1.0' }, existingBranch = false, priorPull = null, lostPullResponse = false } = {}) {
   const calls = [];
+  let currentPull = priorPull;
+  let branchExists = existingBranch;
   let blobs = 0;
   let active = 0;
   const fetch = async (url, init = {}) => {
@@ -32,6 +34,12 @@ function fakeGitHub({ existing = [], status = {}, flaky = {}, publisher = { lice
     if (flaky[key]?.length) return reply(flaky[key].shift(), { message: 'Validation Failed', errors: [{ resource: 'Blob', code: 'custom', message: 'busy' }] });
     if (method === 'GET' && path === '') return reply(200, { default_branch: 'main' });
     if (method === 'GET' && path === '/git/ref/heads/main') return reply(200, { object: { sha: 'b'.repeat(40) } });
+    if (method === 'GET' && path.startsWith('/pulls?')) {
+      const query = new URLSearchParams(path.split('?')[1]);
+      return reply(200, currentPull && query.get('head') === `${REPO.split('/')[0]}:${currentPull.head.ref}` ? [currentPull] : []);
+    }
+    if (method === 'GET' && path.startsWith('/pulls/12/files?')) return reply(200, currentPull?.files ?? []);
+    if (method === 'GET' && path.startsWith('/git/ref/heads/foto%2F')) return branchExists ? reply(200, { object: { sha: 'c'.repeat(40) } }) : reply(404, { message: 'Not Found' });
     if (method === 'GET' && path === `/git/commits/${'b'.repeat(40)}`) return reply(200, { tree: { sha: 't'.repeat(40) } });
     if (method === 'GET' && path === `/git/trees/${'t'.repeat(40)}?recursive=1`) {
       return reply(200, { tree: [{ path: 'README.md' }, ...existing.map((n) => ({ path: `photos/fire_hydrant/${n}` }))] });
@@ -49,8 +57,12 @@ function fakeGitHub({ existing = [], status = {}, flaky = {}, publisher = { lice
     }
     if (method === 'POST' && path === '/git/trees') return reply(201, { sha: 'n'.repeat(40) });
     if (method === 'POST' && path === '/git/commits') return reply(201, { sha: 'c'.repeat(40) });
-    if (method === 'POST' && path === '/git/refs') return reply(201, {});
-    if (method === 'POST' && path === '/pulls') return reply(201, { number: 12, html_url: `https://github.com/${REPO}/pull/12` });
+    if (method === 'POST' && path === '/git/refs') { branchExists = true; return reply(201, {}); }
+    if (method === 'POST' && path === '/pulls') {
+      const paths = [...body.body.matchAll(/^- \`(photos\/[^\`]+)\`$/gm)].map(([, filename]) => ({ filename }));
+      currentPull = { ...body, number: 12, html_url: `https://github.com/${REPO}/pull/12`, state: 'open', merged_at: null, head: { ref: body.head }, files: paths };
+      return lostPullResponse ? reply(503, { message: 'connection lost' }) : reply(201, currentPull);
+    }
     throw new Error(`unerwartet: ${method} ${path}`);
   };
   fetch.calls = calls;
@@ -95,6 +107,62 @@ describe('submitPhotos', () => {
     expect(pr).toMatchObject({ head: r.branch, base: 'main', title: 'Fotos: 1 × Hydrant, 1 × Ansaugpunkt' });
     expect(pr.body).toContain('Eingereicht über die Hydrantenjäger-App');
     expect(fetch.calls.every((c) => c.auth === `Bearer ${TOKEN}`)).toBe(true);
+  });
+
+
+
+  it('uses the request id as a stable branch and resumes a branch created before interruption', async () => {
+    const requestId = 'a'.repeat(32);
+    const fetch = fakeGitHub();
+    const beforeUpload = vi.fn(async () => {});
+    const first = await submitPhotos({ rightsConfirmed: true, token: TOKEN, repo: REPO, requestId, fetch, beforeUpload, files: [photo('fire_hydrant', 'hydrant-a.jpg')] });
+    expect(first.branch).toBe(`foto/${requestId}`);
+    expect(fetch.calls.filter((call) => call.path === '/git/blobs')).toHaveLength(1);
+
+    const second = await submitPhotos({ rightsConfirmed: true, token: TOKEN, repo: REPO, requestId, fetch, beforeUpload, files: [photo('fire_hydrant', 'hydrant-a.jpg')] });
+    expect(second).toMatchObject({ number: 12, resumed: true, state: 'open' });
+    expect(beforeUpload).toHaveBeenCalledTimes(1);
+    expect(fetch.calls.filter((call) => call.path === '/git/blobs')).toHaveLength(1);
+    expect(fetch.calls.filter((call) => call.path === '/pulls' && call.method === 'POST')).toHaveLength(1);
+  });
+
+  it('keeps the original existing and added file partition when resuming a mixed submission', async () => {
+    const requestId = 'd'.repeat(32);
+    const fetch = fakeGitHub({ existing: ['already.jpg'] });
+    const files = [photo('fire_hydrant', 'already.jpg'), photo('fire_hydrant', 'new.jpg')];
+
+    const first = await submitPhotos({ rightsConfirmed: true, token: TOKEN, repo: REPO, requestId, fetch, files });
+    expect(first).toMatchObject({ added: ['new.jpg'], existing: ['already.jpg'] });
+
+    const resumed = await submitPhotos({ rightsConfirmed: true, token: TOKEN, repo: REPO, requestId, fetch, files });
+    expect(resumed).toMatchObject({ added: ['new.jpg'], existing: ['already.jpg'], resumed: true });
+    expect(fetch.calls.filter((call) => call.path.startsWith('/pulls/12/files?')).map((call) => call.path)).toEqual([
+      '/pulls/12/files?per_page=100&page=1'
+    ]);
+  });
+
+  it('recovers the PR when its create response was lost', async () => {
+    const requestId = 'b'.repeat(32);
+    const fetch = fakeGitHub({ lostPullResponse: true });
+    const result = await submitPhotos({ rightsConfirmed: true, token: TOKEN, repo: REPO, requestId, fetch, files: [photo('fire_hydrant', 'hydrant-b.jpg')] });
+    expect(result).toMatchObject({ number: 12, resumed: true, state: 'open' });
+    expect(fetch.calls.filter((call) => call.path === '/pulls' && call.method === 'POST')).toHaveLength(1);
+    expect(fetch.calls.filter((call) => call.path.startsWith('/pulls?'))).toHaveLength(2);
+  });
+
+  it('reuses an existing branch when a previous run stopped before creating the PR', async () => {
+    const requestId = 'c'.repeat(32);
+    const fetch = fakeGitHub({ existingBranch: true });
+    const result = await submitPhotos({ rightsConfirmed: true, token: TOKEN, repo: REPO, requestId, fetch, files: [photo('fire_hydrant', 'hydrant-c.jpg')] });
+    expect(result.number).toBe(12);
+    expect(fetch.calls.some((call) => call.path === '/git/blobs')).toBe(false);
+    expect(fetch.calls.some((call) => call.path === '/git/commits')).toBe(false);
+  });
+
+  it('rejects malformed request ids before any GitHub call', async () => {
+    const fetch = fakeGitHub();
+    await expect(submitPhotos({ rightsConfirmed: true, token: TOKEN, repo: REPO, requestId: '../branch', fetch, files: [photo('fire_hydrant', 'hydrant-d.jpg')] })).rejects.toThrow(/Auftrags-ID/);
+    expect(fetch.calls).toEqual([]);
   });
 
   it('lädt 25 Fotos parallel hoch, aber höchstens UPLOAD_CONCURRENCY gleichzeitig, und ordnet die Blobs richtig zu', async () => {

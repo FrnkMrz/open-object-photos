@@ -95,7 +95,7 @@ Der Zielordner wird bei jedem Lauf vollständig neu geschrieben, gelöschte Foto
 
 ## Registry
 
-`registry/publishers.json` listet bekannte Verzeichnisse mit Basis-URL und Gebiet (`bbox`). Apps laden nur die Manifeste der Verzeichnisse, deren Gebiet den Kartenausschnitt berührt. Neue Verzeichnisse per Pull Request.
+`registry/publishers.json` listet bekannte Verzeichnisse mit Basis-URL und Gebiet (`bbox`). Apps laden nur die Manifeste der Verzeichnisse, deren Gebiet den Kartenausschnitt berührt. Das optionale Feld `sourceRepo` ordnet ein Verzeichnis seinem GitHub-Quell-Repo zu; Apps können damit repositorybezogene Fotoquoten korrekt berechnen. Neue Verzeichnisse per Pull Request.
 
 ## Abruf durch Apps (Reader)
 

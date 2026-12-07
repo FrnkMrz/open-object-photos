@@ -28,7 +28,12 @@
             "minItems": 4,
             "maxItems": 4
           },
-          "test": { "type": "boolean" }
+          "test": { "type": "boolean" },
+          "sourceRepo": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$",
+            "description": "GitHub-Quell-Repo, in das Fotos eingereicht werden; Apps können damit Quoten dem richtigen Verzeichnis zuordnen."
+          }
         }
       }
     }
