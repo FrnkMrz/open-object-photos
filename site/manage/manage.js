@@ -16,7 +16,7 @@ const VIEWS = [
   ['date', 'Nach Datum'],
   ['place', 'Nach Ort'],
   ['object', 'Am selben Objekt'],
-  ['all', 'Alle']
+  ['all', 'Ohne Gruppen']
 ];
 const PREVIEW_CONCURRENCY = 3;
 const MAP_URL = 'https://openfiremap.org/';
@@ -133,6 +133,7 @@ function renderFilters() {
   if (!options.some(([k]) => k === state.filter)) state.filter = 'all';
   $('filters').hidden = state.photos.length === 0;
   $('filters').replaceChildren(
+    Object.assign(document.createElement('span'), { className: 'row-label', textContent: 'Art:' }),
     ...options.map(([k, label]) => {
       const b = Object.assign(document.createElement('button'), { type: 'button', className: 'secondary', textContent: label });
       b.setAttribute('aria-pressed', String(k === state.filter));
@@ -149,6 +150,7 @@ function renderFilters() {
 function renderViews() {
   $('views').hidden = state.photos.length === 0;
   $('views').replaceChildren(
+    Object.assign(document.createElement('span'), { className: 'row-label', textContent: 'Ordnen:' }),
     ...VIEWS.map(([v, label]) => {
       const b = Object.assign(document.createElement('button'), { type: 'button', className: 'secondary', textContent: label });
       b.setAttribute('aria-pressed', String(v === state.view));

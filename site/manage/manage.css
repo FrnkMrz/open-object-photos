@@ -23,8 +23,8 @@ body.has-delbar main { padding-bottom: 6rem; }
 .group { border: 1px solid #8884; border-radius: 0.4rem; margin: 0.5rem 0; padding: 0 0.6rem; }
 .group .group { margin-left: 0.25rem; }
 .group summary { cursor: pointer; display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem 0.75rem; padding: 0.45rem 0; }
-.group summary::before { content: '▸'; display: inline-block; width: 0.8em; transition: transform 0.15s; }
-.group[open] > summary::before { transform: rotate(90deg); }
+.group-title::before { content: '▸'; display: inline-block; width: 1em; transition: transform 0.15s; }
+.group[open] > summary .group-title::before { transform: rotate(90deg); }
 .group summary::-webkit-details-marker { display: none; }
 .group summary { list-style: none; }
 .group-title { font-weight: 600; }
@@ -32,4 +32,6 @@ body.has-delbar main { padding-bottom: 6rem; }
 .group-count { font-size: 0.85rem; opacity: 0.8; }
 .group .pick { margin-left: auto; padding: 0.15rem 0.55rem; font-size: 0.8rem; }
 .group > .grid { margin: 0.25rem 0 0.75rem; }
-@media (prefers-reduced-motion: reduce) { .group summary::before { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .group-title::before { transition: none; } }
+.row-label { font-size: 0.85rem; opacity: 0.8; align-self: center; min-width: 3.6rem; }
+#views, #filters { align-items: center; }
