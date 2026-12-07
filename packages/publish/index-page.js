@@ -1,6 +1,8 @@
 /**
  * Startseite des öffentlichen Fotoverzeichnisses (index.html): Herausgeber, Lizenz, Stand und alle Fotos als
- * Vorschaubilder. Ohne Skript und ohne fremde Hosts; die Daten selbst bleiben manifest.json und z18/…/index.json.
+ * Vorschaubilder. Die Daten selbst bleiben manifest.json und z18/…/index.json. Einziges Skript ist die kleine,
+ * verschiebbare Karte in den Popups (assets/map.js mit Leaflet, beides selbst gehostet, siehe map-assets.js): erst
+ * beim Öffnen eines Popups lädt der Browser Kacheln von tile.openstreetmap.org. Alles andere geht ohne Skript.
  *
  * Die Fotos stehen in aufklappbaren Gruppen: nach Datum, nach Ort (Ortsnamen aus places.json, siehe places.js) und
  * „am selben Objekt“. Umgeschaltet wird ohne Skript über Optionsfelder und CSS; geschlossene Gruppen und nicht
@@ -79,40 +81,38 @@ function groupingInput(photos, places) {
   return { lookup, grouped: photos.map((p) => ({ ...p, sha: p.id, state: 'published' })) };
 }
 
-/** Gruppen „Am selben Objekt“ wie auf der Seite (für die Kartenbilder im Veröffentlichen-Job). */
-export function objectGroups(cells, places) {
-  const { lookup, grouped } = groupingInput(allPhotos(cells), places);
-  return groupBySameObject(grouped, lookup);
+/** Pfade der Kartendateien (writeMapAssets): nur relative, harmlose Pfade. */
+function validMapAssets(m) {
+  return m && /^map\.js\?v=[0-9a-f]{6,64}$/.test(m.script ?? '') && /^vendor\/leaflet-\d+\.\d+\.\d+\/$/.test(m.leaflet ?? '') ? m : null;
 }
 
-/** Kartenbild je Foto (für den Veröffentlichen-Job): id „photo:<id>“, Mitte = Aufnahmeort. */
-export function photoMapJobs(cells) {
-  return allPhotos(cells)
-    .filter((p) => /^[0-9a-f]{16}$/.test(p.id) && Number.isFinite(p.lat) && Number.isFinite(p.lon))
-    .map((p) => ({ id: `photo:${p.id}`, label: KIND_LABELS_DE[p.kind] ?? p.kind, pos: { lat: p.lat, lon: p.lon }, items: [p] }));
-}
+const coord = (p) => [Number(p.lat.toFixed(6)), Number(p.lon.toFixed(6))];
 
-const MAP_IMG_RE = /^maps\/[0-9a-f]{16}\.webp$/;
-
-/** Popup mit Kartenbild (ohne Skript: HTML-Attribut popover). */
-function mapPopup(id, title, img, big, note) {
+/**
+ * Popup mit verschiebbarer Karte (HTML-Attribut popover; die Karte zeichnet assets/map.js beim Öffnen).
+ * Ohne Skript bleibt der Hinweis im Kartenfeld stehen, der Link zur großen Karte geht immer.
+ */
+function mapPopup(id, title, pts, big) {
+  const one = pts.length === 1;
   return (
     `<div popover id="${id}" class="mappop"><p><b>${esc(title)}</b></p>` +
-    `<img src="${esc(img)}" width="480" height="320" alt="Kartenausschnitt mit ${note === 1 ? 'dem Aufnahmeort' : 'den Aufnahmeorten'}" loading="lazy">` +
-    `<p><small>${note === 1 ? 'Blauer Punkt: Aufnahmeort des Fotos' : 'Blaue Punkte: Aufnahmeorte der Fotos'}. Karte © OpenStreetMap-Mitwirkende.</small></p>` +
+    `<div class="lmap" role="region" aria-label="Kartenausschnitt mit ${one ? 'dem Aufnahmeort' : 'den Aufnahmeorten'}" data-points="${esc(JSON.stringify(pts.map(coord)))}"><p class="lmap-msg">Karte wird geladen …</p></div>` +
+    `<p><small>${one ? 'Blauer Punkt: Aufnahmeort des Fotos' : 'Blaue Punkte: Aufnahmeorte der Fotos'}. Karte verschieben und zoomen möglich; Kartenkacheln kommen von tile.openstreetmap.org.</small></p>` +
     `<p class="mapact"><a href="${esc(big)}">Große Karte öffnen</a> <button type="button" popovertarget="${id}" popovertargetaction="hide">Schließen</button></p></div>\n`
   );
 }
 
-/** Kartenlink bzw. Popup mit Kartenbild (ohne Skript: HTML-Attribut popover) für eine Gruppe mit Position. */
-function mapControl(g, n, miniMaps) {
+const hasPos = (p) => Number.isFinite(p?.lat) && Number.isFinite(p?.lon);
+
+/** Kartenlink bzw. Popup mit Karte für eine Gruppe mit Position (ohne Kartendateien: nur der Link). */
+function mapControl(g, n, withMap) {
   const big = `https://openfiremap.org/#19/${g.pos.lat.toFixed(5)}/${g.pos.lon.toFixed(5)}`;
-  const img = miniMaps?.[g.id];
-  if (!img || !MAP_IMG_RE.test(img)) return { button: ` <a href="${esc(big)}">Karte</a>`, popup: '' };
+  const pts = (g.items ?? []).filter(hasPos);
+  if (!withMap || !pts.length) return { button: ` <a href="${esc(big)}">Karte</a>`, popup: '' };
   const id = `map-${n}`;
   return {
     button: ` <button type="button" class="mapbtn" popovertarget="${id}">Karte</button>`,
-    popup: mapPopup(id, g.label, img, big, g.items?.length ?? 2)
+    popup: mapPopup(id, g.label, pts, big)
   };
 }
 
@@ -130,11 +130,11 @@ function countHtml(items) {
 }
 
 /** Gruppen als verschachtelte <details>; aufgeklappt ist der erste Pfad (z. B. neuester Tag). */
-function renderGroups(groups, itemHtml, miniMaps) {
+function renderGroups(groups, itemHtml, withMap) {
   const open = new Set(firstPath(groups));
   let n = 0;
   const one = (g, depth) => {
-    const m = g.pos ? mapControl(g, ++n, miniMaps) : { button: '', popup: '' };
+    const m = g.pos ? mapControl(g, ++n, withMap) : { button: '', popup: '' };
     return (
     `<details class="g d${Math.min(depth, 2)}"${open.has(g.id) ? ' open' : ''}><summary><b>${esc(g.label)}</b> ${countHtml(itemsOf(g))}` +
     m.button +
@@ -149,11 +149,12 @@ function renderGroups(groups, itemHtml, miniMaps) {
 /**
  * @param {object} manifest
  * @param {Array<{cell:string, photos:Array<{id:string, kind:string, lat:number, lon:number, date?:string, w?:number, h?:number}>}>} cells
- * @param {{ uploadUrl?: string, places?: { cells?: object }, miniMaps?: Record<string,string> }} [o]  Link zum Hochladen
- *   (ohne: kein Link); places: Inhalt von places.json (ohne oder leer: keine Ansicht „Nach Ort“);
- *   miniMaps: Gruppen-id → Kartenbild (buildMiniMaps), sonst nur ein Link zur großen Karte
+ * @param {{ uploadUrl?: string, places?: { cells?: object }, mapAssets?: { script: string, leaflet: string } }} [o]
+ *   uploadUrl: Link zum Hochladen (ohne: kein Link); places: Inhalt von places.json (ohne oder leer: keine Ansicht
+ *   „Nach Ort“); mapAssets: Kartendateien (writeMapAssets), ohne: nur Links zur großen Karte, kein Skript
  */
-export function renderIndexPage(manifest, cells, { uploadUrl, places, miniMaps } = {}) {
+export function renderIndexPage(manifest, cells, { uploadUrl, places, mapAssets } = {}) {
+  const assets = validMapAssets(mapAssets);
   const photos = allPhotos(cells);
   const counts = {};
   for (const p of photos) counts[p.kind] = (counts[p.kind] ?? 0) + 1;
@@ -170,11 +171,10 @@ export function renderIndexPage(manifest, cells, { uploadUrl, places, miniMaps }
     const base = `z${z}/${p.cell}/${p.id}`;
     const label = KIND_LABELS_DE[p.kind] ?? p.kind;
     const map = `https://openfiremap.org/#19/${p.lat}/${p.lon}`;
-    const img = miniMaps?.[`photo:${p.id}`];
     let link = `<a href="${esc(map)}">Karte</a>`;
-    if (img && MAP_IMG_RE.test(img) && /^[0-9a-f]{16}$/.test(p.id)) {
+    if (assets && hasPos(p) && /^[0-9a-f]{16}$/.test(p.id)) {
       const id = `pm-${p.id}`;
-      if (!photoPopups.has(id)) photoPopups.set(id, mapPopup(id, `${label}${p.date ? ` · ${p.date}` : ''}`, img, map, 1));
+      if (!photoPopups.has(id)) photoPopups.set(id, mapPopup(id, `${label}${p.date ? ` · ${p.date}` : ''}`, [p], map));
       link = `<button type="button" class="mapbtn" popovertarget="${id}">Karte</button>`;
     }
     return (
@@ -202,7 +202,7 @@ export function renderIndexPage(manifest, cells, { uploadUrl, places, miniMaps }
           .join('') +
         `\n`
       : '') +
-    views.map(([k, , groups]) => `<section class="view v-${k}">\n${groups ? renderGroups(groups, item, miniMaps) : `<ul>\n${photos.map(item).join('\n')}\n</ul>`}\n</section>`).join('\n');
+    views.map(([k, , groups]) => `<section class="view v-${k}">\n${groups ? renderGroups(groups, item, !!assets) : `<ul>\n${photos.map(item).join('\n')}\n</ul>`}\n</section>`).join('\n');
   const viewCss = views.map(([k]) => `#v-${k}:checked~.v-${k}`).join(',');
   // Art-Filter: Fotos anderer Arten ausblenden, Gruppen ohne Foto dieser Art auch, passende Anzahl zeigen
   const kindCss = kinds
@@ -217,7 +217,7 @@ export function renderIndexPage(manifest, cells, { uploadUrl, places, miniMaps }
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self'; style-src 'unsafe-inline'">
+<meta http-equiv="Content-Security-Policy" content="${assets ? "default-src 'none'; script-src 'self'; img-src 'self' https://tile.openstreetmap.org data:; style-src 'self' 'unsafe-inline'" : "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'"}">
 <meta name="referrer" content="no-referrer">
 <title>${esc(manifest.publisher)}: Objektfotos</title>
 <style>
@@ -227,7 +227,7 @@ dl{display:grid;grid-template-columns:max-content 1fr;gap:.25rem 1rem;margin:1re
 dt{color:#475569}
 ul{list-style:none;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:1rem}
 li{display:flex;flex-direction:column;gap:.25rem;font-size:.875rem}
-img{width:100%;height:240px;object-fit:cover;background:#e2e8f0;border-radius:4px}
+.p img{width:100%;height:240px;object-fit:cover;background:#e2e8f0;border-radius:4px;display:block}
 a{color:#1d4ed8}
 footer{margin:2rem 0 1rem;padding-top:1rem;border-top:1px solid #cbd5e1;font-size:.875rem;color:#475569}
 .upload a{display:inline-block;padding:.5rem 1rem;border-radius:6px;background:#b91c1c;color:#fff;text-decoration:none;font-weight:600}
@@ -250,7 +250,9 @@ details.g>ul{margin:.25rem 0 .75rem}
 .mapbtn{margin-left:.5rem;font:inherit;font-size:.875rem;padding:.1rem .6rem;border:1px solid #94a3b8;border-radius:6px;background:#fff;color:#1d4ed8;cursor:pointer}
 .mappop{border:1px solid #94a3b8;border-radius:8px;padding:1rem;max-width:min(520px,calc(100vw - 2rem));box-shadow:0 10px 30px #0004}
 .mappop::backdrop{background:#0f172a66}
-.mappop img{width:100%;height:auto;display:block;border-radius:4px}
+.lmap{width:480px;max-width:100%;height:320px;border-radius:4px;background:#e2e8f0;display:flex;align-items:center;justify-content:center}
+.lmap.ready{display:block}
+.lmap-msg{color:#475569}
 .mappop p{margin:.5rem 0}
 .mapact{display:flex;justify-content:space-between;align-items:center;gap:1rem}
 .mapact button{font:inherit;padding:.35rem .8rem;border:1px solid #94a3b8;border-radius:6px;background:#fff;cursor:pointer}
@@ -268,6 +270,7 @@ ${/^https:\/\//.test(uploadUrl ?? '') ? `<p class="upload"><a href="${esc(upload
 </dl>
 ${photos.length ? switcher : '<p>Noch keine Fotos veröffentlicht.</p>'}
 ${[...photoPopups.values()].join('')}<footer>${esc(manifest.publisher)} · Gehostet bei GitHub Pages${legal ? ` · ${legal}` : ''}</footer>
+${assets && photos.length ? `<script src="${esc(assets.script)}" data-leaflet="${esc(assets.leaflet)}"></script>\n` : ''}
 </body>
 </html>
 `;

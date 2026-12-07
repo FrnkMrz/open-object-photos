@@ -23,8 +23,8 @@ import { reportDuplicates } from '../builder/report.js';
 import { addedAtFromGit } from '../builder/git-dates.js';
 import { ApprovalError, checkApprovals, githubClient, loadApprovalCache, parseReviewers, serializeApprovalCache } from './approvals.js';
 import { formatReport, scanSource } from '../scan/run.js';
-import { objectGroups, pagesUrl, photoMapJobs, readCells, renderIndexPage, uploadLink } from './index-page.js';
-import { buildMiniMaps } from './minimap.js';
+import { pagesUrl, readCells, renderIndexPage, uploadLink } from './index-page.js';
+import { writeMapAssets } from './map-assets.js';
 import { buildPlaces, loadPreviousPlaces } from './places.js';
 
 function arg(name, fallback) {
@@ -112,19 +112,19 @@ try {
     console.log(`::warning::Ortsnamen nicht geschrieben (${e.message}); die Fotos werden trotzdem veröffentlicht.`);
   }
   const cells = await readCells(outDir, manifest);
-  // Kartenbilder für die Gruppen „Am selben Objekt“ und je Foto (bisherige aus dem öffentlichen Verzeichnis übernehmen)
-  let miniMaps = {};
+  // Verschiebbare Karte in den Popups (Kartenskript und Leaflet, selbst gehostet)
+  let mapAssets = null;
   try {
-    miniMaps = await buildMiniMaps({ groups: [...objectGroups(cells, places), ...photoMapJobs(cells)], outDir, previousBase: pagesUrl(publicRepo), log });
+    mapAssets = await writeMapAssets(outDir);
   } catch (e) {
-    console.log(`::warning::Kartenbilder nicht erstellt (${e.message}); die Seite verlinkt dann nur die große Karte.`);
+    console.log(`::warning::Kartendateien nicht geschrieben (${e.message}); die Seite verlinkt dann nur die große Karte.`);
   }
   await writeFile(
     path.join(outDir, 'index.html'),
     renderIndexPage(manifest, cells, {
       uploadUrl: uploadLink(repo, pagesUrl(publicRepo)),
       places,
-      miniMaps
+      mapAssets
     })
   );
   await writeFile(
