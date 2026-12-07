@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { renderIndexPage } from '../packages/publish/index-page.js';
+import { pagesUrl, renderIndexPage, uploadLink } from '../packages/publish/index-page.js';
 
 const manifest = {
   publisher: 'FF <Musterdorf>',
@@ -30,5 +30,19 @@ describe('Startseite des Fotoverzeichnisses', () => {
   });
   it('lädt nichts von fremden Hosts (CSP)', () => {
     expect(renderIndexPage(manifest, [])).toContain("default-src 'none'; img-src 'self'");
+  });
+  it('Link zum Hochladen mit Quell-Repo und Rückweg', () => {
+    expect(pagesUrl('ff-rollhofen/fotos')).toBe('https://ff-rollhofen.github.io/fotos/');
+    expect(pagesUrl('FF-X/ff-x.github.io')).toBe('https://ff-x.github.io/');
+    expect(pagesUrl('kaputt')).toBeNull();
+    const url = uploadLink('ff-rollhofen/fotos-quelle', 'https://ff-rollhofen.github.io/fotos/');
+    expect(url).toBe(
+      'https://frnkmrz.github.io/open-object-photos/upload/?repo=ff-rollhofen%2Ffotos-quelle&back=https%3A%2F%2Fff-rollhofen.github.io%2Ffotos%2F'
+    );
+    const html = renderIndexPage(manifest, [], { uploadUrl: url });
+    expect(html).toContain('>Neue Fotos hochladen</a>');
+    expect(html).toContain('repo=ff-rollhofen%2Ffotos-quelle&amp;back=');
+    expect(renderIndexPage(manifest, [])).not.toContain('Neue Fotos hochladen');
+    expect(renderIndexPage(manifest, [], { uploadUrl: 'javascript:x' })).not.toContain('Neue Fotos hochladen');
   });
 });

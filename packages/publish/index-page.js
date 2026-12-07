@@ -16,6 +16,26 @@ function contactLink(c) {
   return esc(c);
 }
 
+/** Seite zum Hochladen (Bearbeiten-Seite des Werkzeugs). */
+export const UPLOAD_PAGE_URL = 'https://frnkmrz.github.io/open-object-photos/upload/';
+
+/** GitHub-Pages-Adresse eines Repos „konto/name“ (Sonderfall: Repo „konto.github.io“ liegt an der Wurzel). */
+export function pagesUrl(publicRepo) {
+  const m = /^([A-Za-z0-9-]+)\/([A-Za-z0-9._-]+)$/.exec(publicRepo ?? '');
+  if (!m) return null;
+  const host = `${m[1].toLowerCase()}.github.io`;
+  return m[2].toLowerCase() === host ? `https://${host}/` : `https://${host}/${m[2]}/`;
+}
+
+/** Link zum Hochladen: Quell-Repo und Rückweg auf diese Seite gleich mitgeben. */
+export function uploadLink(sourceRepo, backUrl, base = UPLOAD_PAGE_URL) {
+  const q = new URLSearchParams();
+  if (sourceRepo) q.set('repo', sourceRepo);
+  if (backUrl) q.set('back', backUrl);
+  const qs = q.toString();
+  return qs ? `${base}?${qs}` : base;
+}
+
 /** Liest die Zellen-Indizes, die buildDirectory geschrieben hat. */
 export async function readCells(outDir, manifest) {
   const cells = [];
@@ -29,8 +49,9 @@ export async function readCells(outDir, manifest) {
 /**
  * @param {object} manifest
  * @param {Array<{cell:string, photos:Array<{id:string, kind:string, lat:number, lon:number, date?:string, w?:number, h?:number}>}>} cells
+ * @param {{ uploadUrl?: string }} [o]  Link zum Hochladen (ohne: kein Link)
  */
-export function renderIndexPage(manifest, cells) {
+export function renderIndexPage(manifest, cells, { uploadUrl } = {}) {
   const photos = cells
     .flatMap(({ cell, photos: list }) => list.map((p) => ({ ...p, cell })))
     .sort((a, b) => String(b.date ?? '').localeCompare(String(a.date ?? '')) || a.id.localeCompare(b.id));
@@ -68,12 +89,14 @@ ul{list-style:none;padding:0;display:grid;grid-template-columns:repeat(auto-fill
 li{display:flex;flex-direction:column;gap:.25rem;font-size:.875rem}
 img{width:100%;height:240px;object-fit:cover;background:#e2e8f0;border-radius:4px}
 a{color:#1d4ed8}
+.upload a{display:inline-block;padding:.5rem 1rem;border-radius:6px;background:#b91c1c;color:#fff;text-decoration:none;font-weight:600}
+.upload a:hover{background:#991b1b}
 </style>
 </head>
 <body>
 <h1>${esc(manifest.publisher)}: Objektfotos</h1>
 <p>Fotos von Hydranten, Ansaugpunkten, Defibrillatoren und Feuerwachen. Gesichter und Kennzeichen sind vor der Veröffentlichung geprüft und gegebenenfalls geschwärzt.</p>
-<dl>
+${/^https:\/\//.test(uploadUrl ?? '') ? `<p class="upload"><a href="${esc(uploadUrl)}">Neue Fotos hochladen</a></p>\n` : ''}<dl>
 <dt>Fotos</dt><dd>${photos.length}${summary ? ` (${summary})` : ''}</dd>
 <dt>Stand</dt><dd>${esc(String(manifest.updated ?? "").replace("T", " ").replace(/:\d\dZ$/, " UTC"))}</dd>
 <dt>Lizenz</dt><dd><a href="${/^https:\/\//.test(manifest.licenseUrl ?? '') ? esc(manifest.licenseUrl) : '#'}">${esc(manifest.license)}</a></dd>

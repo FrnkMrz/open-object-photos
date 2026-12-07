@@ -9,6 +9,8 @@ Technischer Hintergrund: [plan.md](plan.md), Dateiformat: [format.md](format.md)
   Den Zugriff gibt die Person, die das Repo verwaltet.
 - Den Link zur Bearbeiten-Seite mit deinem Repo, z. B.
   `https://frnkmrz.github.io/open-object-photos/upload/?repo=ff-rollhofen/fotos-quelle`.
+  Am einfachsten über den Knopf „Neue Fotos hochladen“ auf der Seite eures Fotoverzeichnisses
+  (z. B. https://ff-rollhofen.github.io/fotos/); oben auf der Bearbeiten-Seite führt ein Link dorthin zurück.
   Auf dem iPhone in Safari öffnen und über „Teilen“ → „Zum Home-Bildschirm“ ablegen.
 
 ## GitHub-Zugang einmal einrichten
