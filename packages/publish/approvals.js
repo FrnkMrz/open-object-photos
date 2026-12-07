@@ -175,7 +175,7 @@ function slimReview(r) {
     state: String(r.state ?? ''),
     commit_id: str(r.commit_id),
     submitted_at: str(r.submitted_at),
-    body: typeof r.body === 'string' ? r.body.slice(0, 2000) : ''
+    body: typeof r.body === 'string' ? r.body : '' // ungekürzt: der Prüfvermerk kann irgendwo im Text stehen
   };
 }
 

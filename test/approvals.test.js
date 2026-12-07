@@ -165,6 +165,16 @@ describe('Prüfvermerk „Erkennung geprüft“ (Fehlalarm der Inhaltsprüfung)'
       expect(r.approved[0].scanOverride).toBe(false);
     }
   });
+  it('Vermerk zählt auch am Ende eines langen Bewertungstexts (auch aus dem Cache)', async () => {
+    const body = `${'Lange Begründung. '.repeat(200)}Erkennung geprüft`;
+    const cache = loadApprovalCache(null, { repo: REPO });
+    const get = fakeGet({ commits: { [sha('a')]: [listed(7)] }, prs: { 7: { pr: mergedPr(7, 'helfer', 'Pruefer'), reviews: [withBody('Pruefer', 'APPROVED', body)] } } });
+    const r = await checkApprovals({ repo: REPO, lastCommitByFile: { 'p/a.jpg': sha('a') }, reviewers, get, cache });
+    expect(r.approved[0].scanOverride).toBe(true);
+    const json = JSON.parse(JSON.stringify(serializeApprovalCache(cache, { repo: REPO, used: r.stats.usedCommits })));
+    const again = await checkApprovals({ repo: REPO, lastCommitByFile: { 'p/a.jpg': sha('a') }, reviewers, get: fakeGet({}), cache: loadApprovalCache(json, { repo: REPO }) });
+    expect(again.approved[0].scanOverride).toBe(true);
+  });
   it('bei Selbstfreigabe darf die einreichende Person den Vermerk selbst setzen', async () => {
     const r = await run({ pr: mergedPr(7, 'FrnkMrz'), reviews: [withBody('FrnkMrz', 'COMMENTED', 'Erkennung geprüft')] });
     expect(r.approved[0]).toMatchObject({ mode: 'self', scanOverride: true });
