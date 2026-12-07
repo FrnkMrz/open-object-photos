@@ -72,12 +72,11 @@ describe('Builder', () => {
     await expect(readdir(out)).rejects.toThrow();
   });
 
-  it('meldet unbekannte Arten, falsche Dateitypen und Dubletten', async () => {
+  it('meldet unbekannte Arten und falsche Dateitypen', async () => {
     const same = await gpsJpeg({ lat: 49.4539, lon: 11.0775 });
     const src = await source({
       'hydrant/x.jpg': same,
       'fire_hydrant/a.jpg': same,
-      'fire_hydrant/b.jpg': same,
       'fire_hydrant/notiz.txt': new TextEncoder().encode('x')
     });
     const err = await buildDirectory({ sourceDir: src, outDir: path.join(dir, 'out') }).catch((e) => e);
@@ -85,7 +84,6 @@ describe('Builder', () => {
     const all = err.problems.join('\n');
     expect(all).toMatch(/photos\/hydrant: unbekannte Art/);
     expect(all).toMatch(/notiz\.txt: nur JPEG/);
-    expect(all).toMatch(/gleiche Datei/);
   });
 
   it('prüft publisher.json', async () => {
@@ -139,5 +137,78 @@ describe('Builder', () => {
     expect(await readdir(out)).toEqual(['manifest.json']); // alte Zelle weg
     // bbox fehlt bei Zellen: ungültig
     expect(validManifest({ ...manifest, cells: { '1/2': { fire_hydrant: 1 } } })).toBe(false);
+  });
+});
+
+describe('Doppelte Fotos', () => {
+  // Zwei verschiedene Motive: senkrechte und waagerechte Streifen (der Differenz-Hash vergleicht Nachbarn)
+  const stripes = async (vertical, info, quality = 80, shade = 0) => {
+    const sharp = (await import('sharp')).default;
+    const { rewriteJpeg, buildExifSegment } = await import('../packages/core/jpeg-exif.js');
+    const w = 800;
+    const h = 600;
+    const raw = Buffer.alloc(w * h * 3);
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      const on = vertical ? Math.floor(x / 37) % 2 : Math.floor(y / 29) % 2;
+      raw.fill(on ? 220 - shade : 30 + shade, (y * w + x) * 3, (y * w + x) * 3 + 3);
+    }
+    const jpg = await sharp(raw, { raw: { width: w, height: h, channels: 3 } }).jpeg({ quality }).toBuffer();
+    return rewriteJpeg(new Uint8Array(jpg), buildExifSegment(info));
+  };
+
+  it('veröffentlicht vom selben Foto nur das zuerst eingereichte und nennt die Dublette', async () => {
+    const at = { lat: 49.542264, lon: 11.339486, bearingDeg: 33.3 };
+    const first = await stripes(true, at);
+    const again = await stripes(true, at, 60, 4); // neu kodiert, leicht anders: andere Prüfsumme
+    const other = await stripes(false, { ...at, lat: at.lat + 0.00001 }); // 1 m daneben, anderes Motiv
+    const src = await source({ 'fire_hydrant/b-alt.jpg': first, 'fire_hydrant/a-neu.jpg': again, 'fire_hydrant/c.jpg': other });
+    const out = path.join(dir, 'out');
+    const logs = [];
+    const r = await buildDirectory({
+      sourceDir: src,
+      outDir: out,
+      log: (m) => logs.push(m),
+      addedAt: { 'photos/fire_hydrant/b-alt.jpg': '2026-12-07T11:19:50Z', 'photos/fire_hydrant/a-neu.jpg': '2026-12-07T15:52:11Z' }
+    });
+    expect(r.photoCount).toBe(2);
+    expect(r.duplicates).toEqual([
+      expect.objectContaining({ rel: 'photos/fire_hydrant/a-neu.jpg', of: 'photos/fire_hydrant/b-alt.jpg', reason: 'same-photo' })
+    ]);
+    expect(logs.join('\n')).toMatch(/doppelt, nicht veröffentlicht: photos\/fire_hydrant\/a-neu\.jpg/);
+  });
+
+  it('gleiche Datei zweimal: kein Abbruch mehr, eine wird veröffentlicht', async () => {
+    const same = await gpsJpeg({ lat: 49.4539, lon: 11.0775 });
+    const src = await source({ 'fire_hydrant/a.jpg': same, 'fire_hydrant/b.jpg': same });
+    const r = await buildDirectory({ sourceDir: src, outDir: path.join(dir, 'out') });
+    expect(r.photoCount).toBe(1);
+    expect(r.duplicates).toEqual([expect.objectContaining({ rel: 'photos/fire_hydrant/b.jpg', of: 'photos/fire_hydrant/a.jpg', reason: 'same-file' })]);
+  });
+
+  it('gleiches Motiv, aber andere Art oder weiter als 3 m entfernt: keine Dublette', async () => {
+    const at = { lat: 49.542264, lon: 11.339486 };
+    const src = await source({
+      'fire_hydrant/a.jpg': await stripes(true, at),
+      'suction_point/b.jpg': await stripes(true, at, 70),
+      'fire_hydrant/c.jpg': await stripes(true, { ...at, lat: at.lat + 0.0001 }, 75) // 11 m
+    });
+    const r = await buildDirectory({ sourceDir: src, outDir: path.join(dir, 'out') });
+    expect(r.duplicates).toEqual([]);
+    expect(r.photoCount).toBe(3);
+  });
+});
+
+describe('Meldung doppelter Fotos', () => {
+  it('in GitHub Actions als Warnung an der Datei, sonst als Text', async () => {
+    const { reportDuplicates } = await import('../packages/builder/report.js');
+    const d = [{ rel: 'photos/fire_hydrant/a,b.jpg', of: 'photos/fire_hydrant/x.jpg', reason: 'same-photo' }];
+    const gh = [];
+    reportDuplicates(d, { env: { GITHUB_ACTIONS: 'true' }, write: (l) => gh.push(l) });
+    expect(gh[1]).toBe('::warning file=photos/fire_hydrant/a%2Cb.jpg,title=Doppeltes Foto::Doppelt: gleiches Foto wie photos/fire_hydrant/x.jpg. Wird nicht veröffentlicht, bitte im Quell-Repo löschen.');
+    const plain = [];
+    reportDuplicates(d, { env: {}, write: (l) => plain.push(l) });
+    expect(plain[1]).toMatch(/^ {2}- photos\/fire_hydrant\/a,b\.jpg: Doppelt/);
+    reportDuplicates([], { write: (l) => plain.push(l) });
+    expect(plain).toHaveLength(2);
   });
 });

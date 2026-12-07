@@ -13,6 +13,8 @@
  *
  * Jedes Foto muss die Metadaten-Regeln erfüllen (checkPhotoMetadata). Ein einziger Fehler bricht
  * den ganzen Lauf ab, damit nie ein Teilbestand mit unsauberen Fotos veröffentlicht wird.
+ * Doppelte Fotos (duplicates.js) sind kein Fehler: Das zuerst eingereichte wird veröffentlicht, die späteren
+ * nicht; das Ergebnis nennt sie (duplicates), damit sie im Quell-Repo gelöscht werden.
  */
 import { createHash } from 'node:crypto';
 import { mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
@@ -28,6 +30,7 @@ import {
 } from '../core/constants.js';
 import { cellKey, cellOf } from '../core/geo.js';
 import { checkPhotoMetadata } from '../core/jpeg-exif.js';
+import { differenceHash, findDuplicatePhotos } from './duplicates.js';
 
 export class BuildError extends Error {
   constructor(message, problems = []) {
@@ -147,10 +150,12 @@ export async function listPhotos(sourceDir) {
  * Baut das Verzeichnis.
  * allowEmpty: Ohne Fotos ein leeres Verzeichnis schreiben (Manifest ohne Zellen und ohne bbox), damit das
  * Löschen des letzten Fotos auch veröffentlicht wird. Sonst ist „keine Fotos“ ein Fehler.
- * @param {{ sourceDir:string, outDir:string, now?:Date, log?:(msg:string)=>void, allowEmpty?:boolean }} options
- * @returns {Promise<{ manifest:object, photoCount:number, cellCount:number }>}
+ * addedAt: Zeitpunkt des Hinzufügens je Datei (rel → ISO-Zeit, z. B. aus Git); bestimmt bei Dubletten,
+ * welches Foto bleibt (das ältere). Ohne Angabe entscheidet der Dateiname.
+ * @param {{ sourceDir:string, outDir:string, now?:Date, log?:(msg:string)=>void, allowEmpty?:boolean, addedAt?:Record<string,string> }} options
+ * @returns {Promise<{ manifest:object, photoCount:number, cellCount:number, duplicates:ReturnType<typeof findDuplicatePhotos> }>}
  */
-export async function buildDirectory({ sourceDir, outDir, now = new Date(), log = () => {}, allowEmpty = false }) {
+export async function buildDirectory({ sourceDir, outDir, now = new Date(), log = () => {}, allowEmpty = false, addedAt = {} }) {
   let publisher;
   try {
     publisher = JSON.parse(await readFile(path.join(sourceDir, 'publisher.json'), 'utf8'));
@@ -162,8 +167,7 @@ export async function buildDirectory({ sourceDir, outDir, now = new Date(), log 
   const { found, problems: listProblems } = await listPhotos(sourceDir);
   problems.push(...listProblems);
 
-  const entries = [];
-  const seen = new Map();
+  const checked = [];
   for (const p of found) {
     const bytes = new Uint8Array(await readFile(p.file));
     const result = inspectPhoto(bytes, p.kind);
@@ -171,15 +175,18 @@ export async function buildDirectory({ sourceDir, outDir, now = new Date(), log 
       problems.push(...result.problems.map((msg) => `${p.rel}: ${msg}`));
       continue;
     }
-    if (seen.has(result.entry.id)) {
-      problems.push(`${p.rel}: gleiche Datei wie ${seen.get(result.entry.id)}`);
-      continue;
-    }
-    seen.set(result.entry.id, p.rel);
-    entries.push({ ...result.entry, file: p.file, bytes });
+    checked.push({ ...result.entry, rel: p.rel, file: p.file, bytes, hash: await differenceHash(bytes), addedAt: addedAt[p.rel] ?? null });
   }
 
   if (problems.length) throw new BuildError(`${problems.length} Problem(e), nichts veröffentlicht`, problems);
+
+  // Doppelte Fotos: nur das zuerst eingereichte veröffentlichen
+  const duplicates = findDuplicatePhotos(checked);
+  const skip = new Set(duplicates.map((d) => d.rel));
+  for (const d of duplicates) {
+    log(`doppelt, nicht veröffentlicht: ${d.rel} (${d.reason === 'same-file' ? 'gleiche Datei' : 'gleiches Foto'} wie ${d.of})`);
+  }
+  const entries = checked.filter((e) => !skip.has(e.rel)).map(({ rel, hash, addedAt: _a, ...e }) => e);
   if (!entries.length && !allowEmpty) throw new BuildError('Keine Fotos gefunden');
 
   // Ziel vollständig neu schreiben: gelöschte Fotos verschwinden.
@@ -231,5 +238,5 @@ export async function buildDirectory({ sourceDir, outDir, now = new Date(), log 
   };
   await writeFile(path.join(outDir, 'manifest.json'), JSON.stringify(manifest, null, 2) + '\n');
 
-  return { manifest, photoCount: entries.length, cellCount: cells.size };
+  return { manifest, photoCount: entries.length, cellCount: cells.size, duplicates };
 }

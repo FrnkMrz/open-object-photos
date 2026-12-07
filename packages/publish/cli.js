@@ -12,6 +12,8 @@ import { execFileSync } from 'node:child_process';
 import { readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { buildDirectory, BuildError, listPhotos } from '../builder/build.js';
+import { reportDuplicates } from '../builder/report.js';
+import { addedAtFromGit } from '../builder/git-dates.js';
 import { ApprovalError, checkApprovals, githubClient, parseReviewers } from './approvals.js';
 
 function arg(name, fallback) {
@@ -55,7 +57,10 @@ try {
     process.exit(1);
   }
 
-  const { manifest, photoCount, cellCount } = await buildDirectory({ sourceDir, outDir, log: (m) => console.log(m), allowEmpty: true });
+  // Wann kam jedes Foto ins Repo? Bei Dubletten bleibt das ältere veröffentlicht.
+  const addedAt = addedAtFromGit(sourceDir, found.map((p) => p.rel));
+  const { manifest, photoCount, cellCount, duplicates } = await buildDirectory({ sourceDir, outDir, log: (m) => console.log(m), allowEmpty: true, addedAt });
+  reportDuplicates(duplicates);
   await writeFile(path.join(outDir, '.nojekyll'), '');
   await writeFile(
     path.join(outDir, 'README.md'),
