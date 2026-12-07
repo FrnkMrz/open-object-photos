@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self' blob:; connect-src https://api.github.com; base-uri 'self'; form-action 'none'" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self' blob:; connect-src 'self' https://api.github.com https://*.github.io; base-uri 'self'; form-action 'none'" />
     <meta name="referrer" content="no-referrer" />
     <title>Foto bearbeiten – open-object-photos</title>
     <link rel="stylesheet" href="upload.css" />
@@ -13,7 +13,7 @@
     <main>
       <h1>Foto bearbeiten</h1>
       <p class="lead">
-        Für Fotos von Hydranten, Defibrillatoren und Feuerwachen. Bearbeitet wird <strong>nur in diesem Browser</strong>.
+        Für Fotos von Hydranten, Ansaugpunkten, Defibrillatoren und Feuerwachen. Bearbeitet wird <strong>nur in diesem Browser</strong>.
         Hochgeladen wird erst das bereinigte Foto, mit einem Knopf direkt als Pull Request in das Quell-Repo deiner Wehr.
         Dort prüft eine zweite Person, bevor etwas veröffentlicht wird.
       </p>
@@ -55,13 +55,16 @@
         </div>
         <p id="file-status" class="status" role="status"></p>
         <p class="hint">iPhone: In Safari öffnen. In der Mediathek unten „Mit Standort“ stehen lassen, sonst fehlt die Position im Foto. Fehlt sie trotzdem, am Objekt „Aktuelle Position des Geräts“ nutzen.</p>
-        <p class="hint">„Mehrere Fotos“: in der Mediathek alle Fotos antippen, dann oben rechts bestätigen. Du bearbeitest sie nacheinander und reichst am Ende alle zusammen mit einem Knopf ein.</p>
+        <p class="hint">„Mehrere Fotos“: in der Mediathek alle Fotos antippen, dann oben rechts bestätigen. Die Seite sortiert doppelte Fotos aus.
+          Danach je Foto kurz ansehen, bei Bedarf schwärzen und unten „Übernehmen und weiter“ tippen. Am Ende reichst du alle zusammen mit einem Knopf ein.</p>
+        <p class="hint">Je Objekt nimmt die Seite höchstens 3 Fotos an (Feuerwache: 5), veröffentlichte Fotos zählen mit.</p>
         <p class="hint">Tipp: 3 bis 8 m vom Objekt entfernt stehen, Objekt und Umgebung (Bordstein, Laterne, Schild) ins Bild.</p>
       </section>
 
       <section aria-labelledby="h-batch" id="batch" hidden>
         <h2 id="h-batch">Sammlung</h2>
         <p id="batch-status" class="status" role="status"></p>
+        <p id="batch-note" class="status"></p>
         <ol id="batch-list" class="batch-list"></ol>
         <div id="submit" hidden>
           <button type="button" id="submit-all">Fotos einreichen</button>
@@ -79,8 +82,22 @@
           <div class="row" role="radiogroup" aria-labelledby="h-kind" id="kinds"></div>
         </section>
 
+        <section aria-labelledby="h-redact">
+          <h2 id="h-redact">3. Schwärzen</h2>
+          <p class="hint">
+            Mit Finger oder Maus Rechtecke ziehen über <strong>Hausnummern, Kfz-Kennzeichen, Namen, Klingelschilder und Personen</strong>.
+            Die Flächen werden deckend schwarz. Das Hydrantenschild darf lesbar bleiben.
+          </p>
+          <div class="canvas-wrap"><canvas id="canvas" aria-label="Foto, Schwärzflächen mit Maus oder Finger ziehen"></canvas></div>
+          <div class="row">
+            <span id="rect-count" class="status"></span>
+            <button type="button" id="undo" class="secondary">Letzte Fläche entfernen</button>
+            <button type="button" id="clear" class="secondary">Alle Flächen entfernen</button>
+          </div>
+        </section>
+
         <section aria-labelledby="h-pos">
-          <h2 id="h-pos">3. Position</h2>
+          <h2 id="h-pos">4. Position</h2>
           <p id="pos-status" class="status" role="status"></p>
           <div class="row">
             <button type="button" id="pos-photo" class="secondary">Position aus dem Foto</button>
@@ -94,23 +111,9 @@
           </div>
         </section>
 
-        <section aria-labelledby="h-redact">
-          <h2 id="h-redact">4. Schwärzen</h2>
-          <p class="hint">
-            Mit Finger oder Maus Rechtecke ziehen über <strong>Hausnummern, Kfz-Kennzeichen, Namen, Klingelschilder und Personen</strong>.
-            Die Flächen werden deckend schwarz. Das Hydrantenschild darf lesbar bleiben.
-          </p>
-          <div class="canvas-wrap"><canvas id="canvas" aria-label="Foto, Schwärzflächen mit Maus oder Finger ziehen"></canvas></div>
-          <div class="row">
-            <span id="rect-count" class="status"></span>
-            <button type="button" id="undo" class="secondary">Letzte Fläche entfernen</button>
-            <button type="button" id="clear" class="secondary">Alle Flächen entfernen</button>
-          </div>
-        </section>
-
         <section aria-labelledby="h-check">
           <h2 id="h-check">5. Prüfen</h2>
-          <p class="hint">Sieh das Bild noch einmal genau an, auch den Hintergrund.</p>
+          <p class="hint">Sieh das Bild noch einmal genau an, auch den Hintergrund. Die Haken sind vorausgefüllt: Trifft etwas nicht zu, Haken entfernen und erst schwärzen.</p>
           <div id="checklist"></div>
         </section>
 
@@ -127,5 +130,10 @@
         </section>
       </div>
     </main>
+    <div id="quickbar" class="quickbar" hidden>
+      <span id="quick-info" class="quick-info"></span>
+      <button type="button" id="quick-skip" class="secondary">Überspringen</button>
+      <button type="button" id="quick-take">Übernehmen und weiter</button>
+    </div>
   </body>
 </html>

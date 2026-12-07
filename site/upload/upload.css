@@ -53,3 +53,15 @@ label.check { display: flex; gap: 0.5rem; align-items: center; margin: 0.35rem 0
 #submit { margin: 0.75rem 0; }
 #result details, #submit-result details { margin-top: 0.75rem; }
 #result .button, #submit-result .button { margin: 0.5rem 0; }
+/* Sammlung: feste Leiste unten, damit „Übernehmen und weiter“ ohne Scrollen erreichbar ist */
+.quickbar {
+  position: fixed; left: 0; right: 0; bottom: 0; z-index: 10;
+  display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; justify-content: flex-end;
+  padding: 0.6rem max(1rem, env(safe-area-inset-right)) calc(0.6rem + env(safe-area-inset-bottom)) max(1rem, env(safe-area-inset-left));
+  background: Canvas; border-top: 1px solid #8886; box-shadow: 0 -2px 8px #0002;
+}
+.quickbar[hidden] { display: none; }
+.quick-info { flex: 1 1 12rem; font-size: 0.9rem; }
+.quick-info .warn { color: #b45309; }
+body.has-quickbar main { padding-bottom: 7rem; }
+.batch-list .duplicate { opacity: 0.7; text-decoration: line-through; }

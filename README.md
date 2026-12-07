@@ -1,6 +1,6 @@
 # open-object-photos
 
-Offene Objektfotos für Hydranten, Defibrillatoren und Feuerwachen, zugeordnet nur über die GPS-Position.
+Offene Objektfotos für Hydranten, Ansaugpunkte, Defibrillatoren und Feuerwachen, zugeordnet nur über die GPS-Position.
 
 > **Status: Phase 3.** Format, Builder, Reader, die Seite zum Schwärzen (auch iPhone-Fotos im HEIC-Format), Einreichen über GitHubs Upload-Seite und die Veröffentlichung mit Freigabe-Prüfung laufen. Pilotbetrieb mit `ff-rollhofen`. Anleitung für Wehren: [docs/anleitung.md](docs/anleitung.md).
 > Plan: [docs/plan.md](docs/plan.md) · Format: [docs/format.md](docs/format.md) · Demo mit Testdaten: <https://frnkmrz.github.io/open-object-photos/>
@@ -43,7 +43,7 @@ Vor Ort liegt Schnee oder Laub, der Unterflurhydrant ist nicht zu sehen. Eine Ka
 
 ## English summary
 
-Open photos of fire hydrants, defibrillators and fire stations, matched only by GPS position. No OpenStreetMap tags, no central hosting: each fire brigade publishes a static photo directory (e.g. on GitHub Pages). Apps fetch only the ~100 m cells around a location; the exact position never leaves the device. House numbers, licence plates, name signs and faces are redacted; camera metadata is stripped, GPS is kept. Every photo is reviewed by a second person before publication. Status: phase 3a (format, builder, reader, redaction page incl. iPhone HEIC, approval-checked publishing without history). Submitting from the web page, Hydrantenjäger integration and a browser-based builder follow. See [docs/plan.md](docs/plan.md) and [docs/format.md](docs/format.md) (German).
+Open photos of fire hydrants, suction points, defibrillators and fire stations, matched only by GPS position. No OpenStreetMap tags, no central hosting: each fire brigade publishes a static photo directory (e.g. on GitHub Pages). Apps fetch only the ~100 m cells around a location; the exact position never leaves the device. House numbers, licence plates, name signs and faces are redacted; camera metadata is stripped, GPS is kept. Every photo is reviewed by a second person before publication. Status: phase 3a (format, builder, reader, redaction page incl. iPhone HEIC, approval-checked publishing without history). Submitting from the web page, Hydrantenjäger integration and a browser-based builder follow. See [docs/plan.md](docs/plan.md) and [docs/format.md](docs/format.md) (German).
 
 ## Lizenz
 
