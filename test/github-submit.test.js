@@ -1,12 +1,22 @@
 import { describe, expect, it } from 'vitest';
-import { branchName, bytesToBase64, parseToken, pullRequestTitle, submitPhotos, SubmitError, UPLOAD_CONCURRENCY } from '../packages/redact/github.js';
+import {
+  branchName,
+  bytesToBase64,
+  githubDetail,
+  parseToken,
+  pullRequestTitle,
+  RETRY_DELAYS_MS,
+  submitPhotos,
+  SubmitError,
+  UPLOAD_CONCURRENCY
+} from '../packages/redact/github.js';
 
 const TOKEN = 'github_pat_' + 'A'.repeat(40);
 const REPO = 'ff-rollhofen/fotos-quelle';
 const NOW = new Date('2026-12-06T14:15:30Z');
 
 /** Falsche GitHub-API (Git-Data-API), protokolliert alle Aufrufe. existing: Dateinamen, die schon im Repo liegen. */
-function fakeGitHub({ existing = [], status = {} } = {}) {
+function fakeGitHub({ existing = [], status = {}, flaky = {} } = {}) {
   const calls = [];
   let blobs = 0;
   let active = 0;
@@ -18,6 +28,7 @@ function fakeGitHub({ existing = [], status = {} } = {}) {
     const reply = (code, data) => ({ status: code, ok: code >= 200 && code < 300, json: async () => data });
     const key = `${method} ${path.split('?')[0].split('/').slice(0, 3).join('/')}`;
     if (status[key]) return reply(status[key], { message: 'nope' });
+    if (flaky[key]?.length) return reply(flaky[key].shift(), { message: 'Validation Failed', errors: [{ resource: 'Blob', code: 'custom', message: 'busy' }] });
     if (method === 'GET' && path === '') return reply(200, { default_branch: 'main' });
     if (method === 'GET' && path === '/git/ref/heads/main') return reply(200, { object: { sha: 'b'.repeat(40) } });
     if (method === 'GET' && path === `/git/commits/${'b'.repeat(40)}`) return reply(200, { tree: { sha: 't'.repeat(40) } });
@@ -123,5 +134,37 @@ describe('submitPhotos', () => {
     await expect(submitPhotos({ token: TOKEN, repo: REPO, fetch, files: [photo('auto', 'a.jpg')] })).rejects.toThrow(SubmitError);
     await expect(submitPhotos({ token: TOKEN, repo: REPO, fetch, files: [photo('fire_hydrant', '../a.jpg')] })).rejects.toThrow(SubmitError);
     expect(fetch.calls).toEqual([]);
+  });
+
+  it('wiederholt vorübergehend abgelehnte Uploads (422) und reicht dann ein', async () => {
+    const fetch = fakeGitHub({ flaky: { 'POST /git/blobs': [422, 422] } });
+    const waits = [];
+    const r = await submitPhotos({ token: TOKEN, repo: REPO, fetch, sleep: async (ms) => waits.push(ms), files: [photo('fire_hydrant', 'a.jpg')] });
+    expect(r.number).toBe(12);
+    expect(fetch.calls.filter((c) => c.path === '/git/blobs')).toHaveLength(3);
+    expect(waits).toEqual(RETRY_DELAYS_MS.slice(0, 2));
+  });
+
+  it('gibt nach den Wiederholungen auf und nennt GitHubs Begründung; kein Zweig', async () => {
+    const fetch = fakeGitHub({ flaky: { 'POST /git/blobs': Array(10).fill(422) } });
+    const err = await submitPhotos({ token: TOKEN, repo: REPO, fetch, sleep: async () => {}, files: [photo('fire_hydrant', 'a.jpg')] }).catch((e) => e);
+    expect(err).toBeInstanceOf(SubmitError);
+    expect(err.message).toMatch(/Fehler 422 \(Foto a\.jpg hochladen\)\. GitHub: „Validation Failed – busy“/);
+    expect(fetch.calls.filter((c) => c.path === '/git/blobs')).toHaveLength(RETRY_DELAYS_MS.length + 1);
+    expect(fetch.calls.some((c) => c.path === '/git/refs')).toBe(false);
+  });
+
+  it('fehlende Rechte (403) werden nicht wiederholt', async () => {
+    const fetch = fakeGitHub({ status: { 'POST /git/blobs': 403 } });
+    let waited = false;
+    await expect(
+      submitPhotos({ token: TOKEN, repo: REPO, fetch, sleep: async () => (waited = true), files: [photo('fire_hydrant', 'a.jpg')] })
+    ).rejects.toThrow(/Kein Zugriff/);
+    expect(waited).toBe(false);
+  });
+
+  it('githubDetail fasst message und errors zusammen', () => {
+    expect(githubDetail({ message: 'Validation Failed', errors: [{ resource: 'Tree', field: 'sha', code: 'invalid' }, 'x'] })).toBe('Validation Failed – Tree sha invalid – x');
+    expect(githubDetail(null)).toBe('');
   });
 });

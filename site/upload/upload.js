@@ -27,6 +27,7 @@ import {
 } from '../packages/redact/browser.js';
 import { parseToken, submitPhotos } from '../packages/redact/github.js';
 import { PhotoReader } from '../packages/reader/index.js';
+import { loadSaved, removeSaved, saveItem } from './saved.js';
 
 const $ = (id) => document.getElementById(id);
 // Auswahlfelder: Kamera, ein Foto (wie bisher, ohne Mehrfachauswahl: der iOS-Dialog bleibt der einfache) und mehrere Fotos
@@ -49,7 +50,7 @@ const state = {
   busy: false, // während Bereinigen/Einreichen: keine Navigation, kein neues Foto
   loadSeq: 0, // zählt Ladevorgänge; ein überholter Ladevorgang verwirft sein Ergebnis
   // Sammelmodus: null oder { items: [{ file, fromCamera, status: 'open'|'done'|'sent'|'skipped'|'duplicate', kind, savedName, bytes, pr,
-  //   sha, fingerprint, hasGps, pos, note }], index }
+  //   sha, fingerprint, hasGps, pos, note, name? }], index }. Wiederhergestellte Fotos (saved.js) haben file: null und name.
   batch: null
 };
 
@@ -425,9 +426,9 @@ function renderBatch() {
       const li = document.createElement('li');
       if (i === b.index) li.setAttribute('aria-current', 'true');
       const btn = Object.assign(document.createElement('button'), { type: 'button', className: `secondary ${it.status}` });
-      btn.textContent = `${it.file.name || 'Foto'} – ${STATUS_DE[it.status]}${it.kind && (it.status === 'done' || it.status === 'sent') ? ` (${KIND_LABELS_DE[it.kind]})` : ''}`;
+      btn.textContent = `${it.file?.name || it.name || 'Foto'} – ${STATUS_DE[it.status]}${it.kind && (it.status === 'done' || it.status === 'sent') ? ` (${KIND_LABELS_DE[it.kind]})` : ''}`;
       if (it.note) btn.title = it.note;
-      btn.disabled = state.busy || it.status === 'sent';
+      btn.disabled = state.busy || it.status === 'sent' || !it.file; // wiederhergestellt: nur noch einreichen
       btn.addEventListener('click', () => openItem(i));
       li.append(btn);
       return li;
@@ -464,6 +465,7 @@ $('quick-take').addEventListener('click', () => $('save').click());
 $('quick-skip').addEventListener('click', () => {
   const it = state.batch?.items[state.batch.index];
   if (!it || state.busy) return;
+  if (it.status === 'done') removeSaved([it.savedName]);
   if (it.status === 'open' || it.status === 'duplicate' || it.status === 'done') it.status = 'skipped';
   advance();
 });
@@ -496,6 +498,7 @@ $('batch-skip').addEventListener('click', () => {
 $('batch-clear').addEventListener('click', () => {
   const { done } = summarizeBatch(state.batch.items);
   if (!confirm(done ? `Sammlung leeren? ${done} bereite(s) Foto(s) sind noch nicht eingereicht und gehen verloren.` : 'Sammlung leeren?')) return;
+  removeSaved(state.batch.items.filter((it) => it.status === 'done').map((it) => it.savedName));
   state.batch = null;
   batchNote('');
   state.photo?.bitmap.close?.();
@@ -530,6 +533,7 @@ $('submit-all').addEventListener('click', async () => {
     const r = await submitPhotos({ token: state.token, repo: currentRepo(), files, progress: (m) => (status.textContent = m) });
     for (const it of ready) Object.assign(it, { status: 'sent', pr: r.number, bytes: null });
     remember(ready);
+    await removeSaved(ready.map((it) => it.savedName));
     status.className = 'status ok';
     status.textContent =
       `Eingereicht: ${r.added.length} Foto(s) im Pull Request #${r.number}.` +
@@ -827,7 +831,10 @@ $('save').addEventListener('click', async () => {
 
     if (item) {
       // Sammlung: nur übernehmen, eingereicht wird am Ende alles zusammen
+      const before = item.status === 'done' ? item.savedName : null;
       Object.assign(item, { status: 'done', kind: out.kind, savedName: out.name, bytes: out.bytes, pos: { lat: out.info.lat, lon: out.info.lon } });
+      if (before && before !== out.name) await removeSaved([before]);
+      if (!(await saveItem(item))) batchNote('Hinweis: Dieses Foto ließ sich im Browser nicht sichern (Speicher voll oder gesperrt). Bitte bald einreichen.', 'warn');
       next = true;
       return;
     }
@@ -868,3 +875,31 @@ $('save').addEventListener('click', async () => {
     if (next) advance();
   }
 });
+
+// --- Sicherung: fertige Fotos der letzten Sitzung wiederherstellen ---------------------
+
+(async () => {
+  const saved = await loadSaved();
+  if (!saved.length || state.batch) return;
+  state.batch = {
+    items: saved.map((r) => ({
+      file: null,
+      name: r.name,
+      fromCamera: false,
+      status: 'done',
+      kind: r.kind,
+      savedName: r.savedName,
+      bytes: r.bytes,
+      sha: r.sha,
+      fingerprint: r.fingerprint,
+      hasGps: true,
+      pos: r.pos
+    })),
+    index: 0
+  };
+  batchNote(
+    `${saved.length} fertig bearbeitete${saved.length === 1 ? 's Foto' : ' Fotos'} aus der letzten Sitzung wiederhergestellt. Unten einreichen oder weitere Fotos dazunehmen.`,
+    'ok'
+  );
+  renderBatch();
+})();
