@@ -164,17 +164,19 @@ Grundsätze:
 
 #### 4.6.1 Was geprüft wird
 
-| Prüfung | Kandidat (Stand 07.12.2026, vor Einsatz prüfen) | Lizenz | Folge |
+| Prüfung | Modell (seit 07.12.2026 in `packages/scan/models.js`, feste Version und Prüfsumme) | Lizenz | Folge |
 |---|---|---|---|
-| Anzüglich | [Falconsai/nsfw_image_detection](https://huggingface.co/Falconsai/nsfw_image_detection) (ViT, ONNX), Alternative [nsfwjs](https://github.com/infinitered/nsfwjs) | Apache 2.0 / MIT | **Sperre** |
-| Gesichter | MediaPipe Face Detector | Apache 2.0 | **Sperre** |
-| Personen | MediaPipe Object Detector (EfficientDet-Lite, Klasse „person“) | Apache 2.0 | **Sperre** ab einer Mindestgröße im Bild, darunter Hinweis |
-| Kennzeichen | Kennzeichen-Detektor aus [open-image-models](https://github.com/ankandrew/open-image-models) (YOLOv9, ONNX) | Code MIT, Lizenz der Gewichte vor Einsatz klären | **Sperre** |
-| Autos | MediaPipe Object Detector (Klasse „car“) | Apache 2.0 | kein Befund: Autos sind auf Straßenfotos normal, entscheidend ist das Kennzeichen |
+| Anzüglich | [Falconsai/nsfw_image_detection](https://huggingface.co/Falconsai/nsfw_image_detection) als ONNX (int8, [onnx-community](https://huggingface.co/onnx-community/nsfw_image_detection-ONNX)) | Apache 2.0 | **Sperre** ab 50 %, keine Ausnahme |
+| Gesichter | [YuNet](https://github.com/opencv/opencv_zoo/tree/main/models/face_detection_yunet) (OpenCV Zoo, 2023mar) | MIT | **Sperre** ab 70 % und 40 px Höhe; kleinere nur Hinweis (darunter ist niemand erkennbar, und Hydrantenkappen mit zwei Löchern sehen aus wie Gesichter) |
+| Personen | [YOLOX-S](https://github.com/Megvii-BaseDetection/YOLOX) (COCO, Klasse „person“) | Apache 2.0 | **Sperre** ab 50 % und 15 % der Bildhöhe, darunter Hinweis |
+| Kennzeichen | Kennzeichen-Detektor aus [open-image-models](https://github.com/ankandrew/open-image-models) (YOLOv9-t 640, ONNX) | MIT (Repo; die Gewichte liegen im Release des Repos ohne eigene Lizenzangabe) | **Sperre** ab 50 % |
+| Autos | YOLOX-S (Klasse „car“) | Apache 2.0 | kein Befund: Autos sind auf Straßenfotos normal, entscheidend ist das Kennzeichen |
+
+Alle Modelle sind ONNX-Dateien: In GitHub Actions laufen sie mit `onnxruntime-node`, im Browser (Stufe 2) später mit `onnxruntime-web`, also dieselben Dateien und dieselbe Auswertung (`packages/scan/decode.js` ist ohne Abhängigkeiten). Gesichter und Kennzeichen werden zusätzlich in vier überlappenden Ausschnitten gesucht, damit kleine Stellen im Hintergrund nicht untergehen; Treffer an Schnittkanten der Ausschnitte zählen nicht.
 
 Geschwärzte Stellen sind schwarze Flächen, dort findet die Erkennung nichts mehr. Ein sauber geschwärztes Foto besteht die Prüfung also.
 
-Schwellenwerte (Wahrscheinlichkeit, Mindestgröße) werden im Pilot an echten Hydrantenfotos eingestellt und stehen in einer Datei im Repo.
+Schwellenwerte (`packages/scan/rules.js`) sind an den 18 Pilotfotos aus Rollhofen eingestellt (keine Sperre, 3 Hinweise auf Hydrantenkappen) und an Beispielbildern mit Gesichtern, Personen und Kennzeichen (alle gesperrt, nach Schwärzen nicht mehr).
 
 #### 4.6.2 Zwei Stufen
 
@@ -186,7 +188,7 @@ Schwellenwerte (Wahrscheinlichkeit, Mindestgröße) werden im Pilot an echten Hy
 #### 4.6.3 Fehlalarme
 
 Ein Modell kann etwas für ein Gesicht halten, das keins ist (Plakat, Statue, Muster). Ausnahme nur so:
-- Eine Person aus `reviewers.json`, nicht die einreichende, gibt das Foto im Pull Request ausdrücklich frei (z. B. Label oder Kommentar mit fester Formel, nach dem letzten Commit).
+- Eine Person aus `reviewers.json`, nicht die einreichende, gibt im Pull Request eine Bewertung mit dem Text **„Erkennung geprüft“** ab, für den letzten Stand (bei befristeter Selbstfreigabe darf das die einreichende Person selbst).
 - Die Veröffentlichungs-Action prüft diesen Nachweis wie die Freigabe in 4.4.1 und vermerkt jede Ausnahme im Protokoll.
 - **Anzügliche Bilder sind von der Ausnahme ausgenommen.** Ein Fehlalarm dort wird durch ein neues Foto gelöst.
 
@@ -349,7 +351,7 @@ Hinter `Config.photos.enabled` (Notbremse, zunächst aus):
 | 4 | Hydrantenjäger-App: Aufnahme, Schwärzen und Einreichen mit denselben Modulen | Aufnahme direkt vor Ort |
 | 5 | OpenFireMap-Einbindung hinter Schalter, Datenschutzerklärung | Stufe 1 erledigt 07.12.2026 (OpenFireMap #314, #315): Schalter „Objektfotos“ (Standard aus), Knopf im Popup, Datenschutzerklärung. Offen: Tippen am iPhone bestätigen, Suchradius im Pilot prüfen, „Fotos hier“, Gebiet speichern, Hilfe-Seite |
 | 6 | Builder-Webseite `apps/builder` (Weg B), Anleitung für Webspace | Wehren ohne GitHub können mitmachen |
-| 7a | Inhaltsprüfung als Sperre (4.6): Modelle auswählen und Lizenzen prüfen, Check im Pull Request und erneut in der Veröffentlichung, Fehlalarm-Freigabe, Schwellen an Pilotfotos einstellen | Anzügliche Bilder, Gesichter, Personen und Kennzeichen werden nie veröffentlicht |
+| 7a | Inhaltsprüfung als Sperre (4.6): Modelle auswählen und Lizenzen prüfen, Check im Pull Request und erneut in der Veröffentlichung, Fehlalarm-Freigabe, Schwellen an Pilotfotos einstellen | gebaut 07.12.2026 (`packages/scan/`): anzügliche Bilder, Gesichter, Personen und Kennzeichen werden nicht veröffentlicht. Offen: echtes anzügliches Testbild (bewusst nicht beschafft), Kennzeichen-Gewichte-Lizenz beim Autor bestätigen |
 | 7b | Dieselben Modelle im Browser (Upload-Seite, Hydrantenjäger): Schwärz-Vorschläge, anzügliche Bilder nicht übernehmbar | weniger Handarbeit, weniger Ablehnungen |
 | 8 | Wintertest, Anleitung für Wehren, Registry öffnen, Gebiet speichern, Hydrantenblatt, optional Prüfseite mit Karte | andere Wehren machen mit |
 
@@ -364,7 +366,7 @@ Hinter `Config.photos.enabled` (Notbremse, zunächst aus):
 7. **Rechtlicher Blick** auf Mustertext und Bildregeln vor dem öffentlichen Einschalten.
 8. **GitHub-Anmeldung aus App und Webseite:** selbst angelegter, eingeschränkter Zugangsschlüssel (kein Dienst nötig) oder GitHub App mit kleinem Anmeldedienst (bequemer, aber ein Dienst, den jemand betreibt).
 9. **Gemeinnützigen GitHub-Plan** für Wehren prüfen (dann ginge es mit einem Repo statt zwei).
-10. **Inhaltsprüfung (4.6):** endgültige Modelle, Lizenz der Kennzeichen-Gewichte, Schwellenwerte, Form der Fehlalarm-Freigabe (Label oder Kommentar).
+10. **Inhaltsprüfung (4.6):** Lizenz der Kennzeichen-Gewichte beim Autor bestätigen lassen; Schwellen nach mehr Pilotfotos nachstellen.
 
 ## 11. Risiken
 

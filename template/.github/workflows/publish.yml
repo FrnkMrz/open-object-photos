@@ -3,8 +3,10 @@
 # Ablauf bei jedem Push auf main:
 #   1. Freigabe-Prüfung: Jedes Foto muss über einen gemergten Pull Request mit Freigabe einer zweiten
 #      Person aus reviewers.json gekommen sein (oder unter die Selbstfreigabe-Ausnahme fallen).
-#   2. Builder: Metadaten-Regeln, Zellen, Vorschaubilder.
-#   3. Erzwungener Push eines einzigen Commits ohne Vorgänger ins öffentliche Repo: Gelöschte Fotos
+#   2. Inhaltsprüfung (anzüglich, Gesichter, Personen, Kennzeichen; Plan 4.6). Fehlalarme gibt eine Prüferin
+#      im Pull Request mit einer Bewertung „Erkennung geprüft“ frei, anzügliche Bilder nie.
+#   3. Builder: Metadaten-Regeln, Zellen, Vorschaubilder.
+#   4. Erzwungener Push eines einzigen Commits ohne Vorgänger ins öffentliche Repo: Gelöschte Fotos
 #      sind dort danach wirklich weg (keine Geschichte). Ohne Fotos wird ein leeres Verzeichnis
 #      veröffentlicht, damit auch das Löschen des letzten Fotos ankommt.
 #
@@ -47,10 +49,17 @@ jobs:
           node-version: 22
       - run: npm ci --omit=dev
         working-directory: tool
-      - name: Freigaben prüfen und bauen
+      - name: Modelle der Inhaltsprüfung aus dem Cache
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/models
+          key: oop-models-${{ hashFiles('tool/packages/scan/models.js') }}
+      - name: Freigaben prüfen, Inhalt prüfen und bauen
         env:
           GITHUB_TOKEN: ${{ github.token }}
-        run: node tool/packages/publish/cli.js source "$RUNNER_TEMP/public" --repo "${{ github.repository }}"
+        run: |
+          node tool/packages/scan/fetch-models.js "$RUNNER_TEMP/models"
+          node tool/packages/publish/cli.js source "$RUNNER_TEMP/public" --repo "${{ github.repository }}" --models "$RUNNER_TEMP/models"
       - name: Ins öffentliche Repo schieben
         env:
           DEPLOY_KEY: ${{ secrets.FOTOS_DEPLOY_KEY }}

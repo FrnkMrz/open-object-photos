@@ -128,3 +128,33 @@ describe('checkApprovals', () => {
     await expect(checkApprovals({ repo: '../x', lastCommitByFile: {}, reviewers, get: fakeGet({}) })).rejects.toThrow(ApprovalError);
   });
 });
+
+describe('Prüfvermerk „Erkennung geprüft“ (Fehlalarm der Inhaltsprüfung)', () => {
+  const withBody = (login, state, body, commit = HEAD) => ({ ...review(login, state, commit), body });
+
+  it('von der Prüferin für den letzten Stand zählt', async () => {
+    const r = await run({ pr: mergedPr(7, 'helfer', 'Pruefer'), reviews: [withBody('Pruefer', 'APPROVED', 'Erkennung geprüft: Kappe, kein Gesicht')] });
+    expect(r.approved[0].scanOverride).toBe(true);
+  });
+  it('auch als Kommentar-Bewertung neben der Freigabe', async () => {
+    const r = await run({
+      pr: mergedPr(7, 'helfer', 'Pruefer'),
+      reviews: [review('Pruefer', 'APPROVED'), withBody('Pruefer', 'COMMENTED', 'erkennung  geprüft')]
+    });
+    expect(r.approved[0].scanOverride).toBe(true);
+  });
+  it('nicht von der einreichenden Person, nicht für einen älteren Stand, nicht von Fremden', async () => {
+    for (const reviews of [
+      [review('Pruefer', 'APPROVED'), withBody('helfer', 'COMMENTED', 'Erkennung geprüft')],
+      [review('Pruefer', 'APPROVED'), withBody('Pruefer', 'COMMENTED', 'Erkennung geprüft', sha('d'))],
+      [review('Pruefer', 'APPROVED'), withBody('fremd', 'COMMENTED', 'Erkennung geprüft')]
+    ]) {
+      const r = await run({ pr: mergedPr(7, 'helfer', 'Pruefer'), reviews });
+      expect(r.approved[0].scanOverride).toBe(false);
+    }
+  });
+  it('bei Selbstfreigabe darf die einreichende Person den Vermerk selbst setzen', async () => {
+    const r = await run({ pr: mergedPr(7, 'FrnkMrz'), reviews: [withBody('FrnkMrz', 'COMMENTED', 'Erkennung geprüft')] });
+    expect(r.approved[0]).toMatchObject({ mode: 'self', scanOverride: true });
+  });
+});

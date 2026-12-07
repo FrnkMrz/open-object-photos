@@ -2,11 +2,13 @@
 /**
  * Veröffentlichen mit Freigabe-Prüfung (läuft in der GitHub Action des privaten Quell-Repos).
  *
- * Aufruf: node packages/publish/cli.js <quellordner> <zielordner> --repo <owner/name> [--branch main]
+ * Aufruf: node packages/publish/cli.js <quellordner> <zielordner> --repo <owner/name> [--branch main] [--models <ordner>]
  *   - <quellordner> ist ein Git-Checkout mit voller Geschichte (fetch-depth: 0)
  *   - Umgebungsvariable GITHUB_TOKEN: Lesezugriff auf Pull Requests des Quell-Repos
  *
  * Bricht ab (Exit 1), wenn auch nur ein Foto keine nachweisbare Freigabe hat. Dann wird nichts gebaut.
+ * Mit --models läuft danach die Inhaltsprüfung (Plan 4.6): Ein gesperrtes Foto ohne Prüfvermerk „Erkennung geprüft“
+ * (bei anzüglichen Bildern auch mit) bricht ebenfalls ab.
  */
 import { execFileSync } from 'node:child_process';
 import { readFile, writeFile } from 'node:fs/promises';
@@ -15,6 +17,7 @@ import { buildDirectory, BuildError, listPhotos } from '../builder/build.js';
 import { reportDuplicates } from '../builder/report.js';
 import { addedAtFromGit } from '../builder/git-dates.js';
 import { ApprovalError, checkApprovals, githubClient, parseReviewers } from './approvals.js';
+import { formatReport, scanSource } from '../scan/run.js';
 
 function arg(name, fallback) {
   const i = process.argv.indexOf(`--${name}`);
@@ -24,6 +27,7 @@ function arg(name, fallback) {
 const [sourceDir, outDir] = process.argv.slice(2).filter((a, i, all) => !a.startsWith('--') && !all[i - 1]?.startsWith('--'));
 const repo = arg('repo');
 const branch = arg('branch', 'main');
+const modelsDir = arg('models');
 if (!sourceDir || !outDir || !repo) {
   console.error('Aufruf: publish <quellordner> <zielordner> --repo <owner/name> [--branch main]');
   process.exit(2);
@@ -55,6 +59,19 @@ try {
   if (rejected.length) {
     console.error('Abbruch: Fotos ohne Freigabe. Das öffentliche Verzeichnis bleibt unverändert.');
     process.exit(1);
+  }
+
+  if (modelsDir) {
+    const overrides = new Set(approved.filter((a) => a.scanOverride).map((a) => a.file));
+    const { results, blocked } = await scanSource({ sourceDir, modelsDir, overrides, log: (m) => console.log(m) });
+    console.log(formatReport(results));
+    for (const f of overrides) console.log(`  Fehlalarm-Freigabe (Prüfvermerk „Erkennung geprüft“): ${f}`);
+    if (blocked.length) {
+      console.error('Abbruch: Inhaltsprüfung hat Fotos gesperrt. Das öffentliche Verzeichnis bleibt unverändert.');
+      process.exit(1);
+    }
+  } else {
+    console.log('::warning::Inhaltsprüfung nicht eingerichtet (--models fehlt), Fotos nur auf Freigabe und Metadaten geprüft.');
   }
 
   // Wann kam jedes Foto ins Repo? Bei Dubletten bleibt das ältere veröffentlicht.
