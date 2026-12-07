@@ -5,10 +5,12 @@
  *   schema/                           JSON-Schemas
  *   registry/publishers.json          bekannte Verzeichnisse
  *   examples/test/                    Testverzeichnis aus examples/test-source
+ * Zum Schluss bekommen Skript- und Stil-Verweise eine Version (?v=…), siehe asset-version.mjs.
  */
 import { cp, mkdir, rm } from 'node:fs/promises';
 import path from 'node:path';
 import { buildDirectory } from '../packages/builder/build.js';
+import { versionAssets } from './asset-version.mjs';
 
 const root = path.resolve(import.meta.dirname, '..');
 const out = path.join(root, 'dist/site');
@@ -29,4 +31,10 @@ const { photoCount } = await buildDirectory({
   sourceDir: path.join(root, 'examples/test-source'),
   outDir: path.join(out, 'examples/test')
 });
-console.log(`Seite gebaut: ${out} (${photoCount} Testfotos)`);
+// Testverzeichnis und fremder Code (libheif) bleiben unverändert
+const vendor = path.join(out, 'packages/redact/vendor') + path.sep;
+const version = await versionAssets(out, {
+  skip: (p) => p === path.join(out, 'examples'),
+  keep: (p) => p.startsWith(vendor)
+});
+console.log(`Seite gebaut: ${out} (${photoCount} Testfotos, Version ${version})`);
