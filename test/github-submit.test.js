@@ -38,6 +38,7 @@ function fakeGitHub({ existing = [], status = {}, flaky = {}, publisher = { lice
       const query = new URLSearchParams(path.split('?')[1]);
       return reply(200, currentPull && query.get('head') === `${REPO.split('/')[0]}:${currentPull.head.ref}` ? [currentPull] : []);
     }
+    if (method === 'GET' && path.startsWith('/pulls/12/files?')) return reply(200, currentPull?.files ?? []);
     if (method === 'GET' && path.startsWith('/git/ref/heads/foto%2F')) return branchExists ? reply(200, { object: { sha: 'c'.repeat(40) } }) : reply(404, { message: 'Not Found' });
     if (method === 'GET' && path === `/git/commits/${'b'.repeat(40)}`) return reply(200, { tree: { sha: 't'.repeat(40) } });
     if (method === 'GET' && path === `/git/trees/${'t'.repeat(40)}?recursive=1`) {
@@ -58,7 +59,8 @@ function fakeGitHub({ existing = [], status = {}, flaky = {}, publisher = { lice
     if (method === 'POST' && path === '/git/commits') return reply(201, { sha: 'c'.repeat(40) });
     if (method === 'POST' && path === '/git/refs') { branchExists = true; return reply(201, {}); }
     if (method === 'POST' && path === '/pulls') {
-      currentPull = { ...body, number: 12, html_url: `https://github.com/${REPO}/pull/12`, state: 'open', merged_at: null, head: { ref: body.head } };
+      const paths = [...body.body.matchAll(/^- \`(photos\/[^\`]+)\`$/gm)].map(([, filename]) => ({ filename }));
+      currentPull = { ...body, number: 12, html_url: `https://github.com/${REPO}/pull/12`, state: 'open', merged_at: null, head: { ref: body.head }, files: paths };
       return lostPullResponse ? reply(503, { message: 'connection lost' }) : reply(201, currentPull);
     }
     throw new Error(`unerwartet: ${method} ${path}`);
@@ -120,6 +122,21 @@ describe('submitPhotos', () => {
     expect(second).toMatchObject({ number: 12, resumed: true, state: 'open' });
     expect(fetch.calls.filter((call) => call.path === '/git/blobs')).toHaveLength(1);
     expect(fetch.calls.filter((call) => call.path === '/pulls' && call.method === 'POST')).toHaveLength(1);
+  });
+
+  it('keeps the original existing and added file partition when resuming a mixed submission', async () => {
+    const requestId = 'd'.repeat(32);
+    const fetch = fakeGitHub({ existing: ['already.jpg'] });
+    const files = [photo('fire_hydrant', 'already.jpg'), photo('fire_hydrant', 'new.jpg')];
+
+    const first = await submitPhotos({ rightsConfirmed: true, token: TOKEN, repo: REPO, requestId, fetch, files });
+    expect(first).toMatchObject({ added: ['new.jpg'], existing: ['already.jpg'] });
+
+    const resumed = await submitPhotos({ rightsConfirmed: true, token: TOKEN, repo: REPO, requestId, fetch, files });
+    expect(resumed).toMatchObject({ added: ['new.jpg'], existing: ['already.jpg'], resumed: true });
+    expect(fetch.calls.filter((call) => call.path.startsWith('/pulls/12/files?')).map((call) => call.path)).toEqual([
+      '/pulls/12/files?per_page=100&page=1'
+    ]);
   });
 
   it('recovers the PR when its create response was lost', async () => {
