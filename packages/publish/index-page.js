@@ -16,6 +16,17 @@ function contactLink(c) {
   return esc(c);
 }
 
+/** Impressum und Datenschutz als Links (nur https), getrennt durch „·“; leer, wenn keins gesetzt ist. */
+function legalLinks(manifest) {
+  return [
+    ['imprintUrl', 'Impressum'],
+    ['privacyUrl', 'Datenschutz']
+  ]
+    .filter(([k]) => /^https:\/\/[^\s<>"'`]+$/.test(manifest[k] ?? ''))
+    .map(([k, label]) => `<a href="${esc(manifest[k])}">${label}</a>`)
+    .join(' · ');
+}
+
 /** Seite zum Hochladen (Bearbeiten-Seite des Werkzeugs). */
 export const UPLOAD_PAGE_URL = 'https://frnkmrz.github.io/open-object-photos/upload/';
 
@@ -61,6 +72,7 @@ export function renderIndexPage(manifest, cells, { uploadUrl } = {}) {
     .map(([k, n]) => `${n} × ${esc(KIND_LABELS_DE[k] ?? k)}`)
     .join(', ');
   const z = manifest.zoom;
+  const legal = legalLinks(manifest);
   const items = photos
     .map((p) => {
       const base = `z${z}/${p.cell}/${p.id}`;
@@ -89,6 +101,7 @@ ul{list-style:none;padding:0;display:grid;grid-template-columns:repeat(auto-fill
 li{display:flex;flex-direction:column;gap:.25rem;font-size:.875rem}
 img{width:100%;height:240px;object-fit:cover;background:#e2e8f0;border-radius:4px}
 a{color:#1d4ed8}
+footer{margin:2rem 0 1rem;padding-top:1rem;border-top:1px solid #cbd5e1;font-size:.875rem;color:#475569}
 .upload a{display:inline-block;padding:.5rem 1rem;border-radius:6px;background:#b91c1c;color:#fff;text-decoration:none;font-weight:600}
 .upload a:hover{background:#991b1b}
 </style>
@@ -100,10 +113,11 @@ ${/^https:\/\//.test(uploadUrl ?? '') ? `<p class="upload"><a href="${esc(upload
 <dt>Fotos</dt><dd>${photos.length}${summary ? ` (${summary})` : ''}</dd>
 <dt>Stand</dt><dd>${esc(String(manifest.updated ?? "").replace("T", " ").replace(/:\d\dZ$/, " UTC"))}</dd>
 <dt>Lizenz</dt><dd><a href="${/^https:\/\//.test(manifest.licenseUrl ?? '') ? esc(manifest.licenseUrl) : '#'}">${esc(manifest.license)}</a></dd>
-<dt>Meldungen</dt><dd>${contactLink(manifest.contact)}</dd>
+<dt>Meldungen</dt><dd>${contactLink(manifest.contact)}${legal ? ` · ${legal}` : ''}</dd>
 <dt>Daten</dt><dd><a href="manifest.json">manifest.json</a> · Format <a href="https://github.com/FrnkMrz/open-object-photos">open-object-photos</a></dd>
 </dl>
 ${photos.length ? `<ul>\n${items}\n</ul>` : '<p>Noch keine Fotos veröffentlicht.</p>'}
+<footer>${esc(manifest.publisher)} · Gehostet bei GitHub Pages${legal ? ` · ${legal}` : ''}</footer>
 </body>
 </html>
 `;

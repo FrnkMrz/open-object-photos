@@ -41,6 +41,25 @@ export class BuildError extends Error {
 
 const round = (v, digits) => Math.round(v * 10 ** digits) / 10 ** digits;
 
+/** Optionale Links der veröffentlichenden Stelle (Impressum, Datenschutzerklärung). */
+export const LEGAL_URL_FIELDS = Object.freeze(['imprintUrl', 'privacyUrl']);
+
+/**
+ * Sichere Web-Adresse für einen Link: nur https, mit Host, ohne Zugangsdaten und Leerzeichen, höchstens 300 Zeichen.
+ * Liefert die Adresse oder null.
+ */
+export function safeHttpsUrl(value) {
+  if (typeof value !== 'string' || value.length > 300 || /[\s\u0000-\u001f\u007f<>"'`]/.test(value)) return null;
+  let u;
+  try {
+    u = new URL(value);
+  } catch {
+    return null;
+  }
+  if (u.protocol !== 'https:' || !u.hostname || u.username || u.password) return null;
+  return value;
+}
+
 /** Prüft publisher.json (ohne Schema-Bibliothek, damit der Builder schlank bleibt). */
 export function validatePublisher(p) {
   const problems = [];
@@ -52,7 +71,10 @@ export function validatePublisher(p) {
   str('license', 2, 60);
   if (p?.licenseUrl !== undefined && !/^https:\/\//.test(p.licenseUrl)) problems.push('publisher.json: "licenseUrl" muss mit https:// beginnen');
   if (p?.test !== undefined && typeof p.test !== 'boolean') problems.push('publisher.json: "test" muss true/false sein');
-  const known = new Set(['publisher', 'contact', 'license', 'licenseUrl', 'test']);
+  for (const k of LEGAL_URL_FIELDS) {
+    if (p?.[k] !== undefined && !safeHttpsUrl(p[k])) problems.push(`publisher.json: "${k}" muss eine vollständige https://-Adresse sein`);
+  }
+  const known = new Set(['publisher', 'contact', 'license', 'licenseUrl', 'test', ...LEGAL_URL_FIELDS]);
   for (const k of Object.keys(p || {})) if (!known.has(k)) problems.push(`publisher.json: unbekanntes Feld "${k}"`);
   return problems;
 }
@@ -234,6 +256,7 @@ export async function buildDirectory({ sourceDir, outDir, now = new Date(), log 
     contact: publisher.contact.trim(),
     license: publisher.license.trim(),
     ...(publisher.licenseUrl ? { licenseUrl: publisher.licenseUrl } : {}),
+    ...Object.fromEntries(LEGAL_URL_FIELDS.filter((k) => publisher[k]).map((k) => [k, publisher[k]])),
     ...(publisher.test ? { test: true } : {}),
     zoom: CELL_ZOOM,
     ...(entries.length ? { bbox: [Math.min(...lons), Math.min(...lats), Math.max(...lons), Math.max(...lats)] } : {}),

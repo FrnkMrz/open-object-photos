@@ -13,6 +13,8 @@
     "contact": { "type": "string", "minLength": 3, "maxLength": 200, "description": "Mail-Adresse oder URL für Meldungen" },
     "license": { "type": "string", "minLength": 2, "maxLength": 60, "description": "SPDX-Kennung der Bildlizenz, z. B. CC0-1.0" },
     "licenseUrl": { "type": "string", "pattern": "^https://" },
+    "imprintUrl": { "type": "string", "pattern": "^https://[^\\s<>\"'`]+$", "maxLength": 300, "description": "Impressum der veröffentlichenden Stelle (optional)" },
+    "privacyUrl": { "type": "string", "pattern": "^https://[^\\s<>\"'`]+$", "maxLength": 300, "description": "Datenschutzerklärung der veröffentlichenden Stelle (optional)" },
     "test": { "type": "boolean", "description": "true: Testdaten, Apps zeigen sie nur auf ausdrücklichen Wunsch" },
     "zoom": { "const": 18 },
     "bbox": {

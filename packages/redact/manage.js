@@ -3,10 +3,13 @@
  *
  * Gezeigt werden veröffentlichte Fotos (Hauptzweig) und eingereichte, die in offenen Pull Requests auf Freigabe warten.
  *
- * Löschen ist ein einziger Commit direkt auf dem Hauptzweig (ohne Pull Request): Wegnehmen braucht keine
- * zweite Prüfung, die Freigabe-Prüfung beim Veröffentlichen betrifft nur hinzugefügte Fotos. Der Job
- * „Veröffentlichen“ läuft danach von selbst; im öffentlichen Repo ist das Foto dann wirklich weg (ohne Geschichte).
- * Im privaten Quell-Repo bleibt es in der Git-Geschichte.
+ * Löschen läuft immer über einen Lösch-Pull-Request (Zweig `loeschen/…`, ein Commit, der nur die gewählten Fotos
+ * entfernt). Die Seite versucht, ihn sofort zu mergen: Ohne Schutzregel auf dem Hauptzweig ist das Foto damit so schnell
+ * weg wie früher mit dem Direkt-Commit. Verlangt eine Schutzregel (Branch Ruleset/Protection) eine Freigabe, bleibt der
+ * Pull Request offen und eine zweite Person mergt ihn. Kein direkter Push auf den Hauptzweig nötig, jede Löschung ist
+ * als Pull Request nachvollziehbar. Die Freigabe-Prüfung beim Veröffentlichen betrifft nur vorhandene Fotos; gelöschte
+ * fallen einfach heraus. Der Job „Veröffentlichen“ läuft nach dem Merge von selbst; im öffentlichen Repo ist das Foto
+ * dann wirklich weg (ohne Geschichte). Im privaten Quell-Repo bleibt es in der Git-Geschichte.
  * Eingereichte Fotos: Löschen entfernt sie aus ihrem Pull Request (Commit auf dessen Zweig). Bleibt dort kein Foto
  * übrig, wird der Pull Request geschlossen und sein Zweig gelöscht.
  * Reine Logik ohne DOM; fetch wird übergeben (testbar).
@@ -15,6 +18,10 @@ import { KINDS, parseRepo } from './core.js';
 import { githubApi, parseToken, SubmitError } from './github.js';
 
 const PHOTO_RE = /^photos\/([a-z_]+)\/([A-Za-z0-9_-]+\.jpe?g)$/i;
+/** Präfix der Zweige von Lösch-Pull-Requests. */
+export const DELETE_BRANCH_PREFIX = 'loeschen/';
+/** Wartezeiten, wenn GitHub einen frischen Pull Request noch nicht mergen kann (Prüfung läuft noch). */
+export const MERGE_RETRY_DELAYS_MS = Object.freeze([1000, 2000, 4000]);
 const DATE_RE = /-(\d{4}-\d{2}-\d{2})-[0-9a-f]+\.jpe?g$/i;
 
 function client({ token, repo, fetch, sleep }) {
@@ -59,26 +66,33 @@ export function photosFromTree(entries) {
 async function pendingPhotos(get, repo) {
   const prs = (await get('/pulls?state=open&per_page=100', 'Offene Pull Requests lesen')).data ?? [];
   const out = [];
+  const removals = new Map(); // Pfad → offener Lösch-Pull-Request
   for (const pr of prs) {
     if (pr?.head?.repo?.full_name?.toLowerCase() !== repo.toLowerCase()) continue; // nur Zweige aus diesem Repo
     const files = (await get(`/pulls/${pr.number}/files?per_page=100`, `Pull Request #${pr.number} lesen`)).data ?? [];
     const entries = files.filter((f) => f.status === 'added').map((f) => ({ path: f.filename, type: 'blob', sha: f.sha }));
     for (const p of photosFromTree(entries)) out.push({ ...p, pr: pr.number, branch: pr.head.ref, prUrl: pr.html_url });
+    if (String(pr.head.ref ?? '').startsWith(DELETE_BRANCH_PREFIX)) {
+      for (const f of files) if (f.status === 'removed') removals.set(f.filename, { pr: pr.number, prUrl: pr.html_url });
+    }
   }
-  return out;
+  return { added: out, removals };
 }
 
 /**
  * Alle Fotos: veröffentlichte (Hauptzweig) und eingereichte (offene Pull Requests), jeweils neueste zuerst.
  * Ein eingereichtes Foto, das schon auf dem Hauptzweig liegt, erscheint nur einmal (als veröffentlicht).
- * @returns {Promise<{ branch:string, head:string, photos:Array<{path,kind,name,sha,size,date,state:'published'|'pending',pr?,branch?}> }>}
+ * @returns {Promise<{ branch:string, head:string, photos:Array<{path,kind,name,sha,size,date,state:'published'|'pending',pr?,branch?,deletePending?:{pr:number,prUrl:string}}> }>}
  */
 export async function listPhotos({ token, repo, fetch, sleep }) {
   const { get } = client({ token, repo, fetch, sleep });
   const h = await head(get);
   const published = photosFromTree(h.entries).map((p) => ({ ...p, state: 'published' }));
   const known = new Set(published.map((p) => p.path));
-  const pending = (await pendingPhotos(get, parseRepo(repo))).filter((p) => !known.has(p.path)).map((p) => ({ ...p, state: 'pending' }));
+  const { added, removals } = await pendingPhotos(get, parseRepo(repo));
+  const pending = added.filter((p) => !known.has(p.path)).map((p) => ({ ...p, state: 'pending' }));
+  // Veröffentlichte Fotos mit offenem Lösch-Pull-Request markieren (warten auf Freigabe der Löschung)
+  for (const p of published) if (removals.has(p.path)) p.deletePending = removals.get(p.path);
   return { branch: h.branch, head: h.sha, photos: [...pending, ...published] };
 }
 
@@ -127,16 +141,85 @@ async function removeOnBranch({ api, apiRetry, get }, branch, paths) {
   throw new SubmitError('Löschen fehlgeschlagen.'); // nicht erreichbar
 }
 
+/** Name des Zweigs für einen Lösch-Pull-Request, z. B. loeschen/20261207-191530-3fa2. */
+export function deleteBranchName(now = new Date(), rand = Math.random) {
+  const p = (n) => String(n).padStart(2, '0');
+  const stamp = `${now.getUTCFullYear()}${p(now.getUTCMonth() + 1)}${p(now.getUTCDate())}-${p(now.getUTCHours())}${p(now.getUTCMinutes())}${p(now.getUTCSeconds())}`;
+  return `${DELETE_BRANCH_PREFIX}${stamp}-${Math.floor(rand() * 0x10000).toString(16).padStart(4, '0')}`;
+}
+
+/** Lehnt GitHub den Merge wegen einer Schutzregel ab (Freigabe nötig, Checks, Regeln)? Dann nicht erneut versuchen. */
+const blockedByRule = (data) =>
+  /approv|rule violation|ruleset|protected branch|status check|is required|must be made through/i.test(`${data?.message ?? ''} ${JSON.stringify(data?.errors ?? '')}`);
+
 /**
- * Löscht veröffentlichte Fotos mit einem Commit direkt auf dem Hauptzweig.
- * Fotos, die inzwischen schon fehlen, werden übersprungen.
- * @param {{ token:string, repo:string, paths:string[], fetch?:typeof fetch, sleep?:Function }} o
- * @returns {Promise<{ deleted:string[], missing:string[], commit:string|null, branch:string }>}
+ * Löscht veröffentlichte Fotos über einen Lösch-Pull-Request (Zweig loeschen/…, ein Commit auf dem aktuellen Stand
+ * des Hauptzweigs) und versucht, ihn gleich zu mergen. Fotos, die inzwischen schon fehlen, werden übersprungen.
+ * Lässt eine Schutzregel den Merge nicht zu, bleibt der Pull Request offen (merged: false, mit Grund).
+ * @param {{ token:string, repo:string, paths:string[], fetch?:typeof fetch, sleep?:Function, now?:Date }} o
+ * @returns {Promise<{ deleted:string[], missing:string[], pr:number|null, prUrl:string|null, merged:boolean, reason:string|null }>}
  */
-export async function deletePhotos({ token, repo, paths, fetch, sleep }) {
+export async function deletePhotos({ token, repo, paths, fetch, sleep = (ms) => new Promise((r) => setTimeout(r, ms)), now = new Date() }) {
   checkPaths(paths);
-  const c = client({ token, repo, fetch, sleep });
-  return removeOnBranch(c, await defaultBranch(c.get), paths);
+  const { api, apiRetry, get } = client({ token, repo, fetch, sleep });
+  const base = await defaultBranch(get);
+  const h = await head(get, base);
+  const present = new Set(h.entries.filter((e) => e.type === 'blob').map((e) => e.path));
+  const deleted = paths.filter((p) => present.has(p));
+  const missing = paths.filter((p) => !present.has(p));
+  if (!deleted.length) return { deleted, missing, pr: null, prUrl: null, merged: false, reason: null };
+
+  const tree = await apiRetry(
+    'POST',
+    '/git/trees',
+    { base_tree: h.treeSha, tree: deleted.map((path) => ({ path, mode: '100644', type: 'blob', sha: null })) },
+    'Dateiliste ohne die Fotos anlegen'
+  );
+  if (!tree.ok) throw tree.fail();
+  const message = deleted.length === 1 ? `Remove ${deleted[0]}` : `Remove ${deleted.length} photos\n\n${deleted.join('\n')}`;
+  const commit = await apiRetry('POST', '/git/commits', { message, tree: tree.data.sha, parents: [h.sha] }, 'Commit anlegen');
+  if (!commit.ok) throw commit.fail();
+  const branch = deleteBranchName(now);
+  const ref = await api('POST', '/git/refs', { ref: `refs/heads/${branch}`, sha: commit.data.sha }, 'Lösch-Zweig anlegen');
+  if (!ref.ok) throw ref.fail();
+
+  const pull = await api(
+    'POST',
+    '/pulls',
+    {
+      title: deleted.length === 1 ? 'Löschen: 1 Foto' : `Löschen: ${deleted.length} Fotos`,
+      head: branch,
+      base,
+      body:
+        'Löschung über die Seite „Meine Fotos“ von open-object-photos.\n\n' +
+        deleted.map((p) => `- \`${p}\``).join('\n') +
+        '\n\nNach dem Merge verschwinden die Fotos mit dem nächsten Lauf „Veröffentlichen“ aus dem öffentlichen Verzeichnis.'
+    },
+    'Lösch-Pull-Request anlegen'
+  );
+  if (!pull.ok) {
+    await api('DELETE', `/git/refs/heads/${encodeURIComponent(branch)}`, null, 'Lösch-Zweig aufräumen');
+    throw pull.fail();
+  }
+  const { number, html_url: prUrl } = pull.data;
+
+  // Sofort mergen, wenn die Regeln es erlauben (gleicher Stand wie angelegt: sha)
+  let reason = null;
+  for (let attempt = 0; ; attempt++) {
+    const merge = await api('PUT', `/pulls/${number}/merge`, { merge_method: 'merge', sha: commit.data.sha }, `Lösch-Pull-Request #${number} mergen`);
+    if (merge.ok) {
+      const gone = await api('DELETE', `/git/refs/heads/${encodeURIComponent(branch)}`, null, 'Lösch-Zweig löschen');
+      void gone; // schon gelöscht (automatisch) oder nicht: egal
+      return { deleted, missing, pr: number, prUrl, merged: true, reason: null };
+    }
+    const transient = (merge.status === 405 || merge.status === 409) && !blockedByRule(merge.data);
+    if (!transient || attempt >= MERGE_RETRY_DELAYS_MS.length) {
+      reason = merge.data?.message ? String(merge.data.message).split('\n')[0].slice(0, 200) : `HTTP ${merge.status}`;
+      break;
+    }
+    await sleep(MERGE_RETRY_DELAYS_MS[attempt]);
+  }
+  return { deleted, missing, pr: number, prUrl, merged: false, reason };
 }
 
 /**

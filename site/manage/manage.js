@@ -194,10 +194,25 @@ function card(p) {
     );
     text.append(document.createElement('br'), badge);
   }
+  if (p.deletePending) markDeletePending(li, text, box, p.deletePending);
   meta.append(box, text);
   label.append(thumb, meta);
   li.append(label, Object.assign(document.createElement('div'), { className: 'map' }));
   return li;
+}
+
+/** Foto mit offenem Lösch-Pull-Request: Hinweis + Link, nicht noch einmal auswählbar. */
+function markDeletePending(li, text, box, { pr, prUrl }) {
+  li.classList.add('pending');
+  li.classList.remove('selected');
+  box.checked = false;
+  box.disabled = true;
+  const badge = Object.assign(document.createElement('span'), { className: 'badge' });
+  badge.append(
+    'Löschung wartet auf Freigabe · ',
+    Object.assign(document.createElement('a'), { href: prUrl, target: '_blank', rel: 'noopener noreferrer', textContent: `PR #${pr}` })
+  );
+  text.append(document.createElement('br'), badge);
 }
 
 function cardFor(p) {
@@ -226,15 +241,19 @@ function groupEl(g, depth) {
   const title = Object.assign(document.createElement('span'), { className: 'group-title', textContent: g.label });
   const count = Object.assign(document.createElement('span'), { className: 'group-count', textContent: `${g.count} ${g.count === 1 ? 'Foto' : 'Fotos'}` });
   const pick = Object.assign(document.createElement('button'), { type: 'button', className: 'secondary pick' });
-  const all = itemsOf(g);
+  // Fotos mit wartendem Lösch-Pull-Request sind nicht auswählbar
+  const selectable = () => itemsOf(g).filter((p) => !p.deletePending);
   const syncPick = () => {
-    const on = all.every((p) => state.selected.has(p.path));
+    const all = selectable();
+    const on = all.length > 0 && all.every((p) => state.selected.has(p.path));
+    pick.disabled = all.length === 0;
     pick.textContent = on ? 'Auswahl aufheben' : 'Alle auswählen';
     pick.setAttribute('aria-label', `${pick.textContent}: ${g.label}`);
   };
   syncPick();
   pick.addEventListener('click', (ev) => {
     ev.preventDefault(); // nicht auf- oder zuklappen
+    const all = selectable();
     const on = !all.every((p) => state.selected.has(p.path));
     for (const p of all) setSelected(p.path, on);
     renderDelbar();
@@ -259,6 +278,7 @@ function groupEl(g, depth) {
 }
 
 function setSelected(path, on) {
+  if (on && state.photos.find((p) => p.path === path)?.deletePending) return;
   if (on) state.selected.add(path);
   else state.selected.delete(path);
   const li = state.cards.get(path);
@@ -350,7 +370,7 @@ $('delete').addEventListener('click', async () => {
   const ok = confirm(
     `${n === 1 ? 'Dieses Foto' : `Diese ${n} Fotos`} endgültig löschen?\n\n` +
       (published.length
-        ? 'Veröffentlichte Fotos verschwinden mit der nächsten Veröffentlichung (meist wenige Minuten) aus dem öffentlichen Verzeichnis und aus der Karte. Nur im privaten Quell-Repo bleiben sie in der Git-Geschichte.\n'
+        ? 'Veröffentlichte Fotos: Es wird ein Lösch-Pull-Request angelegt und gleich gemergt, wenn das Repo es erlaubt (sonst muss eine zweite Person ihn freigeben). Danach verschwinden sie mit der nächsten Veröffentlichung (meist wenige Minuten) aus dem öffentlichen Verzeichnis und aus der Karte. Nur im privaten Quell-Repo bleiben sie in der Git-Geschichte.\n'
         : '') +
       (byPr.size ? 'Eingereichte Fotos werden aus ihrem Pull Request genommen; bleibt dort keins übrig, wird er geschlossen.' : '')
   );
@@ -361,11 +381,24 @@ $('delete').addEventListener('click', async () => {
   const gone = new Set();
   let deletedCount = 0;
   let closedPrs = 0;
+  let waiting = null; // offener Lösch-Pull-Request (Schutzregel verlangt Freigabe)
   try {
     if (published.length) {
       const r = await deletePhotos({ token, repo, paths: published });
-      for (const p of [...r.deleted, ...r.missing]) gone.add(p);
-      deletedCount += r.deleted.length;
+      for (const p of r.missing) gone.add(p);
+      if (r.merged) {
+        for (const p of r.deleted) gone.add(p);
+        deletedCount += r.deleted.length;
+      } else if (r.pr) {
+        waiting = r;
+        for (const path of r.deleted) {
+          const li = state.cards.get(path);
+          const ph = state.photos.find((x) => x.path === path);
+          if (ph) ph.deletePending = { pr: r.pr, prUrl: r.prUrl };
+          state.selected.delete(path);
+          if (li) markDeletePending(li, li.querySelector('.meta span'), li.querySelector('input'), { pr: r.pr, prUrl: r.prUrl });
+        }
+      }
     }
     for (const [pr, paths] of byPr) {
       const r = await withdrawPhotos({ token, repo, pr, paths });
@@ -379,11 +412,19 @@ $('delete').addEventListener('click', async () => {
       rel: 'noopener noreferrer',
       textContent: 'Veröffentlichung ansehen'
     });
-    status('', 'ok');
+    status('', waiting ? 'warn' : 'ok');
+    const wn = waiting?.deleted.length ?? 0;
     $('status').append(
-      deletedCount ? `Gelöscht: ${deletedCount === 1 ? '1 Foto' : `${deletedCount} Fotos`}. ` : 'Diese Fotos waren schon gelöscht. ',
+      deletedCount ? `Gelöscht: ${deletedCount === 1 ? '1 Foto' : `${deletedCount} Fotos`}. ` : waiting ? '' : 'Diese Fotos waren schon gelöscht. ',
       ...(closedPrs ? [`${closedPrs === 1 ? '1 Pull Request' : `${closedPrs} Pull Requests`} geschlossen. `] : []),
-      ...(published.length ? ['Die Veröffentlichung läuft jetzt von selbst. ', actions] : [])
+      ...(waiting
+        ? [
+            `Löschung von ${wn === 1 ? '1 Foto' : `${wn} Fotos`} beantragt: `,
+            Object.assign(document.createElement('a'), { href: waiting.prUrl, target: '_blank', rel: 'noopener noreferrer', textContent: `Lösch-Pull-Request #${waiting.pr}` }),
+            `. Das Repo lässt ihn nicht sofort zu${waiting.reason ? ` (GitHub: „${waiting.reason}“)` : ''}. Eine zweite Person muss ihn freigeben und mergen, erst dann verschwinden die Fotos. `
+          ]
+        : []),
+      ...(deletedCount && published.length && !waiting ? ['Die Veröffentlichung läuft jetzt von selbst. ', actions] : [])
     );
   } catch (e) {
     status(`${gone.size ? `Teilweise gelöscht (${gone.size}). ` : ''}Nicht gelöscht: ${e.message}`, 'warn');
