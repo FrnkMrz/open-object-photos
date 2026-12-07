@@ -94,6 +94,23 @@ wählen, nie „Commit directly to the main branch“: Ein Foto ohne Pull Reques
 
 Niemand gibt eigene Fotos frei. Ausnahmen stehen befristet in `reviewers.json` (`selfApproval`) und erscheinen im Protokoll als „Selbstfreigabe“.
 
+### Automatische Inhaltsprüfung
+
+Jeder Pull Request wird zusätzlich automatisch geprüft: anzügliche Bilder, Gesichter, erkennbare Personen und
+Kfz-Kennzeichen. Das Ergebnis steht im Check „Fotos prüfen“ (Reiter „Checks“, Zusammenfassung).
+
+- **Rot (Sperre):** Das Foto wird nicht veröffentlicht, auch nach dem Merge nicht (die Veröffentlichung prüft noch einmal).
+  Stelle im Foto schwärzen und neu einreichen. Geschwärzte Flächen erkennt die Prüfung nicht mehr.
+- **Hinweis:** veröffentlicht wird trotzdem. Die genannte Stelle beim Prüfen genau ansehen. Typisch: Hydrantenkappen mit
+  zwei Löchern hält die Erkennung für kleine Gesichter.
+- **Fehlalarm** (kein Gesicht, kein Kennzeichen): Eine Prüferin, nicht die einreichende Person, gibt im Pull Request unter
+  „Review changes“ eine Bewertung mit dem Text **Erkennung geprüft** ab (z. B. „Erkennung geprüft: Plakat, keine Person“),
+  dazu wie immer „Approve“. Die Veröffentlichung lässt das Foto dann durch und vermerkt das im Protokoll.
+  **Bei anzüglichen Bildern gibt es keine Ausnahme.**
+
+Die Prüfung nutzt nur offene Modelle (Liste in `packages/scan/models.js`) und läuft in GitHub Actions des eigenen Quell-Repos.
+Die Fotos gehen dabei an niemanden sonst. Sie ersetzt die zweite Person nicht: Modelle übersehen auch mal etwas.
+
 ## 5. Foto löschen
 
 - **Normal:** Datei im Quell-Repo per Pull Request löschen (Datei öffnen → „…“ → „Delete file“ → neuer Branch und Pull Request), freigeben, mergen.

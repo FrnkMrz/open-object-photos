@@ -38,6 +38,7 @@ Vor Ort liegt Schnee oder Laub, der Unterflurhydrant ist nicht zu sehen. Eine Ka
 | `packages/redact/`, `site/upload/` | Schwärzen und Bereinigen im Browser; Webseite [Foto bearbeiten](https://frnkmrz.github.io/open-object-photos/upload/) (Einreichen per Pull Request folgt in Phase 3) | Phase 2 ✓ |
 | `packages/publish/`, `template/` | Freigabe-Prüfung über die GitHub-API, Veröffentlichung ohne Geschichte ins öffentliche Repo; Vorlage für das private Quell-Repo | Phase 3a ✓ |
 | Einreichen aus der Webseite | Ein Knopf: Pull Request per GitHub-API mit Fine-grained-Token der einreichenden Person (nur Quell-Repo, im Browser gespeichert); Sammlung für viele Fotos; Notweg über GitHubs Upload-Seite; kein Server | Phase 3b ✓ |
+| `packages/scan/` | Inhaltsprüfung mit offenen ONNX-Modellen (anzüglich, Gesichter, Personen, Kennzeichen): Sperre im Check des Pull Requests und erneut beim Veröffentlichen, Fehlalarm-Freigabe per Prüfvermerk | Phase 7a ✓ |
 | Hydrantenjäger-App | Aufnahme vor Ort mit denselben Modulen (eigenes Repo) | Phase 4 |
 | `apps/builder/` | Webseite: Ordner mit Fotos → fertiges Verzeichnis als ZIP, für eigenen Webspace | Phase 6 |
 
