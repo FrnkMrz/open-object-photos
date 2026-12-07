@@ -78,4 +78,14 @@ describe('Popup auf der Seite', () => {
       expect(html).toContain('<a href="https://openfiremap.org/#19/49.50003/11.30000">Karte</a>');
     }
   });
+
+  it('Foto-Link „Karte“: Popup je Foto, nur einmal im Dokument trotz mehrerer Ansichten', () => {
+    const id = '0123456789abcdef';
+    const html = renderIndexPage(manifest, [{ cell: '1/2', photos: [{ id, kind: 'fire_hydrant', lat: 49.5, lon: 11.3, date: '2026-12-05' }] }], { miniMaps: { [`photo:${id}`]: 'maps/fedcba9876543210.webp' } });
+    expect(html).toContain(`<button type="button" class="mapbtn" popovertarget="pm-${id}">Karte</button>`);
+    expect(html.split(`<div popover id="pm-${id}"`).length - 1).toBe(1);
+    expect(html.split(`popovertarget="pm-${id}">Karte`).length - 1).toBeGreaterThan(1);
+    expect(html).toContain('Blauer Punkt: Aufnahmeort des Fotos');
+    expect(html).not.toContain('<a href="https://openfiremap.org/#19/49.5/11.3">Karte</a>');
+  });
 });

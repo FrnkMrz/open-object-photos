@@ -77,14 +77,36 @@ describe('Startseite des Fotoverzeichnisses', () => {
     // Datum: neuester Tag aufgeklappt
     expect(html).toContain('<details class="g d2" open><summary><b>Sonntag, 6. Dezember 2026</b>');
     // Ort: Gemeinde → Ortsteil, Namen maskiert
-    expect(html).toContain('<b>Neunkirchen am Sand</b> <small>2 Fotos</small>');
+    expect(html).toContain('<b>Neunkirchen am Sand</b> <small class="n n-all">2 Fotos</small><small class="n n-fire_hydrant">2 Fotos</small>');
     expect(html).toContain('<b>&lt;Lauf&gt;</b>');
     // gleiches Objekt: die beiden Hydranten 5 m auseinander
-    expect(html).toContain('<b>Hydrant · Rollhofen (Neunkirchen am Sand)</b> <small>2 Fotos</small> <a href="https://openfiremap.org/#19/49.50003/11.30000">Karte</a></summary>');
+    expect(html).toContain('<b>Hydrant · Rollhofen (Neunkirchen am Sand)</b> <small class="n n-all">2 Fotos</small><small class="n n-fire_hydrant">2 Fotos</small> <a href="https://openfiremap.org/#19/49.50003/11.30000">Karte</a></summary>');
   });
   it('ohne Ortsnamen keine Ansicht „Nach Ort“', () => {
     const html = renderIndexPage(manifest, [{ cell: '1/2', photos: [{ id: 'aa', kind: 'fire_hydrant', lat: 49.5, lon: 11.3, date: '2026-12-05' }] }]);
     expect(html).not.toContain('v-place');
     expect(html).toContain('v-object');
+  });
+
+  it('Art-Filter ohne Skript: nur vorhandene Arten, Fotos und leere Gruppen per CSS ausgeblendet', () => {
+    const cells = [
+      { cell: '1/2', photos: [{ id: 'aa', kind: 'fire_hydrant', lat: 49.5, lon: 11.3, date: '2026-12-05' }, { id: 'ab', kind: 'fire_hydrant', lat: 49.50005, lon: 11.3, date: '2026-12-06' }] },
+      { cell: '1/3', photos: [{ id: 'bb', kind: 'water_tank', lat: 49.6, lon: 11.4, date: '2025-07-01' }] }
+    ];
+    const html = renderIndexPage(manifest, cells);
+    expect(html).not.toMatch(/<script/);
+    expect(html).toContain('<input class="vr" type="radio" name="kind" id="k-all" checked><label class="vl" for="k-all">Alle (3)</label>');
+    expect(html).toContain('<label class="vl" for="k-fire_hydrant">Hydrant (2)</label>');
+    expect(html).toContain('<label class="vl" for="k-water_tank">Zisterne (1)</label>');
+    expect(html).not.toContain('k-defibrillator');
+    expect(html).toContain('<li class="p k-water_tank">');
+    expect(html).toContain('#k-water_tank:checked~.view li.p:not(.k-water_tank),#k-water_tank:checked~.view details.g:not(:has(li.k-water_tank)){display:none}');
+    // Anzahl je Art: Jahr 2026 hat 2 Hydranten, keine Zisterne
+    expect(html).toMatch(/<b>2026<\/b> <small class="n n-all">2 Fotos<\/small><small class="n n-fire_hydrant">2 Fotos<\/small><\/summary>/);
+  });
+  it('nur eine Art: kein Art-Filter', () => {
+    const html = renderIndexPage(manifest, [{ cell: '1/2', photos: [{ id: 'aa', kind: 'fire_hydrant', lat: 49.5, lon: 11.3, date: '2026-12-05' }] }]);
+    expect(html).not.toContain('name="kind"');
+    expect(html).toContain('.view .n-all{display:inline}');
   });
 });
