@@ -4,7 +4,7 @@ import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { buildDirectory } from '../packages/builder/build.js';
 import { cellKey, cellOf } from '../packages/core/geo.js';
-import { compassLabelDe, parseCellIndex, parseManifest, PhotoReader } from '../packages/reader/index.js';
+import { compassLabelDe, MAX_PHOTOS_SHOWN, parseCellIndex, parseManifest, PhotoReader } from '../packages/reader/index.js';
 import { gpsJpeg } from './helpers.js';
 
 const BASE = 'https://wehr.example.org/fotos/';
@@ -136,6 +136,47 @@ describe('PhotoReader', () => {
     const withTest = new PhotoReader({ registryUrl, fetch: diskFetch({ [registryUrl]: registry }), includeTest: true });
     await withTest.loadManifestsFor(bounds);
     expect(withTest.hasPhotosNear(P)).toBe(true);
+  });
+
+  it('Registry: Gebiet freiwillig (ohne bbox immer laden), ungültiges Gebiet verwirft den Eintrag', async () => {
+    const registryUrl = 'https://registry.example.org/publishers.json';
+    const registry = {
+      format: 'open-object-photos-registry/1',
+      publishers: [
+        { name: 'FF Test ohne Gebiet', url: BASE },
+        { name: 'Kaputt', url: 'https://kaputt.example.org/', bbox: [1, 2, 3] }
+      ]
+    };
+    const fetch = diskFetch({ [registryUrl]: registry });
+    const reader = new PhotoReader({ registryUrl, fetch });
+    await reader.loadManifestsFor([0, 0, 1, 1]); // weit weg: Manifest trotzdem geladen
+    expect(fetch.urls).toEqual([registryUrl, `${BASE}manifest.json`]);
+    expect(reader.hasPhotosNear(P)).toBe(true);
+    expect(reader.publishers.map((p) => p.name)).toEqual(['FF Test ohne Gebiet']);
+  });
+
+  it('mehrere Verzeichnisse am selben Objekt: zusammen, neueste zuerst, begrenzt', async () => {
+    const key = cellKey(cellOf(P.lat, P.lon));
+    const dirA = 'https://a.example.org/';
+    const dirB = 'https://b.example.org/';
+    const man = (publisher) => ({
+      format: 'open-object-photos/1', publisher, contact: 'x@example.org', license: 'CC0-1.0', zoom: 18,
+      bbox: [P.lon, P.lat, P.lon, P.lat], cells: { [key]: { fire_hydrant: 2 } }
+    });
+    const photo = (id, date, m) => ({ id: id.padEnd(16, '0'), kind: 'fire_hydrant', lat: P.lat + north(m), lon: P.lon, date, w: 10, h: 10 });
+    const fetch = diskFetch({
+      [`${dirA}manifest.json`]: man('FF A'),
+      [`${dirB}manifest.json`]: man('FF B'),
+      [`${dirA}z18/${key}/index.json`]: { cell: key, photos: [photo('a1', '2024-05-01', 1), photo('a2', '2026-11-01', 8)] },
+      [`${dirB}z18/${key}/index.json`]: { cell: key, photos: [photo('b1', '2026-11-01', 2), photo('b2', null, 0)] }
+    });
+    const reader = new PhotoReader({ publishers: [{ name: 'A', url: dirA, bbox: bounds }, { name: 'B', url: dirB }], fetch });
+    await reader.loadManifestsFor(bounds);
+    const near = await reader.photosNear({ ...P, kind: 'fire_hydrant', fetchRadiusM: 0 });
+    expect(near.map((p) => p.id.slice(0, 2))).toEqual(['b2', 'a1', 'b1', 'a2']);
+    const newest = await reader.photosNear({ ...P, kind: 'fire_hydrant', order: 'newest', limit: 3, fetchRadiusM: 0 });
+    expect(newest.map((p) => `${p.id.slice(0, 2)} ${p.publisher}`)).toEqual(['b1 FF B', 'a2 FF A', 'a1 FF A']);
+    expect(MAX_PHOTOS_SHOWN).toBe(6);
   });
 
   it('ein defektes Verzeichnis stört die anderen nicht', async () => {

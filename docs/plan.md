@@ -283,7 +283,14 @@ Cloudflare R2, Amazon S3 o. Ä. gehen ebenso (Konto beim Anbieter, CORS einstell
 
 ### 6.5 Registry
 
-Damit Apps ein Verzeichnis finden, wird es einmal in `registry/publishers.json` im Projekt eingetragen (Name, Adresse, Gebiet), per Issue oder Pull Request. Geprüft wird einmal je Wehr (Adresse erreichbar, Manifest gültig, Kontakt plausibel), nicht je Foto.
+Damit Apps ein Verzeichnis finden, wird es einmal in `registry/publishers.json` im Projekt eingetragen (Name, Adresse, optional Gebiet), per Issue oder Pull Request. Geprüft wird einmal je Wehr (Adresse erreichbar, Manifest gültig, Kontakt plausibel), nicht je Foto.
+
+**Gebiet und Überschneidungen** (Entscheidung 07.12.2026):
+
+- Das Gebiet (`bbox`) im Register ist nur ein Vorfilter, keine Zuständigkeit. Jede Wehr darf überall fotografieren; Gebiete dürfen sich überschneiden.
+- Es ist freiwillig. Fehlt es, lädt der Reader das Manifest des Verzeichnisses einmal je Sitzung, egal wo die Karte steht (wenige KB); das tatsächliche Gebiet steht im Manifest und wächst bei jeder Veröffentlichung von selbst mit. Ein festes Gebiet lohnt erst bei sehr vielen Verzeichnissen.
+- Übergang: Ältere Reader (z. B. die Kopie in OpenFireMap bis zu ihrer Aktualisierung) verlangen das Gebiet. Darum steht bei Rollhofen vorerst `[-180, -90, 180, 90]` (= überall), das wirkt in alten und neuen Readern gleich.
+- Mehrere Verzeichnisse am selben Objekt: Der Reader legt die Fotos zusammen, jedes mit Herausgeber, Lizenz und Kontakt; Meldungen gehen an die jeweilige Wehr. `MAX_PHOTOS_PER_OBJECT` (3, Wachen 5) gilt je Verzeichnis. Apps zeigen über alle Verzeichnisse höchstens `MAX_PHOTOS_SHOWN` (6), neueste zuerst (`photosNear({ order: 'newest', limit })`). Doppelte Fotos verschiedener Wehren werden nicht erkannt, erst bei Bedarf.
 
 ### 6.6 Grenzen
 

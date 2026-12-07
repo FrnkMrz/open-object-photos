@@ -111,14 +111,19 @@ async function fileKeys(file) {
   return { sha, fingerprint: sourceFingerprint(info), hasGps: info.hasGps };
 }
 
-// Veröffentlichte Fotos am Objekt zählen: öffentliche Registry neben dieser Seite, Verzeichnisse auf GitHub Pages
+// Veröffentlichte Fotos am Objekt zählen (nur im eigenen Verzeichnis): öffentliche Registry neben dieser Seite, Verzeichnisse auf GitHub Pages
 let reader = null;
 async function publishedAt({ lat, lon, kind }) {
   reader ??= new PhotoReader({ registryUrl: new URL('../registry/publishers.json', location.href).href });
   const d = 0.002; // ≈ 200 m: Manifeste rund um die Position
   await reader.loadManifestsFor([lon - d, lat - d, lon + d, lat + d]);
   if (!reader.hasPhotosNear({ lat, lon, kind })) return 0;
-  return (await reader.photosNear({ lat, lon, kind, radiusM: DEFAULT_MATCH_RADIUS_M })).length;
+  // Die Grenze je Objekt gilt je Verzeichnis: Fotos anderer Wehren am selben Objekt zählen nicht mit.
+  // Eigenes Verzeichnis nur bekannt, wenn die Seite über den Knopf der Startseite geöffnet wurde; sonst (auch bei
+  // abweichendem öffentlichem Repo oder eigenem Hosting) alle zählen: lieber zu streng als die Grenze umgehen.
+  const own = linkedDirectory(currentRepo());
+  const photos = await reader.photosNear({ lat, lon, kind, radiusM: DEFAULT_MATCH_RADIUS_M });
+  return photos.filter((p) => !own || p.imageUrl.startsWith(own)).length;
 }
 
 const repoFromLink = parseRepo(new URLSearchParams(location.search).get('repo') ?? '');
@@ -142,15 +147,21 @@ const backFromLink = (() => {
   }
 })();
 if (backFromLink && repoFromLink) store.set(BACK_KEY, JSON.stringify({ repo: repoFromLink, url: backFromLink }));
-function backUrl(repo) {
+/** Adresse des eigenen Verzeichnisses, nur wenn sie aus dem Link seiner Startseite stammt (dort steht die echte). */
+function linkedDirectory(repo) {
   if (!repo) return null;
   try {
     const saved = JSON.parse(store.get(BACK_KEY) ?? 'null');
     if (saved?.repo === repo && /^https:\/\//.test(saved.url)) return saved.url;
   } catch {
-    /* kaputter Eintrag: Standard nehmen */
+    /* kaputter Eintrag */
   }
-  return `https://${repo.split('/')[0].toLowerCase()}.github.io/fotos/`;
+  return null;
+}
+/** Rückweg: bekannte Adresse, sonst geraten (nur für den Link, nie als Nachweis, welches Verzeichnis das eigene ist). */
+function backUrl(repo) {
+  if (!repo) return null;
+  return linkedDirectory(repo) ?? `https://${repo.split('/')[0].toLowerCase()}.github.io/fotos/`;
 }
 function showBackLink() {
   const url = backUrl(currentRepo());
