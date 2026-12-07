@@ -103,8 +103,9 @@ try {
   const { manifest, photoCount, cellCount, duplicates, published } = await buildDirectory({ sourceDir, outDir, log: (m) => console.log(m), allowEmpty: true, addedAt });
   reportDuplicates(duplicates);
   await writeFile(path.join(outDir, '.nojekyll'), '');
+  let places = null;
   try {
-    const places = await buildPlaces({ published, previous: previousPlaces, log });
+    places = await buildPlaces({ published, previous: previousPlaces, log });
     await writeFile(path.join(outDir, 'places.json'), JSON.stringify(places) + '\n');
   } catch (e) {
     console.log(`::warning::Ortsnamen nicht geschrieben (${e.message}); die Fotos werden trotzdem veröffentlicht.`);
@@ -112,7 +113,8 @@ try {
   await writeFile(
     path.join(outDir, 'index.html'),
     renderIndexPage(manifest, await readCells(outDir, manifest), {
-      uploadUrl: uploadLink(repo, pagesUrl(publicRepo))
+      uploadUrl: uploadLink(repo, pagesUrl(publicRepo)),
+      places
     })
   );
   await writeFile(

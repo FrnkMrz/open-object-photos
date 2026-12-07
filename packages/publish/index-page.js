@@ -1,10 +1,16 @@
 /**
  * Startseite des öffentlichen Fotoverzeichnisses (index.html): Herausgeber, Lizenz, Stand und alle Fotos als
  * Vorschaubilder. Ohne Skript und ohne fremde Hosts; die Daten selbst bleiben manifest.json und z18/…/index.json.
+ *
+ * Die Fotos stehen in aufklappbaren Gruppen: nach Datum, nach Ort (Ortsnamen aus places.json, siehe places.js) und
+ * „am selben Objekt“. Umgeschaltet wird ohne Skript über Optionsfelder und CSS; geschlossene Gruppen und nicht
+ * gewählte Ansichten laden keine Vorschaubilder (loading=lazy, nicht angezeigt). Gruppiert wird wie auf der Seite
+ * „Meine Fotos“ (redact/grouping.js).
  */
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { KIND_LABELS_DE } from '../redact/core.js';
+import { firstPath, groupByDate, groupByPlace, groupBySameObject } from '../redact/grouping.js';
 
 const esc = (s) =>
   String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -57,12 +63,25 @@ export async function readCells(outDir, manifest) {
   return cells;
 }
 
+/** Gruppen als verschachtelte <details>; aufgeklappt ist der erste Pfad (z. B. neuester Tag). */
+function renderGroups(groups, itemHtml) {
+  const open = new Set(firstPath(groups));
+  const one = (g, depth) =>
+    `<details class="g d${Math.min(depth, 2)}"${open.has(g.id) ? ' open' : ''}><summary><b>${esc(g.label)}</b> <small>${g.count} ${g.count === 1 ? 'Foto' : 'Fotos'}</small>` +
+    (g.pos ? ` <a href="${esc(`https://openfiremap.org/#19/${g.pos.lat.toFixed(5)}/${g.pos.lon.toFixed(5)}`)}">Karte</a>` : '') +
+    `</summary>\n` +
+    (g.children ? g.children.map((c) => one(c, depth + 1)).join('\n') : `<ul>\n${g.items.map(itemHtml).join('\n')}\n</ul>`) +
+    `\n</details>`;
+  return groups.map((g) => one(g, 0)).join('\n');
+}
+
 /**
  * @param {object} manifest
  * @param {Array<{cell:string, photos:Array<{id:string, kind:string, lat:number, lon:number, date?:string, w?:number, h?:number}>}>} cells
- * @param {{ uploadUrl?: string }} [o]  Link zum Hochladen (ohne: kein Link)
+ * @param {{ uploadUrl?: string, places?: { cells?: object } }} [o]  Link zum Hochladen (ohne: kein Link);
+ *   places: Inhalt von places.json (ohne oder leer: keine Ansicht „Nach Ort“)
  */
-export function renderIndexPage(manifest, cells, { uploadUrl } = {}) {
+export function renderIndexPage(manifest, cells, { uploadUrl, places } = {}) {
   const photos = cells
     .flatMap(({ cell, photos: list }) => list.map((p) => ({ ...p, cell })))
     .sort((a, b) => String(b.date ?? '').localeCompare(String(a.date ?? '')) || a.id.localeCompare(b.id));
@@ -73,17 +92,34 @@ export function renderIndexPage(manifest, cells, { uploadUrl } = {}) {
     .join(', ');
   const z = manifest.zoom;
   const legal = legalLinks(manifest);
-  const items = photos
-    .map((p) => {
-      const base = `z${z}/${p.cell}/${p.id}`;
-      const label = KIND_LABELS_DE[p.kind] ?? p.kind;
-      const map = `https://openfiremap.org/#19/${p.lat}/${p.lon}`;
-      return (
-        `<li><a href="${esc(base)}.jpg"><img src="${esc(base)}.thumb.webp" alt="${esc(label)}${p.date ? `, ${esc(p.date)}` : ''}" loading="lazy"></a>` +
-        `<span>${esc(label)}${p.date ? ` · ${esc(p.date)}` : ''} · <a href="${esc(map)}">Karte</a></span></li>`
-      );
-    })
-    .join('\n');
+  const item = (p) => {
+    const base = `z${z}/${p.cell}/${p.id}`;
+    const label = KIND_LABELS_DE[p.kind] ?? p.kind;
+    const map = `https://openfiremap.org/#19/${p.lat}/${p.lon}`;
+    return (
+      `<li><a href="${esc(base)}.jpg"><img src="${esc(base)}.thumb.webp" alt="${esc(label)}${p.date ? `, ${esc(p.date)}` : ''}" loading="lazy"></a>` +
+      `<span>${esc(label)}${p.date ? ` · ${esc(p.date)}` : ''} · <a href="${esc(map)}">Karte</a></span></li>`
+    );
+  };
+  // Für die Gruppierung: Fotos über ihre Kennung zuordnen, Position aus dem Zellindex, Ortsnamen je Zelle
+  const lookup = {
+    cells: places?.cells && typeof places.cells === 'object' ? places.cells : {},
+    files: Object.fromEntries(photos.map((p) => [p.id, { cell: p.cell, lat: p.lat, lon: p.lon }]))
+  };
+  const grouped = photos.map((p) => ({ ...p, sha: p.id, state: 'published' }));
+  const views = [
+    ['date', 'Nach Datum', groupByDate(grouped)],
+    ...(Object.keys(lookup.cells).length ? [['place', 'Nach Ort', groupByPlace(grouped, lookup)]] : []),
+    ['object', 'Am selben Objekt', groupBySameObject(grouped, lookup)],
+    ['all', 'Alle', null]
+  ];
+  const switcher =
+    // Optionsfelder direkt vor den Ansichten (Geschwister, für den Selektor „:checked ~ Ansicht“)
+    `<p class="views-title">Ordnen:</p>\n` +
+    views.map(([k, label], i) => `<input class="vr" type="radio" name="view" id="v-${k}"${i === 0 ? ' checked' : ''}><label class="vl" for="v-${k}">${label}</label>`).join('') +
+    `\n` +
+    views.map(([k, , groups]) => `<section class="view v-${k}">\n${groups ? renderGroups(groups, item) : `<ul>\n${photos.map(item).join('\n')}\n</ul>`}\n</section>`).join('\n');
+  const viewCss = views.map(([k]) => `#v-${k}:checked~.v-${k}`).join(',');
   return `<!DOCTYPE html>
 <html lang="de">
 <head>
@@ -104,6 +140,18 @@ a{color:#1d4ed8}
 footer{margin:2rem 0 1rem;padding-top:1rem;border-top:1px solid #cbd5e1;font-size:.875rem;color:#475569}
 .upload a{display:inline-block;padding:.5rem 1rem;border-radius:6px;background:#b91c1c;color:#fff;text-decoration:none;font-weight:600}
 .upload a:hover{background:#991b1b}
+.views-title{margin:1.5rem 0 .5rem;font-weight:600}
+.vr{position:absolute;opacity:0;pointer-events:none}
+.vl{display:inline-block;margin:0 .5rem .5rem 0;padding:.4rem .8rem;border:1px solid #94a3b8;border-radius:6px;cursor:pointer;font-weight:600}
+.vr:checked+.vl{background:#b91c1c;border-color:#b91c1c;color:#fff}
+.vr:focus-visible+.vl{outline:2px solid #1d4ed8;outline-offset:2px}
+.view{display:none}
+${viewCss}{display:block}
+details.g{border:1px solid #cbd5e1;border-radius:6px;margin:.5rem 0;padding:0 .75rem}
+details.g details.g{margin-left:.25rem}
+details.g summary{cursor:pointer;padding:.5rem 0}
+details.g small{color:#475569;margin-left:.5rem}
+details.g>ul{margin:.25rem 0 .75rem}
 </style>
 </head>
 <body>
@@ -116,7 +164,7 @@ ${/^https:\/\//.test(uploadUrl ?? '') ? `<p class="upload"><a href="${esc(upload
 <dt>Meldungen</dt><dd>${contactLink(manifest.contact)}${legal ? ` · ${legal}` : ''}</dd>
 <dt>Daten</dt><dd><a href="manifest.json">manifest.json</a> · Format <a href="https://github.com/FrnkMrz/open-object-photos">open-object-photos</a></dd>
 </dl>
-${photos.length ? `<ul>\n${items}\n</ul>` : '<p>Noch keine Fotos veröffentlicht.</p>'}
+${photos.length ? switcher : '<p>Noch keine Fotos veröffentlicht.</p>'}
 <footer>${esc(manifest.publisher)} · Gehostet bei GitHub Pages${legal ? ` · ${legal}` : ''}</footer>
 </body>
 </html>

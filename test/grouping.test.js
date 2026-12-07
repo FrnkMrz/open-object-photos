@@ -39,13 +39,13 @@ describe('groupByPlace', () => {
     const ps = [at('1/1'), at('1/1'), at('1/2'), at('2/2'), photo({ state: 'pending' }), photo({})];
     const g = groupByPlace(ps, places);
     expect(g.map((x) => [x.label, x.count])).toEqual([
-      ['Lauf an der Pegnitz', 1],
       ['Neunkirchen am Sand', 3],
+      ['Lauf an der Pegnitz', 1],
       ['Wartet auf Freigabe – Ort folgt nach der Veröffentlichung', 1],
       ['Ort noch nicht ermittelt', 1]
     ]);
-    expect(g[0].items).toHaveLength(1);
-    expect(g[1].children.map((x) => [x.label, x.count])).toEqual([
+    expect(g[1].items).toHaveLength(1);
+    expect(g[0].children.map((x) => [x.label, x.count])).toEqual([
       ['Rollhofen', 2],
       ['Speikern', 1]
     ]);

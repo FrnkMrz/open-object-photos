@@ -62,4 +62,29 @@ describe('Startseite des Fotoverzeichnisses', () => {
     expect(renderIndexPage(manifest, [])).not.toContain('Neue Fotos hochladen');
     expect(renderIndexPage(manifest, [], { uploadUrl: 'javascript:x' })).not.toContain('Neue Fotos hochladen');
   });
+
+  it('ordnet nach Datum, Ort und Objekt, umschaltbar ohne Skript', () => {
+    const cells = [
+      { cell: '1/2', photos: [{ id: 'aa', kind: 'fire_hydrant', lat: 49.5, lon: 11.3, date: '2026-12-05' }, { id: 'ab', kind: 'fire_hydrant', lat: 49.50005, lon: 11.3, date: '2026-12-06' }] },
+      { cell: '1/3', photos: [{ id: 'bb', kind: 'suction_point', lat: 49.6, lon: 11.4, date: '2025-07-01' }] }
+    ];
+    const places = { cells: { '1/2': { country: 'Deutschland', municipality: 'Neunkirchen am Sand', locality: 'Rollhofen' }, '1/3': { country: 'Deutschland', municipality: '<Lauf>' } } };
+    const html = renderIndexPage(manifest, cells, { places });
+    expect(html).not.toMatch(/<script/);
+    for (const v of ['date', 'place', 'object', 'all']) expect(html).toContain(`<section class="view v-${v}">`);
+    expect(html).toContain('<input class="vr" type="radio" name="view" id="v-date" checked>');
+    expect(html).toContain('#v-date:checked~.v-date,#v-place:checked~.v-place');
+    // Datum: neuester Tag aufgeklappt
+    expect(html).toContain('<details class="g d2" open><summary><b>Sonntag, 6. Dezember 2026</b>');
+    // Ort: Gemeinde → Ortsteil, Namen maskiert
+    expect(html).toContain('<b>Neunkirchen am Sand</b> <small>2 Fotos</small>');
+    expect(html).toContain('<b>&lt;Lauf&gt;</b>');
+    // gleiches Objekt: die beiden Hydranten 5 m auseinander
+    expect(html).toContain('<b>Hydrant · Rollhofen (Neunkirchen am Sand)</b> <small>2 Fotos</small> <a href="https://openfiremap.org/#19/49.50003/11.30000">Karte</a></summary>');
+  });
+  it('ohne Ortsnamen keine Ansicht „Nach Ort“', () => {
+    const html = renderIndexPage(manifest, [{ cell: '1/2', photos: [{ id: 'aa', kind: 'fire_hydrant', lat: 49.5, lon: 11.3, date: '2026-12-05' }] }]);
+    expect(html).not.toContain('v-place');
+    expect(html).toContain('v-object');
+  });
 });
