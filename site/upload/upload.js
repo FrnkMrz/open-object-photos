@@ -124,6 +124,7 @@ const repoFromLink = parseRepo(new URLSearchParams(location.search).get('repo') 
 // Repo aus dem Link gleich merken: Wer die Seite später ohne ?repo öffnet (Lesezeichen, Home-Bildschirm), hat es trotzdem
 if (repoFromLink) store.set(REPO_KEY, repoFromLink);
 $('repo').value = repoFromLink ?? parseRepo(store.get(REPO_KEY) ?? '') ?? '';
+if (parseRepo($('repo').value)) $('manage-link').href = `../manage/?repo=${encodeURIComponent(parseRepo($('repo').value))}`;
 state.token = parseToken(store.get(TOKEN_KEY) ?? '');
 
 const currentRepo = () => parseRepo($('repo').value);

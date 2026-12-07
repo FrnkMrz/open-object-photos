@@ -97,7 +97,11 @@ Niemand gibt eigene Fotos frei. Ausnahmen stehen befristet in `reviewers.json` (
 
 ## 5. Foto löschen
 
-- **Normal:** Datei im Quell-Repo per Pull Request löschen (Datei öffnen → „…“ → „Delete file“ → neuer Branch und Pull Request), freigeben, mergen.
+- **Normal:** Auf der Seite **„Meine Fotos“** (`https://frnkmrz.github.io/open-object-photos/manage/`, Link auch oben auf der
+  Bearbeiten-Seite) stehen alle Fotos des Quell-Repos mit Vorschau, Art, Datum und Link zur Karte. Fotos ankreuzen,
+  „Löschen“, bestätigen. Das ist ein Commit direkt auf `main`, ohne Pull Request und ohne zweite Person: Wegnehmen braucht
+  keine Freigabe. Gleicher Token wie beim Einreichen („Contents: Read and write“).
+  Ohne die Seite geht es auch bei GitHub: Datei öffnen → „…“ → „Delete file“ → Commit.
   Nach dem nächsten Lauf ist das Foto aus dem öffentlichen Verzeichnis und dessen Geschichte entfernt. Im privaten Quell-Repo bleibt es in der Geschichte.
 - **Dringend** (z. B. trotz Schwärzen ein Gesicht oder Kennzeichen erkennbar): wie oben löschen, **zusätzlich**
   beim GitHub-Support die Entfernung aus dem öffentlichen Repo beantragen („Remove sensitive data“, mit Repo-Name).
