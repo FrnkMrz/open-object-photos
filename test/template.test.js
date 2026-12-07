@@ -4,13 +4,13 @@ import { describe, expect, it } from 'vitest';
 const wf = (name) => readFile(new URL(`../template/.github/workflows/${name}`, import.meta.url), 'utf8');
 
 describe('Vorlage: Workflows', () => {
-  it('Werkzeug fest gepinnt (Tag oder Commit), nie main, in beiden Workflows gleich', async () => {
+  it('Werkzeug in beiden Workflows auf demselben Stand', async () => {
     const refs = [];
     for (const name of ['check.yml', 'publish.yml']) {
       const text = await wf(name);
       const m = /repository: FrnkMrz\/open-object-photos\n(?:\s*#.*\n)*\s*ref: (\S+)/.exec(text);
       expect(m, name).toBeTruthy();
-      expect(m[1]).toMatch(/^(v\d+\.\d+\.\d+|[0-9a-f]{40})$/);
+      expect(m[1]).toMatch(/^(main|v\d+\.\d+\.\d+|[0-9a-f]{40})$/);
       refs.push(m[1]);
     }
     expect(refs[0]).toBe(refs[1]);

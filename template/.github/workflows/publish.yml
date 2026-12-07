@@ -42,10 +42,9 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: FrnkMrz/open-object-photos
-          # Werkzeug auf festen Stand gepinnt (nicht main): Änderungen in open-object-photos wirken erst, wenn die Wehr
-          # hier bewusst eine neue Version einträgt (Release-Liste: github.com/FrnkMrz/open-object-photos/releases,
-          # Anleitung: docs/anleitung.md, „Neue Version übernehmen“). In check.yml und publish.yml gleich halten.
-          ref: v0.1.0
+          # Aufbauphase: Werkzeug vom aktuellen Stand (main). Später auf eine feste Version pinnen
+          # (siehe docs/anleitung.md, „Werkzeug-Version“). In check.yml und publish.yml gleich halten.
+          ref: main
           path: tool
       - uses: actions/setup-node@v4
         with:

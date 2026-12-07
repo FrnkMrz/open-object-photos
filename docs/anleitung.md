@@ -174,21 +174,15 @@ Veröffentlicht wird nur das zuerst eingereichte Foto, das spätere nicht.
 Der Lauf und die Prüfung im Pull Request zeigen dazu eine Warnung „Doppeltes Foto“ an der Datei.
 Das spätere Foto danach wie unter „Foto löschen“ aus dem Quell-Repo entfernen, damit es nicht liegen bleibt.
 
-## Neue Version des Werkzeugs übernehmen
+## Werkzeug-Version
 
-Die Workflows `check.yml` und `publish.yml` im Quell-Repo laden das Werkzeug von `FrnkMrz/open-object-photos` auf
-einem **festen Stand** (`ref: v0.1.0`), nicht von `main`. So wirkt eine Änderung dort erst, wenn die Wehr sie übernimmt,
-und niemand kann über `main` Code in einen Lauf bringen, der den Deploy-Schlüssel (`FOTOS_DEPLOY_KEY`) sieht.
+Die Workflows `check.yml` und `publish.yml` im Quell-Repo laden das Werkzeug von `FrnkMrz/open-object-photos`. In der
+Aufbauphase vom aktuellen Stand (`ref: main`): Jede Änderung dort wirkt beim nächsten Lauf aller Wehren, auch im Lauf
+„Veröffentlichen“, der den Deploy-Schlüssel (`FOTOS_DEPLOY_KEY`) sieht.
 
-1. Unter https://github.com/FrnkMrz/open-object-photos/releases die neue Version und ihre Hinweise lesen
-   (Änderungen an `reviewers.json` oder den Workflows stehen dort).
-2. Im Quell-Repo einen Pull Request: in **beiden** Workflows `ref: v0.1.0` durch die neue Version ersetzen, bei
-   Änderungen an der Vorlage (`template/.github/workflows/`) die Dateien insgesamt übernehmen.
-3. Check „Fotos prüfen“ abwarten, mergen. „Veröffentlichen“ läuft danach mit der neuen Version; scheitert er, den
-   Pull Request rückgängig machen („Revert“).
-
-Strenger: statt des Tags die Commit-Kennung (40 Zeichen) des Tags eintragen, mit dem Tag als Kommentar dahinter.
-Dann kann auch ein nachträglich verschobener Tag nichts ändern.
+Später, wenn sich das Werkzeug kaum noch ändert, wird es fest gepinnt: in **beiden** Workflows `ref: main` durch eine
+Commit-Kennung (40 Zeichen) ersetzen, per Pull Request im Quell-Repo. Eine neue Version übernimmt die Wehr dann
+bewusst auf dieselbe Weise; scheitert „Veröffentlichen“ danach, den Pull Request rückgängig machen („Revert“).
 
 ## Ungeschwärzte Altstände im Quell-Repo (Datenschutz)
 

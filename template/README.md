@@ -84,8 +84,8 @@ Lauf alles neu (dauert länger, Ergebnis gleich). Leeren: Reiter „Actions“ �
 
 ### Werkzeug-Version
 
-`check.yml` und `publish.yml` laden das Werkzeug `FrnkMrz/open-object-photos` auf einem festen Stand (`ref: v…`),
-nicht von `main`. Eine neue Version übernimmt die Wehr bewusst, siehe Anleitung „Neue Version übernehmen“.
+`check.yml` und `publish.yml` laden das Werkzeug `FrnkMrz/open-object-photos` in der Aufbauphase vom aktuellen
+Stand (`ref: main`). Später lässt es sich auf einen festen Stand pinnen, siehe Anleitung „Werkzeug-Version“.
 
 ## Einrichtung
 
