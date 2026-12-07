@@ -77,7 +77,7 @@ export function placeLabel(pl) {
 }
 
 /**
- * Land → Gemeinde → Ortsteil. Gibt es nur ein Land, entfällt die Länder-Ebene. Hat eine Gemeinde nur einen
+ * Land → Gemeinde → Ortsteil, jeweils meiste Fotos zuerst. Gibt es nur ein Land, entfällt die Länder-Ebene. Hat eine Gemeinde nur einen
  * Ortsteil (oder keinen), stehen die Fotos direkt unter ihr. Fotos ohne bekannten Ort am Ende.
  */
 export function groupByPlace(photos, places) {
@@ -95,7 +95,8 @@ export function groupByPlace(photos, places) {
     const muni = bucket(c.munis, placeName(pl), () => new Map());
     bucket(muni, pl.municipality && pl.locality ? pl.locality : '', () => []).push(p);
   }
-  const byLabel = (a, b) => collator.compare(a.label, b.label);
+  // Meiste Fotos zuerst (der eigene Ort steht oben und ist aufgeklappt), bei Gleichstand alphabetisch
+  const byLabel = (a, b) => b.count - a.count || collator.compare(a.label, b.label);
   const countryNodes = [...countries].map(([cc, c]) => {
     const munis = [...c.munis].map(([name, locs]) => {
       const id = `p:${cc}/${name}`;
@@ -148,7 +149,10 @@ export function groupBySameObject(photos, places, maxM = SAME_OBJECT_M) {
     const where = placeLabel(first.loc.place);
     // id aus Art und dem kleinsten Blob der Gruppe: bleibt beim Neuzeichnen gleich
     const key = list.map((x) => x.p.sha).sort()[0];
-    groups.push(leaf(`o:${first.p.kind}:${key}`, `${KIND_LABELS_DE[first.p.kind] ?? first.p.kind}${where ? ` · ${where}` : ''}`, list.map((x) => x.p)));
+    const g = leaf(`o:${first.p.kind}:${key}`, `${KIND_LABELS_DE[first.p.kind] ?? first.p.kind}${where ? ` · ${where}` : ''}`, list.map((x) => x.p));
+    // Mittelpunkt der Gruppe (für einen Kartenlink: Gruppen am selben Ort heißen sonst gleich)
+    g.pos = { lat: list.reduce((s, x) => s + x.loc.lat, 0) / list.length, lon: list.reduce((s, x) => s + x.loc.lon, 0) / list.length };
+    groups.push(g);
   }
   groups.sort((a, b) => b.count - a.count || collator.compare(a.label, b.label));
   const out = groups;
