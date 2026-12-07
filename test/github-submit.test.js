@@ -81,7 +81,7 @@ describe('Hilfen', () => {
 describe('submitPhotos', () => {
   it('lädt alle Dateien hoch, ein Commit im Ordner der Art, neuer Zweig, Pull Request', async () => {
     const fetch = fakeGitHub();
-    const r = await submitPhotos({ rightsConfirmed: true, token: TOKEN, repo: REPO, now: NOW, fetch, files: [photo('fire_hydrant', 'fire_hydrant-x.jpg'), photo('suction_point', 'suction_point-y.jpg')] });
+    const r = await submitPhotos({ rightsConfirmed: true, via: 'die Hydrantenjäger-App', token: TOKEN, repo: REPO, now: NOW, fetch, files: [photo('fire_hydrant', 'fire_hydrant-x.jpg'), photo('suction_point', 'suction_point-y.jpg')] });
     expect(r).toMatchObject({ number: 12, url: `https://github.com/${REPO}/pull/12`, added: ['fire_hydrant-x.jpg', 'suction_point-y.jpg'], existing: [] });
     const blobs = fetch.calls.filter((c) => c.path === '/git/blobs');
     expect(blobs.every((c) => c.body.encoding === 'base64' && c.body.content === bytesToBase64(photo('x', 'y').bytes))).toBe(true);
@@ -93,6 +93,7 @@ describe('submitPhotos', () => {
     expect(fetch.calls.find((c) => c.path === '/git/refs').body).toEqual({ ref: `refs/heads/${r.branch}`, sha: 'c'.repeat(40) });
     const pr = fetch.calls.find((c) => c.path === '/pulls').body;
     expect(pr).toMatchObject({ head: r.branch, base: 'main', title: 'Fotos: 1 × Hydrant, 1 × Ansaugpunkt' });
+    expect(pr.body).toContain('Eingereicht über die Hydrantenjäger-App');
     expect(fetch.calls.every((c) => c.auth === `Bearer ${TOKEN}`)).toBe(true);
   });
 
