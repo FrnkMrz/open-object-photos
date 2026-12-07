@@ -15,7 +15,14 @@ import {
   validateBeforeSave,
   githubUploadUrl,
   parseRepo,
-  summarizeBatch
+  summarizeBatch,
+  sourceFingerprint,
+  findDuplicates,
+  countAtObject,
+  objectLimitMessage,
+  KIND_LABELS_DE,
+  KINDS,
+  MAX_PHOTOS_PER_OBJECT
 } from '../packages/redact/core.js';
 import { gpsJpeg, plainJpeg } from './helpers.js';
 
@@ -37,6 +44,8 @@ describe('Quelle auslesen', () => {
     expect(info.lat).toBeCloseTo(49 + 27 / 60 + 14.22 / 3600, 5);
     expect(info.lon).toBeCloseTo(11 + 4 / 60 + 39.18 / 3600, 5);
     expect(info.date).toBe('2027-01-13'); // Aufnahmezeit vor Dateizeit, ohne Uhrzeit
+    expect(info.capturedAt).toBe('2027:01:13 07:00:00'); // nur zum Erkennen doppelter Fotos
+    expect(sourceFingerprint(info)).toBe(`2027:01:13 07:00:00|${info.lat.toFixed(5)}|${info.lon.toFixed(5)}`);
   });
 
   it('ohne GPS oder bei kaputter Datei: keine Position', async () => {
@@ -148,7 +157,7 @@ describe('Sammelmodus', () => {
       { status: 'done', kind: 'fire_hydrant', savedName: 'fire_hydrant-b.jpg' },
       { status: 'sent', kind: 'fire_hydrant', savedName: 'fire_hydrant-c.jpg' }
     ]);
-    expect(s).toMatchObject({ total: 6, done: 3, sent: 1, skipped: 1, open: 1 });
+    expect(s).toMatchObject({ total: 6, done: 3, sent: 1, skipped: 1, duplicate: 0, open: 1 });
     expect(s.byKind).toEqual([
       { kind: 'fire_hydrant', label: 'Hydrant', names: ['fire_hydrant-a.jpg', 'fire_hydrant-b.jpg'] },
       { kind: 'fire_station', label: 'Feuerwache', names: ['fire_station-a.jpg'] }
@@ -157,5 +166,62 @@ describe('Sammelmodus', () => {
 
   it('summarizeBatch ohne gespeicherte Fotos: keine Gruppen', () => {
     expect(summarizeBatch([{ status: 'open' }]).byKind).toEqual([]);
+  });
+});
+
+describe('Arten', () => {
+  it('Ansaugpunkt ist eine Art mit deutschem Namen', () => {
+    expect(KINDS).toContain('suction_point');
+    for (const k of KINDS) {
+      expect(KIND_LABELS_DE[k]).toBeTruthy();
+      expect(MAX_PHOTOS_PER_OBJECT[k]).toBeGreaterThan(0);
+    }
+    expect(KIND_LABELS_DE.suction_point).toBe('Ansaugpunkt');
+  });
+});
+
+describe('Doppelte Fotos', () => {
+  it('ohne Zeitpunkt oder Position kein Fingerabdruck', () => {
+    expect(sourceFingerprint({ capturedAt: null, hasGps: true, lat: 1, lon: 2 })).toBeNull();
+    expect(sourceFingerprint({ capturedAt: '2026:12:07 10:00:00', hasGps: false })).toBeNull();
+  });
+
+  it('erkennt gleiche Datei, gleiches Foto in anderer Form und schon Eingereichtes; das erste bleibt', () => {
+    const items = [
+      { sha: 'a', fingerprint: 'f1' },
+      { sha: 'b', fingerprint: 'f2' },
+      { sha: 'a', fingerprint: 'f1' }, // gleiche Datei zweimal gewählt
+      { sha: 'c', fingerprint: 'f2' }, // dasselbe Foto als JPEG-Kopie
+      { sha: 'd', fingerprint: null },
+      { sha: 'e', fingerprint: 'f9' }, // auf diesem Gerät schon eingereicht
+      { sha: null, fingerprint: null }
+    ];
+    expect(findDuplicates(items, { sha: new Set(['x']), fingerprint: new Set(['f9']) })).toEqual([
+      { index: 2, reason: 'same-file', of: 0 },
+      { index: 3, reason: 'same-photo', of: 1 },
+      { index: 5, reason: 'submitted', of: null }
+    ]);
+    expect(findDuplicates([{ sha: null, fingerprint: null }, { sha: null, fingerprint: null }])).toEqual([]);
+  });
+});
+
+describe('Höchstzahl je Objekt', () => {
+  const at = { lat: 49.548, lon: 11.34, kind: 'fire_hydrant' };
+  it('zählt nur dieselbe Art im Umkreis', () => {
+    const others = [
+      { lat: 49.54805, lon: 11.34, kind: 'fire_hydrant' }, // 6 m
+      { lat: 49.5482, lon: 11.34, kind: 'fire_hydrant' }, // 22 m
+      { lat: 49.5484, lon: 11.34, kind: 'fire_hydrant' }, // 44 m: anderes Objekt
+      { lat: 49.548, lon: 11.34, kind: 'suction_point' }
+    ];
+    expect(countAtObject(at, others)).toBe(2);
+    expect(countAtObject({ ...at, lat: null }, others)).toBe(0);
+  });
+
+  it('meldet erst ab der Höchstzahl, Wachen dürfen mehr', () => {
+    expect(objectLimitMessage('fire_hydrant', 1, 1)).toBeNull();
+    expect(objectLimitMessage('fire_hydrant', 2, 1)).toMatch(/schon 3 Fotos \(2 veröffentlicht, 1 in dieser Sammlung\)/);
+    expect(objectLimitMessage('fire_station', 3, 1)).toBeNull();
+    expect(objectLimitMessage('fire_station', 5, 0)).toMatch(/Mehr als 5/);
   });
 });

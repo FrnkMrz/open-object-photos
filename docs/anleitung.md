@@ -1,6 +1,6 @@
 # Anleitung für Wehren: Fotos aufnehmen, einreichen, freigeben, löschen
 
-Für alle, die Fotos von Hydranten, Defibrillatoren und Feuerwachen beitragen oder freigeben.
+Für alle, die Fotos von Hydranten, Ansaugpunkten, Defibrillatoren und Feuerwachen beitragen oder freigeben.
 Technischer Hintergrund: [plan.md](plan.md), Dateiformat: [format.md](format.md).
 
 ## Was du brauchst
@@ -47,11 +47,12 @@ Am **iPhone** vor Ort am besten „Foto aufnehmen“: Fotos aus der Mediathek, d
 (Einstellung „iPhone-Speicher optimieren“), muss iOS erst herunterladen, und das bleibt bei schwachem Netz hängen.
 
 1. „Foto aufnehmen“ oder „Foto aus Mediathek“.
-2. Art wählen: Hydrant, Defibrillator oder Feuerwache.
+2. Art: Hydrant ist vorgewählt, sonst Ansaugpunkt, Defibrillator oder Feuerwache wählen. Die Art bleibt für die nächsten Fotos.
 3. Position: aus dem Foto (bevorzugt), sonst „Aktuelle Position des Geräts“ direkt am Objekt, sonst von Hand.
    Wählt man auf dem iPhone ein Foto aus der Mediathek, kann iOS den Standort vorher entfernen. Dann Geräteposition vor Ort nehmen.
 4. Schwärzen: Rechtecke über Hausnummern, Kfz-Kennzeichen, Namen, Klingelschilder und Gesichter ziehen. Die Flächen sind deckend schwarz, nicht verwischt.
-5. Checkliste abhaken, **„Foto einreichen“**.
+5. Checkliste: Die Haken sind vorausgefüllt. Trifft etwas nicht zu (z. B. Kennzeichen noch lesbar), erst schwärzen.
+6. **„Foto einreichen“**.
 
 Die Seite bereinigt das Foto und legt es direkt als Pull Request im Quell-Repo an. Danach erscheint „Pull Request #… ansehen“.
 Das eingereichte Foto enthält nur noch Position, Genauigkeit, Blickrichtung und Datum. Kameradaten, Uhrzeit und der
@@ -60,11 +61,18 @@ Originalname sind entfernt. Das Original verlässt das Gerät nie.
 ## 3. Viele Fotos auf einmal (Sammlung)
 
 1. „Mehrere Fotos“ und alle Fotos auf einmal wählen (iPhone: in der Mediathek mehrere antippen, dann oben rechts bestätigen).
-   Oben erscheint die Liste „Sammlung“ mit dem Stand jedes Fotos.
-2. Jedes Foto wie oben bearbeiten, dann **„Übernehmen und weiter“**. Die Art bleibt vom letzten Foto gewählt,
-   die Checkliste musst du bei jedem Foto neu abhaken. Unbrauchbare Fotos „überspringen“.
+   Die Seite prüft alle Fotos kurz und sortiert **doppelte** aus: dieselbe Datei zweimal, dasselbe Foto in anderer Form
+   (gleiche Aufnahmezeit und Position, z. B. HEIC und JPEG-Kopie) und Fotos, die auf diesem Gerät schon eingereicht wurden.
+   Oben erscheint die Liste „Sammlung“ mit dem Stand jedes Fotos. Ein aussortiertes Foto lässt sich dort trotzdem öffnen.
+2. Jedes Foto ansehen, bei Bedarf schwärzen, dann unten in der festen Leiste **„Übernehmen und weiter“**.
+   Art und Haken sind vorausgefüllt, die Position kommt aus dem Foto. Unbrauchbare Fotos „Überspringen“.
    Mit „Foto aufnehmen“ kommen weitere Fotos hinten in die Liste.
-3. Am Ende in der Sammlung **„N Fotos einreichen“**: alle Fotos landen in einem Pull Request.
+3. Am Ende in der Sammlung **„N Fotos einreichen“**: alle Fotos landen in einem Pull Request (ein Commit, die Fotos
+   werden parallel hochgeladen, 25 Fotos dauern so nur wenige Sekunden).
+
+**Höchstens 3 Fotos je Objekt** (Feuerwache: 5). Die Zuordnung läuft nur über GPS: Fotos derselben Art im Umkreis von 30 m
+gelten als dasselbe Objekt. Gezählt werden schon veröffentlichte Fotos und die in dieser Sammlung. Ist die Grenze erreicht,
+nimmt die Seite das Foto nicht an: überspringen oder ein schlechteres Foto vorher aus dem Quell-Repo löschen.
 
 Die Sammlung lebt nur in diesem Browser-Tab: Neu laden oder Schließen leert sie, noch nicht eingereichte Fotos sind dann weg.
 

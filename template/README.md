@@ -16,6 +16,7 @@ Es braucht **zwei Repos**:
 publisher.json              Wer veröffentlicht, Kontakt für Meldungen, Bildlizenz
 reviewers.json              Wer freigeben darf (GitHub-Namen), befristete Ausnahmen
 photos/fire_hydrant/*.jpg   Hydranten
+photos/suction_point/*.jpg  Ansaugpunkte
 photos/defibrillator/*.jpg  Defibrillatoren
 photos/fire_station/*.jpg   Feuerwachen
 ```

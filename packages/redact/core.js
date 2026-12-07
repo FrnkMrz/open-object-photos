@@ -5,12 +5,12 @@
  * Ergebnis ist immer ein JPEG, das checkPhotoMetadata() besteht: nur GPS-Position, Genauigkeit,
  * Blickrichtung, Datum (ohne Uhrzeit) und Ausrichtung = 1. Alles andere aus dem Original fällt weg.
  */
-import { KINDS } from '../core/constants.js';
-import { isValidLatLon } from '../core/geo.js';
+import { DEFAULT_MATCH_RADIUS_M, KINDS, MAX_PHOTOS_PER_OBJECT } from '../core/constants.js';
+import { distanceM, isValidLatLon } from '../core/geo.js';
 import { isHeif, readHeifMetadata } from '../core/heif.js';
 import { buildExifSegment, checkPhotoMetadata, parseJpeg, readJpegMetadata, rewriteJpeg } from '../core/jpeg-exif.js';
 
-export { KINDS };
+export { DEFAULT_MATCH_RADIUS_M, KINDS, MAX_PHOTOS_PER_OBJECT };
 
 /** Längste Kante des veröffentlichten Fotos (Pixel). */
 export const OUTPUT_LONG_EDGE_PX = 1600;
@@ -26,6 +26,7 @@ export const MIN_RECT_PX = 4;
 
 export const KIND_LABELS_DE = Object.freeze({
   fire_hydrant: 'Hydrant',
+  suction_point: 'Ansaugpunkt',
   defibrillator: 'Defibrillator',
   fire_station: 'Feuerwache'
 });
@@ -35,7 +36,7 @@ export const CHECKLIST_DE = Object.freeze([
   { id: 'persons', text: 'Keine erkennbare Person, kein Gesicht' },
   { id: 'plates', text: 'Kein lesbares Kfz-Kennzeichen' },
   { id: 'addresses', text: 'Keine lesbare Hausnummer, kein Name, keine Adresse, kein Klingelschild' },
-  { id: 'object', text: 'Das Objekt (Hydrant, Defibrillator oder Wache) ist zu sehen' }
+  { id: 'object', text: 'Das Objekt (Hydrant, Ansaugpunkt, Defibrillator oder Wache) ist zu sehen' }
 ]);
 
 const TAG_DATETIME = 0x0132;
@@ -62,7 +63,7 @@ export function isoDate(date) {
  * @param {Uint8Array} bytes
  */
 export function extractSourceInfo(bytes) {
-  const empty = { lat: null, lon: null, accuracyM: null, bearingDeg: null, date: null, hasGps: false };
+  const empty = { lat: null, lon: null, accuracyM: null, bearingDeg: null, date: null, capturedAt: null, hasGps: false };
   let meta;
   try {
     meta = isHeif(bytes) ? readHeifMetadata(bytes) : readJpegMetadata(bytes);
@@ -71,6 +72,7 @@ export function extractSourceInfo(bytes) {
   }
   const hasGps = isValidLatLon(meta.lat, meta.lon) && !(meta.lat === 0 && meta.lon === 0);
   const str = (map, tag) => (map?.get(tag)?.type === 2 ? map.get(tag).value : null);
+  const original = str(meta.tiff?.exif, TAG_DATETIME_ORIGINAL);
   const date =
     meta.date ??
     exifDateToIso(str(meta.tiff?.exif, TAG_DATETIME_ORIGINAL)) ??
@@ -81,6 +83,8 @@ export function extractSourceInfo(bytes) {
     accuracyM: hasGps && Number.isFinite(meta.accuracyM) ? meta.accuracyM : null,
     bearingDeg: Number.isFinite(meta.bearingDeg) ? meta.bearingDeg : null,
     date,
+    // Aufnahmezeitpunkt mit Uhrzeit, nur zum Erkennen doppelter Fotos (verlässt den Browser nie)
+    capturedAt: typeof original === 'string' && /^\d{4}:\d{2}:\d{2} \d{2}:\d{2}:\d{2}/.test(original) ? original.slice(0, 19) : null,
     hasGps
   };
 }
@@ -202,9 +206,10 @@ export function parseLatLonText(text) {
 
 /**
  * Sammelmodus: Stand der Liste und bereite (bereinigte, noch nicht eingereichte) Dateien je Art.
- * Status: open = noch zu bearbeiten, done = bereinigt und bereit, sent = eingereicht, skipped = übersprungen.
- * @param {Array<{status:'open'|'done'|'sent'|'skipped', kind?:string|null, savedName?:string|null}>} items
- * @returns {{ total:number, done:number, sent:number, skipped:number, open:number, byKind:Array<{kind:string, label:string, names:string[]}> }}
+ * Status: open = noch zu bearbeiten, done = bereinigt und bereit, sent = eingereicht, skipped = übersprungen,
+ * duplicate = doppelt (beim Auswählen aussortiert).
+ * @param {Array<{status:'open'|'done'|'sent'|'skipped'|'duplicate', kind?:string|null, savedName?:string|null}>} items
+ * @returns {{ total:number, done:number, sent:number, skipped:number, duplicate:number, open:number, byKind:Array<{kind:string, label:string, names:string[]}> }}
  */
 export function summarizeBatch(items) {
   const count = (s) => items.filter((i) => i.status === s).length;
@@ -213,5 +218,61 @@ export function summarizeBatch(items) {
     label: KIND_LABELS_DE[kind],
     names: items.filter((i) => i.status === 'done' && i.kind === kind && i.savedName).map((i) => i.savedName)
   })).filter((g) => g.names.length);
-  return { total: items.length, done: count('done'), sent: count('sent'), skipped: count('skipped'), open: count('open'), byKind };
+  return { total: items.length, done: count('done'), sent: count('sent'), skipped: count('skipped'), duplicate: count('duplicate'), open: count('open'), byKind };
+}
+
+/**
+ * Fingerabdruck eines Originalfotos ohne Bilddaten: Aufnahmezeitpunkt (Sekunde) und Position (≈ 1 m).
+ * Gleich bei demselben Foto in anderer Form (HEIC und JPEG-Kopie, „Bearbeitet“-Kopie aus der Mediathek).
+ * Ohne Zeitpunkt oder Position: null (dann zählt nur die exakte Prüfsumme der Datei).
+ */
+export function sourceFingerprint(info) {
+  if (!info?.capturedAt || !info.hasGps) return null;
+  return `${info.capturedAt}|${info.lat.toFixed(5)}|${info.lon.toFixed(5)}`;
+}
+
+/**
+ * Doppelte Fotos in einer Auswahl erkennen.
+ * @param {Array<{sha:string|null, fingerprint:string|null}>} items  in Auswahlreihenfolge
+ * @param {{sha:Set<string>, fingerprint:Set<string>}} [known]  schon eingereichte (auf diesem Gerät)
+ * @returns {Array<{index:number, reason:'same-file'|'same-photo'|'submitted', of:number|null}>}
+ *   je doppeltem Foto ein Eintrag; das erste Vorkommen bleibt, `of` = Index des ersten (null bei „submitted“)
+ */
+export function findDuplicates(items, known = { sha: new Set(), fingerprint: new Set() }) {
+  const out = [];
+  const seenSha = new Map();
+  const seenFp = new Map();
+  items.forEach((it, index) => {
+    if (it.sha && known.sha.has(it.sha)) return out.push({ index, reason: 'submitted', of: null });
+    if (it.fingerprint && known.fingerprint.has(it.fingerprint)) return out.push({ index, reason: 'submitted', of: null });
+    if (it.sha && seenSha.has(it.sha)) return out.push({ index, reason: 'same-file', of: seenSha.get(it.sha) });
+    if (it.fingerprint && seenFp.has(it.fingerprint)) return out.push({ index, reason: 'same-photo', of: seenFp.get(it.fingerprint) });
+    if (it.sha) seenSha.set(it.sha, index);
+    if (it.fingerprint) seenFp.set(it.fingerprint, index);
+  });
+  return out;
+}
+
+/**
+ * Wie viele Fotos derselben Art liegen schon am selben Objekt (Umkreis radiusM)?
+ * Die Zuordnung läuft nur über GPS: Fotos derselben Art im Umkreis gelten als dasselbe Objekt.
+ * @param {{lat:number, lon:number, kind:string}} at
+ * @param {Array<{lat:number, lon:number, kind:string}>} others
+ */
+export function countAtObject(at, others, radiusM = DEFAULT_MATCH_RADIUS_M) {
+  if (!isValidLatLon(at?.lat, at?.lon)) return 0;
+  return others.filter((o) => o.kind === at.kind && isValidLatLon(o.lat, o.lon) && distanceM(at.lat, at.lon, o.lat, o.lon) <= radiusM).length;
+}
+
+/**
+ * Meldung, wenn am Objekt schon die Höchstzahl Fotos erreicht ist, sonst null.
+ * @param {string} kind
+ * @param {number} published  veröffentlichte Fotos am Objekt
+ * @param {number} pending    in dieser Sammlung schon übernommene oder eingereichte Fotos am Objekt
+ */
+export function objectLimitMessage(kind, published, pending) {
+  const max = MAX_PHOTOS_PER_OBJECT[kind];
+  if (!max || published + pending < max) return null;
+  const parts = [published ? `${published} veröffentlicht` : null, pending ? `${pending} in dieser Sammlung` : null].filter(Boolean);
+  return `An diesem Objekt (${KIND_LABELS_DE[kind]}, Umkreis ${DEFAULT_MATCH_RADIUS_M} m) gibt es schon ${published + pending} Fotos (${parts.join(', ')}). Mehr als ${max} nimmt die Seite nicht an: Foto überspringen.`;
 }

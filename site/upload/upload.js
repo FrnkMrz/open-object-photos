@@ -1,24 +1,32 @@
 // Bearbeitungsseite: Foto wählen, Art, Position, schwärzen, Checkliste, einreichen.
-// Netzabrufe nur zu api.github.com (CSP connect-src), und erst beim Einreichen: Dann gehen das bereinigte Foto
-// und der Token der einreichenden Person an GitHub (neuer Zweig + Pull Request im Quell-Repo, siehe github.js).
+// Netzabrufe: api.github.com erst beim Einreichen (bereinigtes Foto und Token der einreichenden Person, neuer Zweig
+// + Pull Request im Quell-Repo, siehe github.js). Außerdem lesend die öffentliche Registry und die Fotoverzeichnisse
+// auf GitHub Pages, um veröffentlichte Fotos am Objekt zu zählen (Höchstzahl je Objekt).
 // Das Original verlässt den Browser nie.
 import {
   CHECKLIST_DE,
+  countAtObject,
+  DEFAULT_MATCH_RADIUS_M,
+  extractSourceInfo,
+  findDuplicates,
   getDevicePosition,
   githubUploadUrl,
   GPS_WARN_ACCURACY_M,
   KIND_LABELS_DE,
   KINDS,
   loadPhoto,
+  objectLimitMessage,
   parseLatLonText,
   parseRepo,
   rectFromPoints,
   renderCleanJpeg,
+  sourceFingerprint,
   suggestFileName,
   summarizeBatch,
   validateBeforeSave
 } from '../packages/redact/browser.js';
 import { parseToken, submitPhotos } from '../packages/redact/github.js';
+import { PhotoReader } from '../packages/reader/index.js';
 
 const $ = (id) => document.getElementById(id);
 // Auswahlfelder: Kamera, ein Foto (wie bisher, ohne Mehrfachauswahl: der iOS-Dialog bleibt der einfache) und mehrere Fotos
@@ -26,18 +34,22 @@ const PICKERS = ['camera', 'file', 'files'];
 
 const state = {
   photo: null, // { bitmap, width, height, source }
-  kind: null,
+  kind: 'fire_hydrant', // Voreinstellung; bleibt von Foto zu Foto, bis jemand eine andere Art wählt
   pos: null, // { lat, lon, accuracyM, origin: 'photo'|'device'|'manual' }
   rects: [],
   drag: null,
   checklist: {},
+  limitMsg: null, // Höchstzahl Fotos am Objekt erreicht (Meldung) oder null
+  dupNote: null, // Hinweis, dass dieses Foto doppelt ist, oder null
+  singleKeys: null, // Einzelfoto: Prüfsumme und Fingerabdruck, für den Verlauf nach dem Einreichen
   urls: [], // Objekt-URLs der Vorschau/Kopie, werden beim Zurücksetzen freigegeben
   batchUrls: [], // Objekt-URLs der Download-Links der Sammlung (Notweg), eigene Lebensdauer
   submittedName: null, // Einzelfoto: schon eingereicht (gleicher Name = gleicher Inhalt)
   token: null,
   busy: false, // während Bereinigen/Einreichen: keine Navigation, kein neues Foto
   loadSeq: 0, // zählt Ladevorgänge; ein überholter Ladevorgang verwirft sein Ergebnis
-  // Sammelmodus: null oder { items: [{ file, fromCamera, status: 'open'|'done'|'sent'|'skipped', kind, savedName, bytes, pr }], index }
+  // Sammelmodus: null oder { items: [{ file, fromCamera, status: 'open'|'done'|'sent'|'skipped'|'duplicate', kind, savedName, bytes, pr,
+  //   sha, fingerprint, hasGps, pos, note }], index }
   batch: null
 };
 
@@ -63,6 +75,50 @@ const store = {
     }
   }
 };
+// Auf diesem Gerät schon eingereichte Fotos (Prüfsumme der Originaldatei und Fingerabdruck), nur zum Aussortieren
+// doppelter Fotos. Bleibt lokal, geht nirgends hin.
+const HISTORY_KEY = 'oop-submitted';
+const HISTORY_MAX = 3000;
+function loadHistory() {
+  try {
+    const h = JSON.parse(store.get(HISTORY_KEY) ?? '{}');
+    return { sha: new Set(Array.isArray(h.sha) ? h.sha : []), fingerprint: new Set(Array.isArray(h.fingerprint) ? h.fingerprint : []) };
+  } catch {
+    return { sha: new Set(), fingerprint: new Set() };
+  }
+}
+function remember(items) {
+  const h = loadHistory();
+  for (const it of items) {
+    if (it.sha) h.sha.add(it.sha);
+    if (it.fingerprint) h.fingerprint.add(it.fingerprint);
+  }
+  store.set(HISTORY_KEY, JSON.stringify({ sha: [...h.sha].slice(-HISTORY_MAX), fingerprint: [...h.fingerprint].slice(-HISTORY_MAX) }));
+}
+
+/** Prüfsumme (SHA-256, hex) und Fingerabdruck einer Originaldatei, ohne das Bild zu dekodieren. */
+async function fileKeys(file) {
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  const info = extractSourceInfo(bytes);
+  let sha = null;
+  try {
+    sha = [...new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))].map((b) => b.toString(16).padStart(2, '0')).join('');
+  } catch {
+    /* ohne sichere Verbindung kein crypto.subtle: dann nur der Fingerabdruck */
+  }
+  return { sha, fingerprint: sourceFingerprint(info), hasGps: info.hasGps };
+}
+
+// Veröffentlichte Fotos am Objekt zählen: öffentliche Registry neben dieser Seite, Verzeichnisse auf GitHub Pages
+let reader = null;
+async function publishedAt({ lat, lon, kind }) {
+  reader ??= new PhotoReader({ registryUrl: new URL('../registry/publishers.json', location.href).href });
+  const d = 0.002; // ≈ 200 m: Manifeste rund um die Position
+  await reader.loadManifestsFor([lon - d, lat - d, lon + d, lat + d]);
+  if (!reader.hasPhotosNear({ lat, lon, kind })) return 0;
+  return (await reader.photosNear({ lat, lon, kind, radiusM: DEFAULT_MATCH_RADIUS_M })).length;
+}
+
 const repoFromLink = parseRepo(new URLSearchParams(location.search).get('repo') ?? '');
 // Repo aus dem Link gleich merken: Wer die Seite später ohne ?repo öffnet (Lesezeichen, Home-Bildschirm), hat es trotzdem
 if (repoFromLink) store.set(REPO_KEY, repoFromLink);
@@ -191,11 +247,12 @@ for (const kind of KINDS) {
   b.className = 'secondary';
   b.textContent = KIND_LABELS_DE[kind];
   b.dataset.kind = kind;
-  b.setAttribute('aria-pressed', 'false');
+  b.setAttribute('aria-pressed', String(kind === state.kind));
   b.addEventListener('click', () => {
     state.kind = kind;
     for (const x of $('kinds').children) x.setAttribute('aria-pressed', String(x.dataset.kind === kind));
     refreshErrors();
+    checkLimit();
   });
   $('kinds').append(b);
 }
@@ -205,6 +262,7 @@ for (const item of CHECKLIST_DE) {
   const box = document.createElement('input');
   box.type = 'checkbox';
   box.id = `chk-${item.id}`;
+  box.checked = true;
   box.addEventListener('change', () => {
     state.checklist[item.id] = box.checked;
     refreshErrors();
@@ -253,9 +311,13 @@ async function onFile(file, fromCamera) {
   );
   state.photo = loaded;
   state.rects = [];
-  state.checklist = {};
-  for (const box of $('checklist').querySelectorAll('input')) box.checked = false;
+  // Haken vorausgefüllt (wer etwas sieht, nimmt den Haken heraus und schwärzt)
+  state.checklist = Object.fromEntries(CHECKLIST_DE.map((c) => [c.id, true]));
+  for (const box of $('checklist').querySelectorAll('input')) box.checked = true;
   state.pos = null;
+  state.limitMsg = null;
+  const it = state.batch?.items[state.batch.index];
+  state.dupNote = it?.note ?? null;
   $('work').hidden = false;
   const s = state.photo.source;
   $('pos-photo').disabled = !s.hasGps;
@@ -264,20 +326,69 @@ async function onFile(file, fromCamera) {
   else showPosition();
   draw();
   refreshErrors();
+  renderBatch();
   $('h-kind').scrollIntoView({ behavior: 'smooth', block: 'start' });
 }
 
 /**
  * Gewählte Dateien: ein einzelnes Foto ohne Sammlung wie bisher; mehrere Fotos starten eine Sammlung,
  * bei laufender Sammlung kommen neue Fotos (auch aus der Kamera) hinten dazu.
+ * Vorher werden alle Dateien kurz geprüft (Prüfsumme, Aufnahmezeit und Position, ohne Dekodieren):
+ * doppelte und auf diesem Gerät schon eingereichte Fotos sortiert die Seite aus.
  */
-function onFiles(files, fromCamera) {
+async function onFiles(files, fromCamera) {
   if (!files.length) return fileStatus('Es kam kein Foto an. Bitte erneut wählen.', 'warn');
-  if (!state.batch && files.length === 1) return onFile(files[0], fromCamera);
+  if (state.busy) return;
+  setBusy(true);
+  const fresh = [];
+  try {
+    for (const [i, file] of files.entries()) {
+      if (files.length > 1) fileStatus(`Prüfe Fotos: ${i + 1} von ${files.length} …`, 'loading');
+      let keys = { sha: null, fingerprint: null, hasGps: false };
+      try {
+        keys = await fileKeys(file);
+      } catch {
+        /* nicht lesbar: fällt beim Öffnen auf */
+      }
+      fresh.push({ file, fromCamera, status: 'open', kind: null, savedName: null, ...keys });
+    }
+  } finally {
+    setBusy(false);
+  }
+  const all = [...(state.batch?.items ?? []), ...fresh];
+  const dups = findDuplicates(all, loadHistory()).filter((d) => d.index >= all.length - fresh.length);
+  for (const d of dups) {
+    const it = all[d.index];
+    it.status = 'duplicate';
+    it.note =
+      d.reason === 'submitted'
+        ? 'Dieses Foto wurde auf diesem Gerät schon eingereicht.'
+        : `Doppelt: dasselbe Foto wie Nr. ${d.of + 1}${d.reason === 'same-photo' ? ' (gleiche Aufnahmezeit und Position)' : ''}.`;
+  }
+
+  if (!state.batch && fresh.length === 1) {
+    // Einzelfoto: doppelt nur als Hinweis, einreichen bleibt möglich
+    const note = fresh[0].note ?? null;
+    state.singleKeys = fresh[0];
+    await onFile(fresh[0].file, fromCamera);
+    state.dupNote = note;
+    if (note) fileStatus(note, 'warn');
+    return;
+  }
   if (!state.batch) state.batch = { items: [], index: 0 };
-  const first = state.batch.items.length;
-  state.batch.items.push(...files.map((file) => ({ file, fromCamera, status: 'open', kind: null, savedName: null })));
-  openItem(first);
+  state.batch.items.push(...fresh);
+  const noGps = fresh.filter((it) => it.status === 'open' && !it.hasGps).length;
+  fileStatus('');
+  batchNote(
+    `${fresh.length} ${fresh.length === 1 ? 'Foto' : 'Fotos'} geprüft` +
+      (dups.length ? `, ${dups.length} doppelt aussortiert` : ', keine doppelten') +
+      (noGps ? `, ${noGps} ohne Position (beim Bearbeiten setzen)` : '') +
+      '.',
+    dups.length || noGps ? 'warn' : 'ok'
+  );
+  const first = fresh.findIndex((it) => it.status === 'open');
+  if (first >= 0) return openItem(state.batch.items.length - fresh.length + first);
+  renderBatch();
 }
 
 function openItem(i) {
@@ -295,24 +406,27 @@ function nextOpen() {
   return -1;
 }
 
-const STATUS_DE = { open: 'offen', done: 'bereit', sent: 'eingereicht', skipped: 'übersprungen' };
+const STATUS_DE = { open: 'offen', done: 'bereit', sent: 'eingereicht', skipped: 'übersprungen', duplicate: 'doppelt' };
 
 function renderBatch() {
   const b = state.batch;
   $('batch').hidden = !b;
   $('batch-nav').hidden = !b;
   $('save').textContent = b ? 'Übernehmen und weiter' : 'Foto einreichen';
-  if (!b) return;
+  if (!b) return renderQuickbar();
   const sum = summarizeBatch(b.items);
   $('batch-status').textContent =
-    `Foto ${b.index + 1} von ${sum.total} · ${sum.done} bereit · ${sum.sent} eingereicht · ${sum.skipped} übersprungen · ${sum.open} offen` +
+    `Foto ${b.index + 1} von ${sum.total} · ${sum.done} bereit · ${sum.sent} eingereicht · ${sum.skipped} übersprungen` +
+    (sum.duplicate ? ` · ${sum.duplicate} doppelt` : '') +
+    ` · ${sum.open} offen` +
     (sum.open || !sum.done ? '' : ' · Alle bearbeitet: jetzt einreichen.');
   $('batch-list').replaceChildren(
     ...b.items.map((it, i) => {
       const li = document.createElement('li');
       if (i === b.index) li.setAttribute('aria-current', 'true');
       const btn = Object.assign(document.createElement('button'), { type: 'button', className: `secondary ${it.status}` });
-      btn.textContent = `${it.file.name || 'Foto'} – ${STATUS_DE[it.status]}${it.kind && it.status !== 'open' && it.status !== 'skipped' ? ` (${KIND_LABELS_DE[it.kind]})` : ''}`;
+      btn.textContent = `${it.file.name || 'Foto'} – ${STATUS_DE[it.status]}${it.kind && (it.status === 'done' || it.status === 'sent') ? ` (${KIND_LABELS_DE[it.kind]})` : ''}`;
+      if (it.note) btn.title = it.note;
       btn.disabled = state.busy || it.status === 'sent';
       btn.addEventListener('click', () => openItem(i));
       li.append(btn);
@@ -326,7 +440,33 @@ function renderBatch() {
   $('batch-clear').disabled = state.busy;
   $('batch-next').disabled = state.busy || nextOpen() < 0;
   $('batch-skip').disabled = state.busy || b.items[b.index].status !== 'open';
+  renderQuickbar();
 }
+
+/** Feste Leiste unten (nur in der Sammlung, während ein Foto offen ist): Stand, Überspringen, Übernehmen. */
+function renderQuickbar() {
+  const b = state.batch;
+  const show = Boolean(b && state.photo && !$('work').hidden);
+  $('quickbar').hidden = !show;
+  document.body.classList.toggle('has-quickbar', show);
+  if (!show) return;
+  const sum = summarizeBatch(b.items);
+  const info = $('quick-info');
+  const warn = state.limitMsg ? 'Höchstzahl am Objekt erreicht' : !state.pos ? 'keine Position' : state.dupNote ? 'doppelt' : null;
+  info.replaceChildren(
+    `Foto ${b.index + 1} von ${sum.total} · ${KIND_LABELS_DE[state.kind] ?? 'Art wählen'}`,
+    ...(warn ? [' · ', Object.assign(document.createElement('span'), { className: 'warn', textContent: warn })] : [])
+  );
+  $('quick-take').disabled = state.busy;
+  $('quick-skip').disabled = state.busy || b.items[b.index].status === 'sent';
+}
+$('quick-take').addEventListener('click', () => $('save').click());
+$('quick-skip').addEventListener('click', () => {
+  const it = state.batch?.items[state.batch.index];
+  if (!it || state.busy) return;
+  if (it.status === 'open' || it.status === 'duplicate' || it.status === 'done') it.status = 'skipped';
+  advance();
+});
 
 /** Sperrt Navigation und Fotoauswahl, solange ein Foto bereinigt oder eingereicht wird (async). */
 function setBusy(busy) {
@@ -340,8 +480,8 @@ function setBusy(busy) {
 function advance() {
   const j = nextOpen();
   if (j >= 0) return openItem(j);
-  renderBatch();
   $('work').hidden = true;
+  renderBatch();
   $('batch').scrollIntoView({ behavior: 'smooth', block: 'start' });
 }
 
@@ -357,6 +497,7 @@ $('batch-clear').addEventListener('click', () => {
   const { done } = summarizeBatch(state.batch.items);
   if (!confirm(done ? `Sammlung leeren? ${done} bereite(s) Foto(s) sind noch nicht eingereicht und gehen verloren.` : 'Sammlung leeren?')) return;
   state.batch = null;
+  batchNote('');
   state.photo?.bitmap.close?.();
   state.photo = null;
   setBatchResult();
@@ -388,6 +529,7 @@ $('submit-all').addEventListener('click', async () => {
   try {
     const r = await submitPhotos({ token: state.token, repo: currentRepo(), files, progress: (m) => (status.textContent = m) });
     for (const it of ready) Object.assign(it, { status: 'sent', pr: r.number, bytes: null });
+    remember(ready);
     status.className = 'status ok';
     status.textContent =
       `Eingereicht: ${r.added.length} Foto(s) im Pull Request #${r.number}.` +
@@ -429,6 +571,12 @@ for (const id of PICKERS) {
   $(id).addEventListener('change', (e) => onFiles([...e.target.files], id === 'camera'));
 }
 
+/** Ergebnis der Vorprüfung (doppelte, ohne Position) über der Liste der Sammlung; bleibt stehen. */
+function batchNote(text, kind) {
+  $('batch-note').className = `status ${kind ?? ''}`;
+  $('batch-note').textContent = text ?? '';
+}
+
 /** Sichtbare Meldung unter der Fotoauswahl (Laden, Fehler). */
 function fileStatus(text, kind) {
   $('file-status').className = `status ${kind ?? ''}`;
@@ -448,6 +596,37 @@ function usePosition(pos) {
   state.pos = pos;
   showPosition();
   refreshErrors();
+  checkLimit();
+}
+
+/**
+ * Höchstzahl Fotos am Objekt prüfen: veröffentlichte (öffentliche Verzeichnisse) plus in dieser Sammlung
+ * übernommene oder eingereichte Fotos derselben Art im Umkreis. Ohne Netz zählen nur die der Sammlung.
+ */
+let limitSeq = 0;
+async function checkLimit() {
+  const seq = ++limitSeq;
+  const { pos, kind } = state;
+  if (!pos || !kind) {
+    state.limitMsg = null;
+    refreshErrors();
+    return null;
+  }
+  const cur = state.batch?.items[state.batch.index] ?? null;
+  const others = (state.batch?.items ?? [])
+    .filter((it) => it !== cur && (it.status === 'done' || it.status === 'sent') && it.pos)
+    .map((it) => ({ ...it.pos, kind: it.kind }));
+  const pending = countAtObject({ lat: pos.lat, lon: pos.lon, kind }, others);
+  let published = 0;
+  try {
+    published = await publishedAt({ lat: pos.lat, lon: pos.lon, kind });
+  } catch {
+    /* Verzeichnis nicht erreichbar: nur die Sammlung zählt */
+  }
+  if (seq !== limitSeq) return state.limitMsg; // inzwischen anderes Foto, andere Art oder Position
+  state.limitMsg = objectLimitMessage(kind, published, pending);
+  refreshErrors(Boolean(state.limitMsg));
+  return state.limitMsg;
 }
 
 function showPosition(message) {
@@ -583,7 +762,8 @@ window.addEventListener('resize', () => {
 // --- Einreichen ----------------------------------------------------------------
 
 function currentErrors() {
-  return validateBeforeSave({ kind: state.kind, lat: state.pos?.lat, lon: state.pos?.lon, checklist: state.checklist });
+  const errors = validateBeforeSave({ kind: state.kind, lat: state.pos?.lat, lon: state.pos?.lon, checklist: state.checklist });
+  return state.limitMsg ? [...errors, state.limitMsg] : errors;
 }
 
 function refreshErrors(show = false) {
@@ -591,6 +771,7 @@ function refreshErrors(show = false) {
   $('save').disabled = state.busy || !state.photo;
   if (show) $('errors').replaceChildren(...errors.map((t) => Object.assign(document.createElement('li'), { textContent: t })));
   else if (!errors.length) $('errors').replaceChildren();
+  renderQuickbar();
   return errors;
 }
 
@@ -628,7 +809,12 @@ function describe({ bytes, width, height, info }) {
 }
 
 $('save').addEventListener('click', async () => {
-  if (state.busy || refreshErrors(true).length) return;
+  if (state.busy) return;
+  if (state.pos) await checkLimit();
+  if (refreshErrors(true).length) {
+    $('errors').scrollIntoView({ behavior: 'smooth', block: 'center' });
+    return;
+  }
   const status = $('save-status');
   // Eintrag der Sammlung vor dem Warten festhalten (die Navigation ist zwar gesperrt, aber sicher ist sicher)
   const item = state.batch ? state.batch.items[state.batch.index] : null;
@@ -641,7 +827,7 @@ $('save').addEventListener('click', async () => {
 
     if (item) {
       // Sammlung: nur übernehmen, eingereicht wird am Ende alles zusammen
-      Object.assign(item, { status: 'done', kind: out.kind, savedName: out.name, bytes: out.bytes });
+      Object.assign(item, { status: 'done', kind: out.kind, savedName: out.name, bytes: out.bytes, pos: { lat: out.info.lat, lon: out.info.lon } });
       next = true;
       return;
     }
@@ -666,6 +852,7 @@ $('save').addEventListener('click', async () => {
     submitting = true;
     const r = await submitPhotos({ token: state.token, repo: currentRepo(), files: [out], progress: (m) => (status.textContent = m) });
     state.submittedName = out.name;
+    if (state.singleKeys) remember([state.singleKeys]);
     status.className = 'status ok';
     status.textContent = r.added.length
       ? `Eingereicht als Pull Request #${r.number}. Jetzt muss eine zweite Person prüfen und freigeben.`

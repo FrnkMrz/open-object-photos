@@ -2,10 +2,11 @@
  * Einreichen direkt aus der Bearbeiten-Seite: bereinigte Fotos als Pull Request ins Quell-Repo.
  *
  * Ablauf (GitHub-REST-API, api.github.com erlaubt Abrufe aus dem Browser):
- *   1. Stand des Hauptzweigs lesen
- *   2. neuen Zweig foto/<zeit>-<zufall> anlegen
- *   3. jede Datei nach photos/<art>/<name> schreiben (nacheinander, jeder Schreibvorgang ist ein Commit)
+ *   1. Stand und Dateiliste des Hauptzweigs lesen (schon vorhandene Fotos fallen weg)
+ *   2. Fotos parallel als Blobs hochladen (UPLOAD_CONCURRENCY gleichzeitig)
+ *   3. ein Commit mit allen Dateien unter photos/<art>/<name>, darauf neuer Zweig foto/<zeit>-<zufall>
  *   4. Pull Request auf den Hauptzweig öffnen
+ * Der Zweig entsteht erst am Ende: Scheitert vorher etwas, bleibt im Repo nichts zurück.
  * Angemeldet wird mit einem Fine-grained-Token der einreichenden Person (nur dieses Repo,
  * Contents und Pull requests: Read and write). Der Pull Request gehört damit dieser Person,
  * die Freigabe-Prüfung beim Veröffentlichen bleibt unverändert.
@@ -14,6 +15,9 @@
 import { KIND_LABELS_DE, KINDS, parseRepo } from './core.js';
 
 export class SubmitError extends Error {}
+
+/** So viele Fotos gleichzeitig hochladen (25 Fotos: wenige Sekunden statt einer Minute). */
+export const UPLOAD_CONCURRENCY = 4;
 
 /** Token grob prüfen (Fine-grained „github_pat_…“ oder klassisch „ghp_…“); liefert den bereinigten Token oder null. */
 export function parseToken(text) {
@@ -101,35 +105,56 @@ export async function submitPhotos({ token, repo, files, fetch: fetchImpl = glob
   const base = info.data?.default_branch || 'main';
   const ref = await api('GET', `/git/ref/heads/${encodeURIComponent(base)}`, null, 'Hauptzweig lesen');
   if (!ref.ok) throw ref.fail();
+  const baseSha = ref.data.object.sha;
+  const commit = await api('GET', `/git/commits/${baseSha}`, null, 'Stand lesen');
+  if (!commit.ok) throw commit.fail();
+  const baseTree = commit.data.tree.sha;
 
+  // Schon vorhandene Dateien (gleicher Name = gleicher Inhalt, der Name enthält eine Prüfsumme) auslassen
+  const tree = await api('GET', `/git/trees/${baseTree}?recursive=1`, null, 'Dateiliste lesen');
+  if (!tree.ok) throw tree.fail();
+  const present = new Set((tree.data?.tree ?? []).map((t) => t.path));
+  const existing = files.filter((f) => present.has(`photos/${f.kind}/${f.name}`)).map((f) => f.name);
+  const sent = files.filter((f) => !existing.includes(f.name));
+  if (!sent.length) throw new SubmitError('Diese Fotos sind schon im Repo, es wurde nichts eingereicht.');
+
+  // Dateien parallel hochladen (Blobs), danach ein einziger Commit auf einem neuen Zweig
+  const shas = new Array(sent.length);
+  let next = 0;
+  let finished = 0;
+  progress(`Lade Fotos hoch: 0 von ${sent.length} …`);
+  const worker = async () => {
+    while (next < sent.length) {
+      const i = next++;
+      const blob = await api('POST', '/git/blobs', { content: bytesToBase64(sent[i].bytes), encoding: 'base64' }, 'Foto hochladen');
+      if (!blob.ok) throw blob.fail();
+      shas[i] = blob.data.sha;
+      progress(`Lade Fotos hoch: ${++finished} von ${sent.length} …`);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(UPLOAD_CONCURRENCY, sent.length) }, worker));
+
+  progress('Lege Zweig an …');
+  const newTree = await api(
+    'POST',
+    '/git/trees',
+    { base_tree: baseTree, tree: sent.map((f, i) => ({ path: `photos/${f.kind}/${f.name}`, mode: '100644', type: 'blob', sha: shas[i] })) },
+    'Dateien zusammenstellen'
+  );
+  if (!newTree.ok) throw newTree.fail();
+  const added = sent.map((f) => f.name);
+  const newCommit = await api(
+    'POST',
+    '/git/commits',
+    { message: sent.length === 1 ? `Add photos/${sent[0].kind}/${sent[0].name}` : `Add ${sent.length} photos`, tree: newTree.data.sha, parents: [baseSha] },
+    'Commit anlegen'
+  );
+  if (!newCommit.ok) throw newCommit.fail();
   const branch = branchName(now);
-  const created = await api('POST', '/git/refs', { ref: `refs/heads/${branch}`, sha: ref.data.object.sha }, 'Zweig anlegen');
+  const created = await api('POST', '/git/refs', { ref: `refs/heads/${branch}`, sha: newCommit.data.sha }, 'Zweig anlegen');
   if (!created.ok) throw created.fail();
 
-  const added = [];
-  const existing = [];
-  for (const [i, f] of files.entries()) {
-    progress(`Lade Foto ${i + 1} von ${files.length} hoch …`);
-    const path = `photos/${f.kind}/${f.name}`;
-    const put = await api(
-      'PUT',
-      `/contents/${path}`,
-      { message: `Add ${path}`, content: bytesToBase64(f.bytes), branch },
-      'Foto hochladen'
-    );
-    // 422: Datei gibt es schon (gleicher Name = gleicher Inhalt, der Name enthält eine Prüfsumme)
-    if (put.status === 422 && /sha/i.test(String(put.data?.message ?? ''))) existing.push(f.name);
-    else if (!put.ok) throw put.fail();
-    else added.push(f.name);
-  }
-
-  if (!added.length) {
-    await api('DELETE', `/git/refs/heads/${branch}`, null, 'Zweig löschen');
-    throw new SubmitError('Diese Fotos sind schon im Repo, es wurde nichts eingereicht.');
-  }
-
   progress('Lege Pull Request an …');
-  const sent = files.filter((f) => added.includes(f.name));
   const pr = await api(
     'POST',
     '/pulls',
