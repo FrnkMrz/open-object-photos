@@ -102,8 +102,10 @@ Niemand gibt eigene Fotos frei. Ausnahmen stehen befristet in `reviewers.json` (
 ## Doppelte Fotos
 
 Wird dasselbe Foto zweimal eingereicht (z. B. einmal einzeln und einmal in einer Sammlung), erkennt das der Lauf
-„Veröffentlichen“: gleiche Art, Aufnahmeorte höchstens 3 m auseinander und fast gleicher Bildinhalt (auch wenn anders
-geschwärzt oder neu gespeichert). Veröffentlicht wird nur das zuerst eingereichte Foto, das spätere nicht.
+„Veröffentlichen“. Doppelt ist ein Foto nur, wenn alles übereinstimmt: gleiche Art, exakt dieselben Aufnahmedaten
+(Position, Blickrichtung, Genauigkeit, Datum) und fast gleicher Bildinhalt (auch wenn anders geschwärzt oder neu
+gespeichert). Ein zweites, eigenes Foto derselben Stelle ist nie doppelt, auch wenn es ähnlich aussieht.
+Veröffentlicht wird nur das zuerst eingereichte Foto, das spätere nicht.
 Der Lauf und die Prüfung im Pull Request zeigen dazu eine Warnung „Doppeltes Foto“ an der Datei.
 Das spätere Foto danach wie unter „Foto löschen“ aus dem Quell-Repo entfernen, damit es nicht liegen bleibt.
 

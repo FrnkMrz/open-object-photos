@@ -157,7 +157,7 @@ describe('Doppelte Fotos', () => {
   };
 
   it('veröffentlicht vom selben Foto nur das zuerst eingereichte und nennt die Dublette', async () => {
-    const at = { lat: 49.542264, lon: 11.339486, bearingDeg: 33.3 };
+    const at = { lat: 49.542264, lon: 11.339486, bearingDeg: 33.3, accuracyM: 5.2, date: '2026-12-06' };
     const first = await stripes(true, at);
     const again = await stripes(true, at, 60, 4); // neu kodiert, leicht anders: andere Prüfsumme
     const other = await stripes(false, { ...at, lat: at.lat + 0.00001 }); // 1 m daneben, anderes Motiv
@@ -185,16 +185,19 @@ describe('Doppelte Fotos', () => {
     expect(r.duplicates).toEqual([expect.objectContaining({ rel: 'photos/fire_hydrant/b.jpg', of: 'photos/fire_hydrant/a.jpg', reason: 'same-file' })]);
   });
 
-  it('gleiches Motiv, aber andere Art oder weiter als 3 m entfernt: keine Dublette', async () => {
-    const at = { lat: 49.542264, lon: 11.339486 };
+  it('Nähe und gleiches Motiv reichen nicht: nur mit exakt gleichen Aufnahmedaten ist ein Foto doppelt', async () => {
+    const at = { lat: 49.542264, lon: 11.339486, bearingDeg: 33.3, accuracyM: 5.2, date: '2026-12-06' };
     const src = await source({
       'fire_hydrant/a.jpg': await stripes(true, at),
-      'suction_point/b.jpg': await stripes(true, at, 70),
-      'fire_hydrant/c.jpg': await stripes(true, { ...at, lat: at.lat + 0.0001 }, 75) // 11 m
+      'suction_point/b.jpg': await stripes(true, at, 70), // andere Art
+      'fire_hydrant/c.jpg': await stripes(true, { ...at, lat: at.lat + 0.000003 }, 75), // zweite Aufnahme 0,3 m daneben
+      'fire_hydrant/d.jpg': await stripes(true, { ...at, bearingDeg: 35 }, 72), // gleiche Stelle, andere Blickrichtung
+      'fire_hydrant/e.jpg': await stripes(true, { ...at, date: '2026-12-07' }, 74), // anderer Tag
+      'fire_hydrant/f.jpg': await stripes(false, at) // gleiche Daten, anderes Bild
     });
     const r = await buildDirectory({ sourceDir: src, outDir: path.join(dir, 'out') });
     expect(r.duplicates).toEqual([]);
-    expect(r.photoCount).toBe(3);
+    expect(r.photoCount).toBe(6);
   });
 });
 

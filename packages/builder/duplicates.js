@@ -1,18 +1,23 @@
 /**
  * Doppelte Fotos erkennen: dasselbe Foto zweimal eingereicht (z. B. einmal einzeln, einmal in einer Sammlung,
- * dabei anders geschwärzt oder neu kodiert). Die Prüfsumme hilft dann nicht, darum:
+ * dabei anders geschwärzt oder neu kodiert). Die Prüfsumme hilft dann nicht. Doppelt ist ein Foto nur, wenn ALLES passt:
  *   - gleiche Art,
- *   - Aufnahmeorte höchstens DUPLICATE_MAX_DISTANCE_M auseinander,
- *   - Bildinhalt fast gleich: Differenz-Hash (16×16 Helligkeitsvergleiche, 256 Bit) unterscheidet sich in
- *     höchstens DUPLICATE_MAX_HASH_BITS Bit. Verschiedene Fotos derselben Stelle liegen weit darüber
- *     (Rollhofen 07.12.2026: Dublette 6 Bit, alle anderen Paare ab 96 Bit).
+ *   - exakt dieselben Aufnahmedaten aus dem Original: Position (6 Nachkommastellen, ≈ 0,1 m), Blickrichtung,
+ *     Genauigkeit und Datum. Diese Werte übernimmt die Bearbeiten-Seite unverändert aus dem Original; ein zweites,
+ *     eigenes Foto derselben Stelle hat praktisch nie bis auf 0,1 m dieselbe Position und dieselbe Blickrichtung,
+ *   - und der Bildinhalt ist fast gleich: Differenz-Hash (16×16 Helligkeitsvergleiche, 256 Bit) unterscheidet sich
+ *     in höchstens DUPLICATE_MAX_HASH_BITS Bit (Schwärzflächen oder neues Kodieren ändern ein paar Bit).
+ * Nähe allein oder ein ähnliches Motiv reicht nie. Rollhofen 07.12.2026: die Dublette 6 Bit, alle anderen Paare ab 96 Bit.
  * Behalten wird das zuerst eingereichte Foto, die späteren gelten als doppelt.
  */
 import sharp from 'sharp';
-import { distanceM } from '../core/geo.js';
 
-export const DUPLICATE_MAX_DISTANCE_M = 3;
-export const DUPLICATE_MAX_HASH_BITS = 24;
+export const DUPLICATE_MAX_HASH_BITS = 16;
+
+/** Gleiche Aufnahmedaten aus dem Original (fehlende Werte zählen nur als gleich, wenn sie bei beiden fehlen). */
+export function sameCapture(a, b) {
+  return a.lat === b.lat && a.lon === b.lon && (a.bearing ?? null) === (b.bearing ?? null) && (a.accuracy ?? null) === (b.accuracy ?? null) && (a.date ?? null) === (b.date ?? null);
+}
 
 /** Differenz-Hash als Bit-Array (256 Werte 0/1), Bild aufrecht gedreht. */
 export async function differenceHash(bytes) {
@@ -29,8 +34,8 @@ export function hashDistance(a, b) {
 }
 
 /**
- * @param {Array<{rel:string, id:string, kind:string, lat:number, lon:number, hash:Uint8Array, addedAt?:string|null}>} photos
- * @returns {Array<{rel:string, of:string, reason:'same-file'|'same-photo', distanceM:number, hashBits:number}>}
+ * @param {Array<{rel:string, id:string, kind:string, lat:number, lon:number, bearing?:number, accuracy?:number, date?:string, hash:Uint8Array, addedAt?:string|null}>} photos
+ * @returns {Array<{rel:string, of:string, reason:'same-file'|'same-photo', hashBits:number}>}
  *   je doppeltem Foto ein Eintrag; `of` ist das behaltene Foto
  */
 export function findDuplicatePhotos(photos) {
@@ -42,19 +47,17 @@ export function findDuplicatePhotos(photos) {
     let match = null;
     for (const k of kept) {
       if (k.id === p.id) {
-        match = { k, reason: 'same-file', d: 0, bits: 0 };
+        match = { k, reason: 'same-file', bits: 0 };
         break;
       }
-      if (k.kind !== p.kind) continue;
-      const d = distanceM(k.lat, k.lon, p.lat, p.lon);
-      if (d > DUPLICATE_MAX_DISTANCE_M) continue;
+      if (k.kind !== p.kind || !sameCapture(k, p)) continue;
       const bits = hashDistance(k.hash, p.hash);
       if (bits <= DUPLICATE_MAX_HASH_BITS) {
-        match = { k, reason: 'same-photo', d, bits };
+        match = { k, reason: 'same-photo', bits };
         break;
       }
     }
-    if (match) out.push({ rel: p.rel, of: match.k.rel, reason: match.reason, distanceM: Math.round(match.d * 10) / 10, hashBits: match.bits });
+    if (match) out.push({ rel: p.rel, of: match.k.rel, reason: match.reason, hashBits: match.bits });
     else kept.push(p);
   }
   return out;
