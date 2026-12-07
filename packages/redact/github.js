@@ -4,9 +4,9 @@
  * Ablauf (GitHub-REST-API, api.github.com erlaubt Abrufe aus dem Browser):
  *   1. Stand und Dateiliste des Hauptzweigs lesen (schon vorhandene Fotos fallen weg)
  *   2. Fotos parallel als Blobs hochladen (UPLOAD_CONCURRENCY gleichzeitig)
- *   3. ein Commit mit allen Dateien unter photos/<art>/<name>, darauf neuer Zweig foto/<zeit>-<zufall>
+ *   3. ein Commit mit allen Dateien unter photos/<art>/<name>, darauf ein Zweig
  *   4. Pull Request auf den Hauptzweig öffnen
- * Der Zweig entsteht erst am Ende: Scheitert vorher etwas, bleibt im Repo nichts zurück.
+ * Mit requestId lassen sich vorhandene PRs und Zweige nach einem Abbruch wiederaufnehmen.
  * Angemeldet wird mit einem Fine-grained-Token der einreichenden Person (nur dieses Repo,
  * Contents und Pull requests: Read and write). Der Pull Request gehört damit dieser Person,
  * die Freigabe-Prüfung beim Veröffentlichen bleibt unverändert.
@@ -164,6 +164,7 @@ export function githubApi({ token: tok, repo, fetch: fetchImpl = globalThis.fetc
  * @param {string} o.token
  * @param {string} o.repo                 "konto/repo"
  * @param {Array<{kind:string, name:string, bytes:Uint8Array}>} o.files
+ * @param {string} [o.requestId]  stabile Hex-ID für Wiederaufnahme desselben Auftrags nach Netzabbruch
  * @param {typeof fetch} [o.fetch]
  * @param {Date} [o.now]
  * @param {(msg:string)=>void} [o.progress]
@@ -176,6 +177,7 @@ export async function submitPhotos({
   files,
   rightsConfirmed = false,
   via = 'die Bearbeiten-Seite von open-object-photos',
+  requestId = null,
   fetch: fetchImpl = globalThis.fetch,
   now = new Date(),
   progress = () => {},
@@ -188,6 +190,9 @@ export async function submitPhotos({
   if (!files?.length) throw new SubmitError('Keine Fotos zum Einreichen.');
   if (typeof via !== 'string' || via.length > 80 || !/^[\p{L}\p{N} ._-]+$/u.test(via)) {
     throw new SubmitError('Ungültige Herkunftsangabe für den Pull Request.');
+  }
+  if (requestId !== null && (typeof requestId !== 'string' || !/^[a-f0-9]{16,64}$/i.test(requestId))) {
+    throw new SubmitError('Ungültige Auftrags-ID für die wiederaufnehmbare Einreichung.');
   }
   if (rightsConfirmed !== true) {
     throw new SubmitError('Bitte zuerst bestätigen, dass du die Fotos selbst aufgenommen hast und sie unter der Lizenz des Verzeichnisses freigibst.');
@@ -208,66 +213,105 @@ export async function submitPhotos({
   const license = await readLicense(api, base);
   const baseTree = commit.data.tree.sha;
 
-  // Schon vorhandene Dateien (gleicher Name = gleicher Inhalt, der Name enthält eine Prüfsumme) auslassen
+  const branch = requestId ? `foto/${requestId.toLowerCase()}` : branchName(now);
+  const findPullRequest = async () => {
+    if (!requestId) return null;
+    const [owner] = r.split('/');
+    const query = new URLSearchParams({ head: `${owner}:${branch}`, base, state: 'all' });
+    const response = await get(`/pulls?${query}`, 'vorhandene Einreichung suchen');
+    return Array.isArray(response.data) ? response.data.find((pull) => pull.head?.ref === branch) ?? null : null;
+  };
+  const priorPull = await findPullRequest();
+  if (priorPull) {
+    progress(`Einreichung #${priorPull.number} wiedergefunden …`);
+    return {
+      url: priorPull.html_url,
+      number: priorPull.number,
+      branch,
+      added: files.map((f) => f.name),
+      existing: [],
+      state: priorPull.state,
+      merged: Boolean(priorPull.merged_at),
+      resumed: true
+    };
+  }
+
+  // Schon vorhandene Dateien (gleicher Name = gleicher Inhalt, der Name enthält eine Prüfsumme) auslassen.
   const tree = await get(`/git/trees/${baseTree}?recursive=1`, 'Dateiliste lesen');
   const present = new Set((tree.data?.tree ?? []).map((t) => t.path));
   const existing = files.filter((f) => present.has(`photos/${f.kind}/${f.name}`)).map((f) => f.name);
   const sent = files.filter((f) => !existing.includes(f.name));
   if (!sent.length) throw new SubmitError('Diese Fotos sind schon im Repo, es wurde nichts eingereicht.');
 
-  // Dateien parallel hochladen (Blobs), danach ein einziger Commit auf einem neuen Zweig
-  const shas = new Array(sent.length);
-  let next = 0;
-  let finished = 0;
-  progress(`Lade Fotos hoch: 0 von ${sent.length} …`);
-  const worker = async () => {
-    while (next < sent.length) {
-      const i = next++;
-      const blob = await apiRetry('POST', '/git/blobs', { content: bytesToBase64(sent[i].bytes), encoding: 'base64' }, `Foto ${sent[i].name} hochladen`);
-      if (!blob.ok) throw blob.fail();
-      shas[i] = blob.data.sha;
-      progress(`Lade Fotos hoch: ${++finished} von ${sent.length} …`);
-    }
-  };
-  await Promise.all(Array.from({ length: Math.min(UPLOAD_CONCURRENCY, sent.length) }, worker));
+  let branchExists = false;
+  if (requestId) {
+    const existingRef = await api('GET', `/git/ref/heads/${encodeURIComponent(branch)}`, null, 'vorhandenen Zweig prüfen');
+    if (existingRef.ok) branchExists = true;
+    else if (existingRef.status !== 404) throw existingRef.fail();
+  }
 
-  progress('Lege Zweig an …');
-  const newTree = await apiRetry(
-    'POST',
-    '/git/trees',
-    { base_tree: baseTree, tree: sent.map((f, i) => ({ path: `photos/${f.kind}/${f.name}`, mode: '100644', type: 'blob', sha: shas[i] })) },
-    'Dateien zusammenstellen'
-  );
-  if (!newTree.ok) throw newTree.fail();
-  const added = sent.map((f) => f.name);
-  const newCommit = await apiRetry(
-    'POST',
-    '/git/commits',
-    { message: sent.length === 1 ? `Add photos/${sent[0].kind}/${sent[0].name}` : `Add ${sent.length} photos`, tree: newTree.data.sha, parents: [baseSha] },
-    'Commit anlegen'
-  );
-  if (!newCommit.ok) throw newCommit.fail();
-  const branch = branchName(now);
-  const created = await api('POST', '/git/refs', { ref: `refs/heads/${branch}`, sha: newCommit.data.sha }, 'Zweig anlegen');
-  if (!created.ok) throw created.fail();
+  if (!branchExists) {
+    // Dateien parallel hochladen (Blobs), danach ein einziger Commit auf einem neuen Zweig.
+    const shas = new Array(sent.length);
+    let next = 0;
+    let finished = 0;
+    progress(`Lade Fotos hoch: 0 von ${sent.length} …`);
+    const worker = async () => {
+      while (next < sent.length) {
+        const i = next++;
+        const blob = await apiRetry('POST', '/git/blobs', { content: bytesToBase64(sent[i].bytes), encoding: 'base64' }, `Foto ${sent[i].name} hochladen`);
+        if (!blob.ok) throw blob.fail();
+        shas[i] = blob.data.sha;
+        progress(`Lade Fotos hoch: ${++finished} von ${sent.length} …`);
+      }
+    };
+    await Promise.all(Array.from({ length: Math.min(UPLOAD_CONCURRENCY, sent.length) }, worker));
+
+    progress('Lege Zweig an …');
+    const newTree = await apiRetry(
+      'POST',
+      '/git/trees',
+      { base_tree: baseTree, tree: sent.map((f, i) => ({ path: `photos/${f.kind}/${f.name}`, mode: '100644', type: 'blob', sha: shas[i] })) },
+      'Dateien zusammenstellen'
+    );
+    if (!newTree.ok) throw newTree.fail();
+    const newCommit = await apiRetry(
+      'POST',
+      '/git/commits',
+      { message: sent.length === 1 ? `Add photos/${sent[0].kind}/${sent[0].name}` : `Add ${sent.length} photos`, tree: newTree.data.sha, parents: [baseSha] },
+      'Commit anlegen'
+    );
+    if (!newCommit.ok) throw newCommit.fail();
+    const created = await api('POST', '/git/refs', { ref: `refs/heads/${branch}`, sha: newCommit.data.sha }, 'Zweig anlegen');
+    if (!created.ok) {
+      // A lost response can mean GitHub created the ref. The next invocation will reuse it.
+      throw created.fail();
+    }
+  } else {
+    progress('Setze vorhandenen Einreichungszweig fort …');
+  }
 
   progress('Lege Pull Request an …');
+  const body =
+    `Eingereicht über ${via} (bereinigt, geschwärzt, Checkliste abgehakt).\n\n` +
+    `**Rechte:** Die einreichende Person hat bestätigt, die Fotos selbst aufgenommen zu haben, und gibt sie unter der Lizenz des Verzeichnisses frei (${license ? `\`${license}\` laut publisher.json` : 'siehe publisher.json'}).\n\n` +
+    sent.map((f) => `- \`photos/${f.kind}/${f.name}\``).join('\n') +
+    (existing.length ? `\n\nSchon vorhanden, nicht erneut eingereicht: ${existing.join(', ')}` : '') +
+    (requestId ? `\n\n<!-- open-object-photos-request: ${requestId.toLowerCase()} -->` : '') +
+    '\n\nBitte unter „Files changed“ jedes Foto ansehen (auch den Hintergrund), dann freigeben und mergen.';
   const pr = await api(
     'POST',
     '/pulls',
-    {
-      title: pullRequestTitle(sent),
-      head: branch,
-      base,
-      body:
-        `Eingereicht über ${via} (bereinigt, geschwärzt, Checkliste abgehakt).\n\n` +
-        `**Rechte:** Die einreichende Person hat bestätigt, die Fotos selbst aufgenommen zu haben, und gibt sie unter der Lizenz des Verzeichnisses frei (${license ? `\`${license}\` laut publisher.json` : 'siehe publisher.json'}).\n\n` +
-        sent.map((f) => `- \`photos/${f.kind}/${f.name}\``).join('\n') +
-        (existing.length ? `\n\nSchon vorhanden, nicht erneut eingereicht: ${existing.join(', ')}` : '') +
-        '\n\nBitte unter „Files changed“ jedes Foto ansehen (auch den Hintergrund), dann freigeben und mergen.'
-    },
+    { title: pullRequestTitle(sent), head: branch, base, body },
     'Pull Request anlegen'
   );
-  if (!pr.ok) throw pr.fail();
-  return { url: pr.data.html_url, number: pr.data.number, branch, added, existing };
+  if (!pr.ok) {
+    // The PR may exist even when the response was lost or GitHub returned a duplicate-head error.
+    const recovered = await findPullRequest().catch(() => null);
+    if (recovered) {
+      return { url: recovered.html_url, number: recovered.number, branch, added: sent.map((f) => f.name), existing, state: recovered.state, merged: Boolean(recovered.merged_at), resumed: true };
+    }
+    throw pr.fail();
+  }
+  return { url: pr.data.html_url, number: pr.data.number, branch, added: sent.map((f) => f.name), existing, state: pr.data.state, merged: Boolean(pr.data.merged_at), resumed: false };
 }

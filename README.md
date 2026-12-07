@@ -40,12 +40,12 @@ Vor Ort liegt Schnee oder Laub, der Unterflurhydrant ist nicht zu sehen. Eine Ka
 | `packages/publish/`, `template/` | Freigabe-Prüfung über die GitHub-API, Veröffentlichung ohne Geschichte ins öffentliche Repo; Vorlage für das private Quell-Repo | Phase 3a ✓ |
 | Einreichen aus der Webseite | Ein Knopf: Pull Request per GitHub-API mit Fine-grained-Token der einreichenden Person (nur Quell-Repo, im Browser gespeichert); Sammlung für viele Fotos; Notweg über GitHubs Upload-Seite; kein Server | Phase 3b ✓ |
 | `packages/scan/` | Inhaltsprüfung mit offenen ONNX-Modellen (anzüglich, Gesichter, Personen, Kennzeichen): Sperre im Check des Pull Requests und erneut beim Veröffentlichen, Fehlalarm-Freigabe per Prüfvermerk | Phase 7a ✓ |
-| Hydrantenjäger-App | Aufnahme vor Ort mit denselben Modulen (eigenes Repo) | Phase 4 |
+| Hydrantenjäger-App | Aufnahme vor Ort mit denselben Modulen (eigenes Repo) | Phase 4 · in Arbeit |
 | `apps/builder/` | Webseite: Ordner mit Fotos → fertiges Verzeichnis als ZIP, für eigenen Webspace | Phase 6 |
 
 ## English summary
 
-Open photos of fire hydrants, suction points, defibrillators and fire stations, matched only by GPS position. No OpenStreetMap tags, no central hosting: each fire brigade publishes a static photo directory (e.g. on GitHub Pages). Apps fetch only the ~100 m cells around a location; the exact position never leaves the device. House numbers, licence plates, name signs and faces are redacted; camera metadata is stripped, GPS is kept. Every photo is reviewed by a second person before publication. Status: phase 3a (format, builder, reader, redaction page incl. iPhone HEIC, approval-checked publishing without history). Submitting from the web page, Hydrantenjäger integration and a browser-based builder follow. See [docs/plan.md](docs/plan.md) and [docs/format.md](docs/format.md) (German).
+Open photos of fire hydrants, suction points, water tanks, defibrillators and fire stations, matched only by GPS position. No OpenStreetMap tags, no central hosting: each fire brigade publishes a static photo directory (e.g. on GitHub Pages). Apps fetch only the ~100 m cells around a location; the exact position never leaves the device. House numbers, licence plates, name signs and faces are redacted; camera metadata is stripped, GPS is kept. Every photo is reviewed by a second person before publication. Status: phase 3b (web submission and approval-checked publishing); Hydrantenjäger integration is in progress. See [docs/plan.md](docs/plan.md) and [docs/format.md](docs/format.md) (German).
 
 ## Lizenz
 
