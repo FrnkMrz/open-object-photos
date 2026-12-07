@@ -170,17 +170,33 @@ export function renderIndexPage(manifest, cells, { uploadUrl, places, mapAssets 
   const item = (p) => {
     const base = `z${z}/${p.cell}/${p.id}`;
     const label = KIND_LABELS_DE[p.kind] ?? p.kind;
+    const title = `${label}${p.date ? ` · ${p.date}` : ''}`;
+    const alt = `${esc(label)}${p.date ? `, ${esc(p.date)}` : ''}`;
     const map = `https://openfiremap.org/#19/${p.lat}/${p.lon}`;
+    const safeId = /^[0-9a-f]{16}$/.test(p.id);
     let link = `<a href="${esc(map)}">Karte</a>`;
-    if (assets && hasPos(p) && /^[0-9a-f]{16}$/.test(p.id)) {
+    if (assets && hasPos(p) && safeId) {
       const id = `pm-${p.id}`;
-      if (!photoPopups.has(id)) photoPopups.set(id, mapPopup(id, `${label}${p.date ? ` · ${p.date}` : ''}`, [p], map));
+      if (!photoPopups.has(id)) photoPopups.set(id, mapPopup(id, title, [p], map));
       link = `<button type="button" class="mapbtn" popovertarget="${id}">Karte</button>`;
     }
-    return (
-      `<li class="p k-${p.kind}"><a href="${esc(base)}.jpg"><img src="${esc(base)}.thumb.webp" alt="${esc(label)}${p.date ? `, ${esc(p.date)}` : ''}" loading="lazy"></a>` +
-      `<span>${esc(label)}${p.date ? ` · ${esc(p.date)}` : ''} · ${link}</span></li>`
-    );
+    // Großes Foto im Fenster auf der Seite (HTML popover, ohne Skript): die Seite bleibt offen, Schließen oder
+    // Escape führt zurück. Das Bild lädt erst beim Öffnen (loading=lazy in einem verborgenen Fenster).
+    let thumb = `<a href="${esc(base)}.jpg"><img src="${esc(base)}.thumb.webp" alt="${alt}" loading="lazy"></a>`;
+    if (safeId) {
+      const id = `ph-${p.id}`;
+      if (!photoPopups.has(id)) {
+        photoPopups.set(
+          id,
+          `<div popover id="${id}" class="photopop"><p><b>${esc(title)}</b></p>` +
+            `<img src="${esc(base)}.jpg" alt="${alt}" loading="lazy">` +
+            `<p class="mapact"><span>${link} · <a href="${esc(base)}.jpg" target="_blank" rel="noopener">Original in neuem Tab</a></span> ` +
+            `<button type="button" popovertarget="${id}" popovertargetaction="hide">Schließen</button></p></div>\n`
+        );
+      }
+      thumb = `<button type="button" class="thumb" popovertarget="${id}" aria-label="Foto groß anzeigen: ${alt}"><img src="${esc(base)}.thumb.webp" alt="${alt}" loading="lazy"></button>`;
+    }
+    return `<li class="p k-${p.kind}">${thumb}<span>${esc(title)} · ${link}</span></li>`;
   };
   const { lookup, grouped } = groupingInput(photos, places);
   const views = [
@@ -255,6 +271,12 @@ details.g>ul{margin:.25rem 0 .75rem}
 .lmap-msg{color:#475569}
 .mappop p{margin:.5rem 0}
 .mapact{display:flex;justify-content:space-between;align-items:center;gap:1rem}
+.thumb{display:block;padding:0;border:0;background:none;cursor:zoom-in;border-radius:4px}
+.thumb:focus-visible{outline:2px solid #1d4ed8;outline-offset:2px}
+.photopop{border:1px solid #94a3b8;border-radius:8px;padding:1rem;max-width:min(1000px,calc(100vw - 2rem));box-shadow:0 10px 30px #0004}
+.photopop::backdrop{background:#0f172acc}
+.photopop img{display:block;max-width:100%;max-height:calc(100vh - 10rem);width:auto;height:auto;margin:0 auto;border-radius:4px}
+.photopop p{margin:.5rem 0}
 .mapact button{font:inherit;padding:.35rem .8rem;border:1px solid #94a3b8;border-radius:6px;background:#fff;cursor:pointer}
 </style>
 </head>

@@ -131,9 +131,19 @@ describe('Startseite des Fotoverzeichnisses', () => {
     const cells = [{ cell: '1/2', photos: [{ id: '0123456789abcdef', kind: 'fire_hydrant', lat: 49.5, lon: 11.3 }] }];
     for (const mapAssets of [undefined, { script: 'https://evil.example/x.js', leaflet: 'vendor/leaflet-1.9.4/' }, { script: 'map.js?v=abcdef', leaflet: '../x/' }]) {
       const html = renderIndexPage(manifest, cells, { mapAssets });
-      expect(html).not.toMatch(/<script|popover|tile\.openstreetmap/);
+      expect(html).not.toMatch(/<script|pm-0123|tile\.openstreetmap/);
       expect(html).toContain('<a href="https://openfiremap.org/#19/49.5/11.3">Karte</a>');
     }
+  });
+  it('großes Foto im Fenster auf der Seite statt eigener Seite, je Foto einmal', () => {
+    const cells = [{ cell: '1/2', photos: [{ id: '0123456789abcdef', kind: 'fire_hydrant', lat: 49.5, lon: 11.3, date: '2026-12-05' }] }];
+    const html = renderIndexPage(manifest, cells);
+    expect(html).not.toMatch(/<script/);
+    expect(html).toContain('<button type="button" class="thumb" popovertarget="ph-0123456789abcdef" aria-label="Foto groß anzeigen: Hydrant, 2026-12-05"><img src="z18/1/2/0123456789abcdef.thumb.webp"');
+    expect(html.match(/<div popover id="ph-0123456789abcdef" class="photopop">/g)).toHaveLength(1);
+    expect(html).toContain('<img src="z18/1/2/0123456789abcdef.jpg" alt="Hydrant, 2026-12-05" loading="lazy">');
+    expect(html).toContain('popovertarget="ph-0123456789abcdef" popovertargetaction="hide">Schließen</button>');
+    expect(html).toContain('<a href="z18/1/2/0123456789abcdef.jpg" target="_blank" rel="noopener">Original in neuem Tab</a>');
   });
   it('nur eine Art: kein Art-Filter', () => {
     const html = renderIndexPage(manifest, [{ cell: '1/2', photos: [{ id: 'aa', kind: 'fire_hydrant', lat: 49.5, lon: 11.3, date: '2026-12-05' }] }]);
