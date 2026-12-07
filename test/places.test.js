@@ -64,6 +64,13 @@ describe('reverseGeocode', () => {
     const fetch = async (url) => (url.includes('zoom=10') ? json({ category: 'place', type: 'hamlet', name: 'X' }) : json({ address: { city: 'Nürnberg', suburb: 'Schweinau' } }));
     expect(await reverseGeocode({ lat: 49.4, lon: 11.0, fetch })).toEqual({ municipality: 'Nürnberg', locality: 'Schweinau' });
   });
+  it('übernimmt aus der Gemeinde-Abfrage keine Ortsteile', async () => {
+    const fetch = async (url) =>
+      url.includes('zoom=10')
+        ? json({ category: 'place', type: 'village', name: 'X', address: { village: 'X', state: 'Bayern', country_code: 'de' } })
+        : json({ address: { city: 'Nürnberg', suburb: 'Schweinau' } });
+    expect(await reverseGeocode({ lat: 49.4, lon: 11.0, fetch })).toEqual({ cc: 'de', region: 'Bayern', municipality: 'Nürnberg', locality: 'Schweinau' });
+  });
 });
 
 describe('cellCenter', () => {
