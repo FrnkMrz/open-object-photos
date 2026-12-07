@@ -19,6 +19,12 @@ await cp(path.join(root, 'site'), out, { recursive: true });
 for (const dir of ['packages/core', 'packages/reader', 'packages/redact', 'schema', 'registry']) {
   await cp(path.join(root, dir), path.join(out, dir), { recursive: true });
 }
+// HEIC-Decoder (libheif, LGPL-3.0) als eigene Datei mit Lizenz; lädt die Bearbeiten-Seite nur bei Bedarf (heic-decode.js)
+const libheifDir = path.join(root, 'node_modules/libheif-js/libheif-wasm');
+const vendorDir = path.join(out, 'packages/redact/vendor/libheif');
+await mkdir(vendorDir, { recursive: true });
+await cp(path.join(libheifDir, 'libheif-bundle.mjs'), path.join(vendorDir, 'libheif-bundle.mjs'));
+await cp(path.join(libheifDir, 'LICENSE'), path.join(vendorDir, 'LICENSE'));
 const { photoCount } = await buildDirectory({
   sourceDir: path.join(root, 'examples/test-source'),
   outDir: path.join(out, 'examples/test')

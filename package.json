@@ -5,8 +5,12 @@
   "description": "Offene Objektfotos für Hydranten, AEDs und Feuerwachen – Zuordnung nur über GPS",
   "type": "module",
   "license": "MIT",
-  "engines": { "node": ">=20" },
-  "bin": { "oop-build": "packages/builder/cli.js" },
+  "engines": {
+    "node": ">=20"
+  },
+  "bin": {
+    "oop-build": "packages/builder/cli.js"
+  },
   "scripts": {
     "test": "vitest",
     "test:ci": "vitest run",
@@ -15,6 +19,7 @@
     "build:site": "node scripts/build-site.mjs"
   },
   "dependencies": {
+    "libheif-js": "1.23.7",
     "sharp": "^0.35.6"
   },
   "devDependencies": {

@@ -3,6 +3,7 @@
  * Nichts davon schickt Daten weg; alles bleibt im Browser.
  */
 import { isHeif } from '../core/heif.js';
+import { decodeHeic } from './heic-decode.js';
 import { extractSourceInfo, finalizeJpeg, OUTPUT_JPEG_QUALITY, OUTPUT_LONG_EDGE_PX, outputSize, scaleRects } from './core.js';
 
 function isHeifType(file, bytes) {
@@ -42,10 +43,19 @@ export async function loadPhoto(file) {
   } catch {
     bitmap = await decodeViaImage(file); // z. B. HEIC in Safari
   }
+  const heif = isHeifType(file, bytes);
+  if (!bitmap && heif) {
+    // Browser ohne eigene HEIC-Unterstützung (Chrome, Edge, Firefox): mitgelieferter Decoder
+    try {
+      bitmap = await decodeHeic(bytes);
+    } catch {
+      bitmap = null;
+    }
+  }
   if (!bitmap) {
     throw new Error(
-      isHeifType(file, bytes)
-        ? 'Dieser Browser kann HEIC-Fotos nicht öffnen. Auf dem iPhone die Seite in Safari öffnen, oder das Foto als JPEG wählen.'
+      heif
+        ? 'Dieses HEIC-Foto lässt sich nicht öffnen. Bitte die Seite neu laden und erneut versuchen, oder das Foto als JPEG wählen.'
         : 'Das Bild lässt sich nicht öffnen. Bitte ein JPEG-, HEIC-, PNG- oder WebP-Foto wählen.'
     );
   }
