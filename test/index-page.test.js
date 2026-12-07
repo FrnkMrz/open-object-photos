@@ -21,6 +21,23 @@ describe('Startseite des Fotoverzeichnisses', () => {
     expect(html).toContain('2 (1 × Ansaugpunkt, 1 × Hydrant)');
     expect(html.indexOf('bb.thumb')).toBeLessThan(html.indexOf('aa.thumb'));
   });
+  it('Impressum und Datenschutz neben „Meldungen“ und im Fuß, nur wenn gesetzt', () => {
+    const plain = renderIndexPage(manifest, []);
+    expect(plain).not.toMatch(/Impressum|Datenschutz/);
+    expect(plain).toContain('<footer>FF &lt;Musterdorf&gt; · Gehostet bei GitHub Pages</footer>');
+
+    const html = renderIndexPage({ ...manifest, imprintUrl: 'https://ff.example/impressum?a=1&b=2', privacyUrl: 'https://ff.example/datenschutz' }, []);
+    expect(html).toContain('<a href="https://ff.example/impressum?a=1&amp;b=2">Impressum</a> · <a href="https://ff.example/datenschutz">Datenschutz</a>');
+    expect(html.match(/>Impressum</g)).toHaveLength(2); // Meldungen-Zeile und Fuß
+
+    const only = renderIndexPage({ ...manifest, privacyUrl: 'https://ff.example/datenschutz' }, []);
+    expect(only).toContain('Datenschutz</a>');
+    expect(only).not.toContain('Impressum');
+  });
+  it('unsichere Impressum-/Datenschutz-Adressen werden nicht verlinkt', () => {
+    const html = renderIndexPage({ ...manifest, imprintUrl: 'javascript:alert(1)', privacyUrl: 'https://x.example/"><script>' }, []);
+    expect(html).not.toMatch(/Impressum|Datenschutz|javascript|<script>/);
+  });
   it('maskiert Texte, verlinkt nur E-Mail oder https', () => {
     const html = renderIndexPage({ ...manifest, contact: 'javascript:alert(1)', licenseUrl: 'javascript:x' }, []);
     expect(html).toContain('FF &lt;Musterdorf&gt;');

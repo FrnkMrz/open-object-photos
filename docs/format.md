@@ -37,6 +37,9 @@ Schemas: [manifest](../schema/manifest.schema.json), [Zellindex](../schema/cell-
 - `cells` nennt nur Zellen, in denen Fotos liegen, mit Anzahl je Art. Damit weiß eine App ohne weiteren Abruf, ob es in der Nähe Fotos gibt, und fragt leere Zellen nie an.
 - `test: true` markiert Testdaten. Apps zeigen sie nur auf ausdrücklichen Wunsch.
 - `contact` ist der Meldeweg (Mail-Adresse oder URL).
+- `imprintUrl` und `privacyUrl` (optional): Impressum und Datenschutzerklärung der veröffentlichenden Stelle, nur
+  `https://`-Adressen (der Builder lehnt anderes ab). Die Startseite des Verzeichnisses verlinkt sie; Apps können sie
+  neben Lizenz und Meldeweg anzeigen.
 - Ein leeres Verzeichnis (alle Fotos gelöscht) hat `"cells": {}` und kein `bbox`. Sobald es Zellen gibt, ist `bbox` Pflicht.
 
 ## z18/x/y/index.json
@@ -76,7 +79,7 @@ Der Builder veröffentlicht **nichts**, sobald ein einziges Foto eine Regel verl
 ## Quellordner für den Builder
 
 ```
-publisher.json                 { "publisher", "contact", "license", "licenseUrl"?, "test"? }
+publisher.json                 { "publisher", "contact", "license", "licenseUrl"?, "imprintUrl"?, "privacyUrl"?, "test"? }
 photos/fire_hydrant/*.jpg
 photos/suction_point/*.jpg
 photos/defibrillator/*.jpg

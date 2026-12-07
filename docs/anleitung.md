@@ -52,6 +52,11 @@ reicht sie selbst ein.
 
 - Das Objekt formatfüllend, aber mit etwas Umgebung, damit man es vor Ort wiederfindet.
 - Möglichst keine Menschen, Autos und Hausnummern im Bild. Was trotzdem drauf ist, schwärzt du im nächsten Schritt.
+- **Nur vom öffentlichen Straßenraum aus fotografieren** (Gehweg, Straße, öffentlicher Platz) und nicht in private
+  Bereiche hinein: keine offenen Fenster, Haustüren, Carports, Garagen, Privatgärten oder Höfe. Steht der Hydrant auf
+  oder vor einem Privatgrundstück, den Ausschnitt so wählen, dass vom Grundstück möglichst wenig zu sehen ist. Nicht über
+  Zäune oder Hecken hinweg fotografieren und kein Grundstück betreten, um ein besseres Bild zu bekommen. Gebäude, die vom
+  Straßenraum aus ohnehin zu sehen sind, dürfen im Hintergrund stehen (Panoramafreiheit); Einblicke ins Private nicht.
 - **iPhone:** Ortungsdienste für die Kamera einschalten (Einstellungen → Datenschutz → Ortungsdienste → Kamera → „Beim Verwenden“),
   sonst fehlt die Position im Foto. HEIC-Fotos (Standard) gehen direkt.
 
@@ -154,9 +159,14 @@ Die Fotos gehen dabei an niemanden sonst. Sie ersetzt die zweite Person nicht: M
   Bearbeiten-Seite) stehen alle Fotos des Quell-Repos mit Vorschau, Art, Datum und Link zur Karte (öffnet OpenFireMap
   auf Zoom 18 gleich mit dem Foto), dazu eingereichte Fotos, die noch auf Freigabe warten (gestrichelt, mit PR-Nummer).
   Eingereichte Fotos löschen nimmt sie aus ihrem Pull Request; bleibt keins übrig, wird er geschlossen. Fotos ankreuzen,
-  „Löschen“, bestätigen. Das ist ein Commit direkt auf `main`, ohne Pull Request und ohne zweite Person: Wegnehmen braucht
-  keine Freigabe. Gleicher Token wie beim Einreichen („Contents: Read and write“).
-  Ohne die Seite geht es auch bei GitHub: Datei öffnen → „…“ → „Delete file“ → Commit.
+  „Löschen“, bestätigen. Für veröffentlichte Fotos legt die Seite einen **Lösch-Pull-Request** an (Zweig `loeschen/…`,
+  Titel „Löschen: … Fotos“) und mergt ihn gleich selbst: Wegnehmen braucht keine zweite Person, und jede Löschung ist
+  als Pull Request nachvollziehbar. Gleicher Token wie beim Einreichen („Contents“ und „Pull requests“: Read and write).
+  Ist `main` durch eine Regel geschützt, die eine Freigabe verlangt (Branch Ruleset „Require a pull request before
+  merging“ mit Freigaben), bleibt der Lösch-Pull-Request offen: Die Seite zeigt den Link und markiert die Fotos mit
+  „Löschung wartet auf Freigabe“. Eine zweite Person gibt ihn frei und mergt, erst dann verschwinden die Fotos.
+  Ohne die Seite geht es auch bei GitHub: Datei öffnen → „…“ → „Delete file“ → „Create a new branch … and start a pull
+  request“ → mergen.
   Nach dem nächsten Lauf ist das Foto aus dem öffentlichen Verzeichnis und dessen Geschichte entfernt. Im privaten Quell-Repo bleibt es in der Geschichte.
 - **Dringend** (z. B. trotz Schwärzen ein Gesicht oder Kennzeichen erkennbar): wie oben löschen, **zusätzlich**
   beim GitHub-Support die Entfernung aus dem öffentlichen Repo beantragen („Remove sensitive data“, mit Repo-Name).
@@ -217,6 +227,30 @@ betroffene Person verlangt Löschung). Nur von einer Person mit Admin-Rechten, n
 5. Beim GitHub-Support die Entfernung der alten Commits aus dem Quell-Repo beantragen („Remove sensitive data“, mit den
    alten Commit-Kennungen): Ohne das sind sie über die genaue Kennung noch eine Weile abrufbar. Alle Klone auf
    Rechnern von Mitgliedern löschen und neu klonen.
+
+## Impressum und Datenschutz
+
+Die öffentliche Übersichtsseite (`https://<konto>.github.io/fotos/`) zeigt neben „Meldungen“ und im Seitenfuß Links zu
+Impressum und Datenschutzerklärung, wenn sie in `publisher.json` stehen:
+
+```json
+{
+  "publisher": "Freiwillige Feuerwehr Musterdorf",
+  "contact": "fotos@ff-musterdorf.example",
+  "license": "CC0-1.0",
+  "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "imprintUrl": "https://www.ff-musterdorf.example/impressum",
+  "privacyUrl": "https://www.ff-musterdorf.example/datenschutz"
+}
+```
+
+- Beide Felder sind freiwillig, aber für eine öffentliche Seite einer Wehr oder eines Vereins in Deutschland zu empfehlen.
+  Meist genügen die Seiten der eigenen Webseite.
+- Nur vollständige `https://`-Adressen; `http://`, `javascript:` und Ähnliches lehnt der Lauf „Veröffentlichen“ ab.
+- Die Datenschutzerklärung sollte das Fotoverzeichnis kurz erwähnen: Hosting über **GitHub Pages** (GitHub Inc., USA;
+  GitHub speichert beim Abruf technische Daten wie die IP-Adresse), welche Daten die Fotos enthalten (Position, Datum,
+  keine Personen), Lizenz und der **Melde- und Löschweg** (Kontaktadresse aus `publisher.json`, Löschung über das
+  Quell-Repo, siehe „Foto löschen“).
 
 ## Meldungen von außen
 

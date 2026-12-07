@@ -93,6 +93,34 @@ describe('Builder', () => {
     expect(err.problems.join('\n')).toMatch(/unbekanntes Feld "name"/);
   });
 
+  it('Impressum und Datenschutz: optional, nur sichere https-Adressen, landen im Manifest', async () => {
+    const pub = { publisher: 'FF Test', contact: 'test@example.org', license: 'CC0-1.0' };
+    const photo = { 'fire_hydrant/a.jpg': await gpsJpeg({ lat: 49.4539, lon: 11.0775 }) };
+
+    const without = await buildDirectory({ sourceDir: await source(photo, pub), outDir: path.join(dir, 'o1') });
+    expect(without.manifest).not.toHaveProperty('imprintUrl');
+    expect(without.manifest).not.toHaveProperty('privacyUrl');
+
+    const urls = { imprintUrl: 'https://ff-test.example/impressum', privacyUrl: 'https://ff-test.example/datenschutz#fotos' };
+    await rm(path.join(dir, 'src'), { recursive: true });
+    const withUrls = await buildDirectory({ sourceDir: await source(photo, { ...pub, ...urls }), outDir: path.join(dir, 'o2') });
+    expect(withUrls.manifest).toMatchObject(urls);
+    const written = JSON.parse(await readFile(path.join(dir, 'o2', 'manifest.json'), 'utf8'));
+    expect(written).toMatchObject(urls);
+    const fresh = new Ajv2020({ allErrors: true, strict: false });
+    const validate = fresh.compile(await schema('manifest.schema.json'));
+    expect(validate(written), JSON.stringify(validate.errors)).toBe(true);
+    expect(fresh.compile(await schema('publisher.schema.json'))({ ...pub, ...urls })).toBe(true);
+    expect(fresh.getSchema('https://frnkmrz.github.io/open-object-photos/schema/publisher.schema.json')({ ...pub, imprintUrl: 'http://x.example/' })).toBe(false);
+
+    for (const bad of ['javascript:alert(1)', 'http://ff-test.example/impressum', 'https://', 'https://user:pw@ff-test.example/', 'https://ff test.example/', 'https://x.example/"onmouseover=x', 'ftp://x.example/', 42]) {
+      await rm(path.join(dir, 'src'), { recursive: true });
+      const err = await buildDirectory({ sourceDir: await source(photo, { ...pub, imprintUrl: bad }), outDir: path.join(dir, 'o3') }).catch((e) => e);
+      expect(err, String(bad)).toBeInstanceOf(BuildError);
+      expect(err.problems.join('\n')).toMatch(/"imprintUrl" muss eine vollständige https:\/\/-Adresse sein/);
+    }
+  });
+
   it('lehnt zu kleine Bilder ab', async () => {
     const src = await source({ 'fire_hydrant/a.jpg': await gpsJpeg({ lat: 49.4539, lon: 11.0775 }, [320, 240]) });
     const err = await buildDirectory({ sourceDir: src, outDir: path.join(dir, 'out') }).catch((e) => e);

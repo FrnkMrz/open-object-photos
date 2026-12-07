@@ -2,5 +2,7 @@
   "publisher": "Freiwillige Feuerwehr Musterdorf",
   "contact": "fotos@ff-musterdorf.example",
   "license": "CC0-1.0",
-  "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/"
+  "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "imprintUrl": "https://www.ff-musterdorf.example/impressum",
+  "privacyUrl": "https://www.ff-musterdorf.example/datenschutz"
 }

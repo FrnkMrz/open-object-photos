@@ -10,6 +10,8 @@
     "contact": { "type": "string", "minLength": 3, "maxLength": 200 },
     "license": { "type": "string", "minLength": 2, "maxLength": 60 },
     "licenseUrl": { "type": "string", "pattern": "^https://" },
+    "imprintUrl": { "type": "string", "pattern": "^https://[^\\s<>\"'`]+$", "maxLength": 300, "description": "Impressum der veröffentlichenden Stelle (optional)" },
+    "privacyUrl": { "type": "string", "pattern": "^https://[^\\s<>\"'`]+$", "maxLength": 300, "description": "Datenschutzerklärung der veröffentlichenden Stelle (optional)" },
     "test": { "type": "boolean" }
   }
 }

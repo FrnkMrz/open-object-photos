@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { deletePhotos, listPhotos, photoBytes, photosFromTree, withdrawPhotos } from '../packages/redact/manage.js';
+import { deleteBranchName, deletePhotos, listPhotos, MERGE_RETRY_DELAYS_MS, photoBytes, photosFromTree, withdrawPhotos } from '../packages/redact/manage.js';
 
 const TOKEN = 'github_pat_' + 'A'.repeat(40);
 const REPO = 'ff-rollhofen/fotos-quelle';
@@ -11,7 +11,7 @@ const P1 = 'photos/suction_point/suction_point-2026-12-06-2a734155.jpg';
 const P2 = 'photos/fire_hydrant/fire_hydrant-2026-12-07-11112222.jpg';
 const PR = (number, ref, fullName = REPO) => ({ number, state: 'open', html_url: `https://github.com/${REPO}/pull/${number}`, head: { ref, repo: { full_name: fullName } } });
 
-function fakeGitHub({ files = [`photos/fire_hydrant/${H}`, `photos/fire_station/${S}`], patch = [200], prs = [], prFiles = {} } = {}) {
+function fakeGitHub({ files = [`photos/fire_hydrant/${H}`, `photos/fire_station/${S}`], patch = [200], prs = [], prFiles = {}, removed = {}, merge = [[200, { merged: true }]], pullStatus = 201 } = {}) {
   const calls = [];
   const fetch = async (url, init = {}) => {
     const method = init.method ?? 'GET';
@@ -23,7 +23,19 @@ function fakeGitHub({ files = [`photos/fire_hydrant/${H}`, `photos/fire_station/
     if (method === 'GET' && /^\/git\/ref\/heads\/[^/]+$/.test(path)) return reply(200, { object: { sha: 'b'.repeat(40) } });
     if (method === 'GET' && path.startsWith('/pulls?')) return reply(200, prs);
     const pf = /^\/pulls\/(\d+)\/files/.exec(path);
-    if (method === 'GET' && pf) return reply(200, (prFiles[pf[1]] ?? []).map((f) => ({ filename: f, status: 'added', sha: 'e'.repeat(40) })));
+    if (method === 'GET' && pf) {
+      return reply(200, [
+        ...(prFiles[pf[1]] ?? []).map((f) => ({ filename: f, status: 'added', sha: 'e'.repeat(40) })),
+        ...(removed[pf[1]] ?? []).map((f) => ({ filename: f, status: 'removed', sha: 'f'.repeat(40) }))
+      ]);
+    }
+    if (method === 'POST' && path === '/git/refs') return reply(201, { ref: body.ref });
+    if (method === 'POST' && path === '/pulls') return reply(pullStatus, pullStatus < 300 ? { number: 21, html_url: `https://github.com/${REPO}/pull/21` } : { message: 'Validation Failed' });
+    const pm = /^\/pulls\/(\d+)\/merge$/.exec(path);
+    if (method === 'PUT' && pm) {
+      const [s, data] = merge.shift() ?? [200, { merged: true }];
+      return reply(s, data);
+    }
     const pn = /^\/pulls\/(\d+)$/.exec(path);
     if (method === 'GET' && pn) return reply(200, prs.find((p) => p.number === Number(pn[1])) ?? { state: 'closed' });
     if (method === 'PATCH' && pn) return reply(200, {});
@@ -97,36 +109,81 @@ describe('listPhotos / photoBytes', () => {
   });
 });
 
-describe('deletePhotos', () => {
-  it('ein Commit auf main, der nur die gewählten Fotos entfernt, nur vorwärts', async () => {
+describe('deletePhotos (Lösch-Pull-Request)', () => {
+  const NOW = new Date('2026-12-07T19:15:30Z');
+  const del = (fetch, paths = [`photos/fire_hydrant/${H}`], extra = {}) => deletePhotos({ token: TOKEN, repo: REPO, fetch, paths, now: NOW, sleep: async () => {}, ...extra });
+
+  it('Zweig loeschen/…, ein Commit nur mit den gewählten Fotos, Pull Request, sofort gemergt', async () => {
     const fetch = fakeGitHub();
-    const r = await deletePhotos({ token: TOKEN, repo: REPO, fetch, paths: [`photos/fire_hydrant/${H}`, 'photos/fire_hydrant/fire_hydrant-2026-01-01-ffffffff.jpg'] });
-    expect(r).toEqual({ deleted: [`photos/fire_hydrant/${H}`], missing: ['photos/fire_hydrant/fire_hydrant-2026-01-01-ffffffff.jpg'], commit: 'c'.repeat(40), branch: 'main' });
+    const r = await del(fetch, [`photos/fire_hydrant/${H}`, 'photos/fire_hydrant/fire_hydrant-2026-01-01-ffffffff.jpg']);
+    expect(r).toEqual({
+      deleted: [`photos/fire_hydrant/${H}`],
+      missing: ['photos/fire_hydrant/fire_hydrant-2026-01-01-ffffffff.jpg'],
+      pr: 21,
+      prUrl: `https://github.com/${REPO}/pull/21`,
+      merged: true,
+      reason: null
+    });
     expect(fetch.calls.find((c) => c.path === '/git/trees' && c.method === 'POST').body).toEqual({
       base_tree: 't'.repeat(40),
       tree: [{ path: `photos/fire_hydrant/${H}`, mode: '100644', type: 'blob', sha: null }]
     });
     expect(fetch.calls.find((c) => c.path === '/git/commits').body.parents).toEqual(['b'.repeat(40)]);
-    expect(fetch.calls.find((c) => c.method === 'PATCH').body).toEqual({ sha: 'c'.repeat(40), force: false });
+    const ref = fetch.calls.find((c) => c.method === 'POST' && c.path === '/git/refs').body;
+    expect(ref).toEqual({ ref: `refs/heads/${deleteBranchName(NOW, Math.random).replace(/-[0-9a-f]{4}$/, '')}${ref.ref.slice(-5)}`, sha: 'c'.repeat(40) });
+    expect(ref.ref).toMatch(/^refs\/heads\/loeschen\/20261207-191530-[0-9a-f]{4}$/);
+    const pull = fetch.calls.find((c) => c.method === 'POST' && c.path === '/pulls').body;
+    expect(pull).toMatchObject({ title: 'Löschen: 1 Foto', base: 'main', head: ref.ref.replace('refs/heads/', '') });
+    expect(pull.body).toContain(`photos/fire_hydrant/${H}`);
+    expect(fetch.calls.find((c) => c.method === 'PUT').body).toEqual({ merge_method: 'merge', sha: 'c'.repeat(40) });
+    expect(fetch.calls.some((c) => c.method === 'DELETE' && c.path.startsWith('/git/refs/heads/loeschen%2F'))).toBe(true);
   });
 
-  it('hat sich main bewegt, wird einmal neu aufgesetzt', async () => {
-    const fetch = fakeGitHub({ patch: [422, 200] });
-    const r = await deletePhotos({ token: TOKEN, repo: REPO, fetch, paths: [`photos/fire_station/${S}`] });
-    expect(r.commit).toBe('c'.repeat(40));
-    expect(fetch.calls.filter((c) => c.method === 'PATCH')).toHaveLength(2);
+  it('nie ein Commit oder Push direkt auf main', async () => {
+    const fetch = fakeGitHub();
+    await del(fetch);
+    expect(fetch.calls.some((c) => c.method === 'PATCH')).toBe(false); // kein Verschieben eines Zweigs
+    expect(fetch.calls.filter((c) => c.method === 'POST' && c.path === '/git/refs').every((c) => c.body.ref.startsWith('refs/heads/loeschen/'))).toBe(true);
   });
 
-  it('gibt nach zweimal abgelehnt auf, ohne zu erzwingen', async () => {
-    const fetch = fakeGitHub({ patch: [422, 422] });
-    await expect(deletePhotos({ token: TOKEN, repo: REPO, fetch, paths: [`photos/fire_station/${S}`] })).rejects.toThrow(/422/);
-    expect(fetch.calls.filter((c) => c.method === 'PATCH').every((c) => c.body.force === false)).toBe(true);
+  it('Schutzregel verlangt Freigabe: Pull Request bleibt offen, mit Grund, kein Fehler', async () => {
+    const fetch = fakeGitHub({ merge: [[405, { message: 'Repository rule violations found\n\nAt least 1 approving review is required by reviewers with write access.' }]] });
+    const r = await del(fetch);
+    expect(r).toMatchObject({ deleted: [`photos/fire_hydrant/${H}`], pr: 21, merged: false, reason: 'Repository rule violations found' });
+    expect(fetch.calls.filter((c) => c.method === 'PUT')).toHaveLength(1); // nicht sinnlos wiederholt
+    expect(fetch.calls.some((c) => c.method === 'DELETE')).toBe(false); // Zweig des offenen PR bleibt
   });
 
-  it('nichts mehr da: kein Commit', async () => {
+  it('frischer Pull Request noch nicht mergebar: wartet und versucht erneut', async () => {
+    const waits = [];
+    const fetch = fakeGitHub({ merge: [[405, { message: 'Pull Request is not mergeable' }], [405, { message: 'Base branch was modified. Review and try the merge again.' }], [200, { merged: true }]] });
+    const r = await del(fetch, undefined, { sleep: async (ms) => waits.push(ms) });
+    expect(r.merged).toBe(true);
+    expect(waits).toEqual(MERGE_RETRY_DELAYS_MS.slice(0, 2));
+  });
+
+  it('bleibt der Merge hängen: nach den Wiederholungen offen lassen', async () => {
+    const fetch = fakeGitHub({ merge: Array.from({ length: 10 }, () => [405, { message: 'Pull Request is not mergeable' }]) });
+    const r = await del(fetch);
+    expect(r).toMatchObject({ merged: false, pr: 21, reason: 'Pull Request is not mergeable' });
+    expect(fetch.calls.filter((c) => c.method === 'PUT')).toHaveLength(MERGE_RETRY_DELAYS_MS.length + 1);
+  });
+
+  it('kein Recht zum Mergen (403): offen lassen statt Fehler', async () => {
+    const fetch = fakeGitHub({ merge: [[403, { message: 'Resource not accessible by personal access token' }]] });
+    expect(await del(fetch)).toMatchObject({ merged: false, pr: 21 });
+  });
+
+  it('Pull Request lässt sich nicht anlegen: Fehler, Lösch-Zweig wird aufgeräumt', async () => {
+    const fetch = fakeGitHub({ pullStatus: 422 });
+    await expect(del(fetch)).rejects.toThrow();
+    expect(fetch.calls.some((c) => c.method === 'DELETE' && c.path.startsWith('/git/refs/heads/loeschen%2F'))).toBe(true);
+  });
+
+  it('nichts mehr da: kein Zweig, kein Pull Request', async () => {
     const fetch = fakeGitHub({ files: [] });
-    const r = await deletePhotos({ token: TOKEN, repo: REPO, fetch, paths: [`photos/fire_hydrant/${H}`] });
-    expect(r).toMatchObject({ deleted: [], commit: null });
+    const r = await del(fetch);
+    expect(r).toMatchObject({ deleted: [], pr: null, merged: false });
     expect(fetch.calls.some((c) => c.method !== 'GET')).toBe(false);
   });
 
@@ -136,6 +193,18 @@ describe('deletePhotos', () => {
       await expect(deletePhotos({ token: TOKEN, repo: REPO, fetch, paths: bad })).rejects.toThrow();
     }
     expect(fetch.calls).toEqual([]);
+  });
+
+  it('offene Lösch-Pull-Requests markieren die betroffenen Fotos in der Liste', async () => {
+    const fetch = fakeGitHub({ prs: [PR(21, 'loeschen/20261207-191530-abcd'), PR(22, 'foto/x')], removed: { 21: [`photos/fire_hydrant/${H}`], 22: [`photos/fire_station/${S}`] } });
+    const r = await listPhotos({ token: TOKEN, repo: REPO, fetch });
+    const byName = Object.fromEntries(r.photos.map((p) => [p.name, p]));
+    expect(byName[H].deletePending).toEqual({ pr: 21, prUrl: `https://github.com/${REPO}/pull/21` });
+    expect(byName[S].deletePending).toBeUndefined(); // nur Zweige loeschen/… zählen als Löschantrag
+  });
+
+  it('Zweigname', () => {
+    expect(deleteBranchName(NOW, () => 0.5)).toBe('loeschen/20261207-191530-8000');
   });
 });
 
