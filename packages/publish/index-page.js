@@ -189,6 +189,11 @@ export function renderIndexPage(manifest, cells, { uploadUrl, places, mapAssets 
         photoPopups.set(
           id,
           `<div popover id="${id}" class="photopop"><p><b>${esc(title)}</b></p>` +
+            // Blättern: nur mit Skript sichtbar (assets/map.js), Reihenfolge wie in der gerade gezeigten Liste
+            (assets
+              ? `<p class="photonav"><button type="button" data-step="-1" aria-label="Vorheriges Foto">‹ Vorheriges</button>` +
+                `<span class="photopos" aria-live="polite"></span><button type="button" data-step="1" aria-label="Nächstes Foto">Nächstes ›</button></p>`
+              : '') +
             `<img src="${esc(base)}.jpg" alt="${alt}" loading="lazy">` +
             `<p class="mapact"><span>${link} · <a href="${esc(base)}.jpg" target="_blank" rel="noopener">Original in neuem Tab</a></span> ` +
             `<button type="button" popovertarget="${id}" popovertargetaction="hide">Schließen</button></p></div>\n`
@@ -275,7 +280,12 @@ details.g>ul{margin:.25rem 0 .75rem}
 .thumb:focus-visible{outline:2px solid #1d4ed8;outline-offset:2px}
 .photopop{border:1px solid #94a3b8;border-radius:8px;padding:1rem;max-width:min(1000px,calc(100vw - 2rem));box-shadow:0 10px 30px #0004}
 .photopop::backdrop{background:#0f172acc}
-.photopop img{display:block;max-width:100%;max-height:calc(100vh - 10rem);width:auto;height:auto;margin:0 auto;border-radius:4px}
+.photonav{display:none;justify-content:space-between;align-items:center;gap:1rem}
+.js .photonav{display:flex}
+.photonav button{font:inherit;padding:.35rem .8rem;border:1px solid #94a3b8;border-radius:6px;background:#fff;cursor:pointer}
+.photonav button:disabled{opacity:.4;cursor:default}
+.photopos{color:#475569;font-size:.875rem}
+.photopop img{display:block;max-width:100%;max-height:calc(100vh - 13rem);touch-action:pan-y pinch-zoom;width:auto;height:auto;margin:0 auto;border-radius:4px}
 .photopop p{margin:.5rem 0}
 .mapact button{font:inherit;padding:.35rem .8rem;border:1px solid #94a3b8;border-radius:6px;background:#fff;cursor:pointer}
 </style>
