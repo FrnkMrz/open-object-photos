@@ -10,7 +10,7 @@
     {
       "name": "Freiwillige Feuerwehr Rollhofen",
       "url": "https://ff-rollhofen.github.io/fotos/",
-      "bbox": [11.32, 49.53, 11.37, 49.57]
+      "bbox": [-180, -90, 180, 90]
     }
   ]
 }

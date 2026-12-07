@@ -2,7 +2,7 @@
 /**
  * Inhaltsprüfung im Check eines Pull Requests: anzüglich, Gesichter, Personen, Kennzeichen (Plan 4.6).
  *
- * Aufruf: node packages/scan/cli.js <quellordner> --models <ordner>
+ * Aufruf: node packages/scan/cli.js <quellordner> --models <ordner> [--scan-cache <datei>]
  * Exit 1, wenn ein Foto gesperrt ist. Befunde stehen im Protokoll und (in GitHub Actions) in der Zusammenfassung.
  * Fehlalarme gibt eine Prüferin im Pull Request frei (Prüfvermerk „Erkennung geprüft“); das wertet erst die
  * Veröffentlichung aus. Bei anzüglichen Bildern gibt es keine Ausnahme.
@@ -11,16 +11,20 @@ import { appendFile } from 'node:fs/promises';
 import { formatReport, scanSource } from './run.js';
 
 const args = process.argv.slice(2);
-const i = args.indexOf('--models');
-const modelsDir = i >= 0 ? args[i + 1] : null;
-const sourceDir = args.find((a, k) => !a.startsWith('--') && args[k - 1] !== '--models');
+const opt = (name) => {
+  const i = args.indexOf(`--${name}`);
+  return i >= 0 ? args[i + 1] : null;
+};
+const modelsDir = opt('models');
+const cachePath = opt('scan-cache');
+const sourceDir = args.find((a, k) => !a.startsWith('--') && !args[k - 1]?.startsWith('--'));
 if (!sourceDir || !modelsDir) {
   console.error('Aufruf: scan <quellordner> --models <ordner>');
   process.exit(2);
 }
 
 try {
-  const { results, blocked } = await scanSource({ sourceDir, modelsDir, log: (m) => console.log(m) });
+  const { results, blocked } = await scanSource({ sourceDir, modelsDir, cachePath, log: (m) => console.log(m) });
   const report = formatReport(results);
   console.log(report);
   if (process.env.GITHUB_STEP_SUMMARY) {

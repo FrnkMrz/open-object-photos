@@ -8,6 +8,7 @@ import {
   RETRY_DELAYS_MS,
   submitPhotos,
   SubmitError,
+  TOKEN_EXPIRED_DE,
   UPLOAD_CONCURRENCY
 } from '../packages/redact/github.js';
 
@@ -16,7 +17,7 @@ const REPO = 'ff-rollhofen/fotos-quelle';
 const NOW = new Date('2026-12-06T14:15:30Z');
 
 /** Falsche GitHub-API (Git-Data-API), protokolliert alle Aufrufe. existing: Dateinamen, die schon im Repo liegen. */
-function fakeGitHub({ existing = [], status = {}, flaky = {} } = {}) {
+function fakeGitHub({ existing = [], status = {}, flaky = {}, publisher = { license: 'CC0-1.0' } } = {}) {
   const calls = [];
   let blobs = 0;
   let active = 0;
@@ -41,6 +42,10 @@ function fakeGitHub({ existing = [], status = {}, flaky = {} } = {}) {
       await new Promise((r) => setTimeout(r, 1));
       active--;
       return reply(201, { sha: `blob${++blobs}` });
+    }
+    if (method === 'GET' && path === '/contents/publisher.json?ref=main') {
+      if (!publisher) return reply(404, { message: 'Not Found' });
+      return reply(200, { content: Buffer.from(JSON.stringify(publisher)).toString('base64').replace(/(.{60})/g, '$1\n') });
     }
     if (method === 'POST' && path === '/git/trees') return reply(201, { sha: 'n'.repeat(40) });
     if (method === 'POST' && path === '/git/commits') return reply(201, { sha: 'c'.repeat(40) });
@@ -76,7 +81,7 @@ describe('Hilfen', () => {
 describe('submitPhotos', () => {
   it('lädt alle Dateien hoch, ein Commit im Ordner der Art, neuer Zweig, Pull Request', async () => {
     const fetch = fakeGitHub();
-    const r = await submitPhotos({ token: TOKEN, repo: REPO, now: NOW, fetch, files: [photo('fire_hydrant', 'fire_hydrant-x.jpg'), photo('suction_point', 'suction_point-y.jpg')] });
+    const r = await submitPhotos({ rightsConfirmed: true, token: TOKEN, repo: REPO, now: NOW, fetch, files: [photo('fire_hydrant', 'fire_hydrant-x.jpg'), photo('suction_point', 'suction_point-y.jpg')] });
     expect(r).toMatchObject({ number: 12, url: `https://github.com/${REPO}/pull/12`, added: ['fire_hydrant-x.jpg', 'suction_point-y.jpg'], existing: [] });
     const blobs = fetch.calls.filter((c) => c.path === '/git/blobs');
     expect(blobs.every((c) => c.body.encoding === 'base64' && c.body.content === bytesToBase64(photo('x', 'y').bytes))).toBe(true);
@@ -95,7 +100,7 @@ describe('submitPhotos', () => {
     const fetch = fakeGitHub();
     const files = Array.from({ length: 25 }, (_, i) => photo('fire_hydrant', `h${i}.jpg`));
     const progress = [];
-    const r = await submitPhotos({ token: TOKEN, repo: REPO, fetch, files, progress: (m) => progress.push(m) });
+    const r = await submitPhotos({ rightsConfirmed: true, token: TOKEN, repo: REPO, fetch, files, progress: (m) => progress.push(m) });
     expect(r.added).toHaveLength(25);
     expect(fetch.maxActive).toBeGreaterThan(1);
     expect(fetch.maxActive).toBeLessThanOrEqual(UPLOAD_CONCURRENCY);
@@ -106,40 +111,74 @@ describe('submitPhotos', () => {
   });
 
   it('schon vorhandene Fotos werden ausgelassen; sind es alle, entsteht gar kein Zweig', async () => {
-    const some = await submitPhotos({ token: TOKEN, repo: REPO, fetch: fakeGitHub({ existing: ['a.jpg'] }), files: [photo('fire_hydrant', 'a.jpg'), photo('fire_hydrant', 'b.jpg')] });
+    const some = await submitPhotos({ rightsConfirmed: true, token: TOKEN, repo: REPO, fetch: fakeGitHub({ existing: ['a.jpg'] }), files: [photo('fire_hydrant', 'a.jpg'), photo('fire_hydrant', 'b.jpg')] });
     expect(some).toMatchObject({ added: ['b.jpg'], existing: ['a.jpg'] });
 
     const fetch = fakeGitHub({ existing: ['a.jpg'] });
-    await expect(submitPhotos({ token: TOKEN, repo: REPO, fetch, files: [photo('fire_hydrant', 'a.jpg')] })).rejects.toThrow(/schon im Repo/);
+    await expect(submitPhotos({ rightsConfirmed: true, token: TOKEN, repo: REPO, fetch, files: [photo('fire_hydrant', 'a.jpg')] })).rejects.toThrow(/schon im Repo/);
     expect(fetch.calls.some((c) => c.method === 'POST')).toBe(false);
   });
 
   it('scheitert das Hochladen, bleibt kein Zweig zurück', async () => {
     const fetch = fakeGitHub({ status: { 'POST /git/blobs': 403 } });
-    await expect(submitPhotos({ token: TOKEN, repo: REPO, fetch, files: [photo('fire_hydrant', 'a.jpg')] })).rejects.toThrow(/Kein Zugriff/);
+    await expect(submitPhotos({ rightsConfirmed: true, token: TOKEN, repo: REPO, fetch, files: [photo('fire_hydrant', 'a.jpg')] })).rejects.toThrow(/Kein Zugriff/);
     expect(fetch.calls.some((c) => c.path === '/git/refs')).toBe(false);
   });
 
   it('verständliche Fehler bei falschem Token oder fehlendem Zugriff', async () => {
-    await expect(submitPhotos({ token: TOKEN, repo: REPO, fetch: fakeGitHub({ status: { 'GET ': 401 } }), files: [photo('fire_hydrant', 'a.jpg')] })).rejects.toThrow(/kennt diesen Zugang nicht/);
-    await expect(submitPhotos({ token: TOKEN, repo: REPO, fetch: fakeGitHub({ status: { 'GET /git/ref': 403 } }), files: [photo('fire_hydrant', 'a.jpg')] })).rejects.toThrow(/Kein Zugriff/);
+    await expect(submitPhotos({ rightsConfirmed: true, token: TOKEN, repo: REPO, fetch: fakeGitHub({ status: { 'GET ': 401 } }), files: [photo('fire_hydrant', 'a.jpg')] })).rejects.toThrow(/Token gilt nicht mehr.*Regenerate token/);
+    await expect(submitPhotos({ rightsConfirmed: true, token: TOKEN, repo: REPO, fetch: fakeGitHub({ status: { 'GET /git/ref': 403 } }), files: [photo('fire_hydrant', 'a.jpg')] })).rejects.toThrow(/Kein Zugriff/);
+  });
+
+  it('abgelaufener Token: deutsche Hilfe zum Erneuern, Fehler markiert (Zugang aufklappen)', async () => {
+    const err = await submitPhotos({ rightsConfirmed: true, token: TOKEN, repo: REPO, fetch: fakeGitHub({ status: { 'GET ': 401 } }), files: [photo('fire_hydrant', 'a.jpg')] }).catch((e) => e);
+    expect(err).toBeInstanceOf(SubmitError);
+    expect(err.message).toBe(TOKEN_EXPIRED_DE);
+    expect(err.message).not.toMatch(/Bad credentials|401/);
+    expect(err.tokenInvalid).toBe(true);
+    const forbidden = await submitPhotos({ rightsConfirmed: true, token: TOKEN, repo: REPO, fetch: fakeGitHub({ status: { 'GET /git/ref': 403 } }), files: [photo('fire_hydrant', 'a.jpg')] }).catch((e) => e);
+    expect(forbidden.tokenInvalid).toBe(false);
+  });
+
+  it('ohne Rechtebestätigung kein Einreichen, nicht einmal ein Abruf', async () => {
+    const fetch = fakeGitHub();
+    for (const rightsConfirmed of [undefined, false, 'ja']) {
+      await expect(submitPhotos({ rightsConfirmed, token: TOKEN, repo: REPO, fetch, files: [photo('fire_hydrant', 'a.jpg')] })).rejects.toThrow(/selbst aufgenommen/);
+    }
+    expect(fetch.calls).toEqual([]);
+  });
+
+  it('Rechtevermerk mit Lizenz aus publisher.json steht im Pull Request', async () => {
+    const fetch = fakeGitHub();
+    await submitPhotos({ rightsConfirmed: true, token: TOKEN, repo: REPO, fetch, files: [photo('fire_hydrant', 'a.jpg')] });
+    const body = fetch.calls.find((c) => c.path === '/pulls').body.body;
+    expect(body).toMatch(/\*\*Rechte:\*\* Die einreichende Person hat bestätigt, die Fotos selbst aufgenommen zu haben/);
+    expect(body).toMatch(/`CC0-1.0` laut publisher.json/);
+
+    const noFile = fakeGitHub({ publisher: null });
+    await submitPhotos({ rightsConfirmed: true, token: TOKEN, repo: REPO, fetch: noFile, files: [photo('fire_hydrant', 'a.jpg')] });
+    expect(noFile.calls.find((c) => c.path === '/pulls').body.body).toMatch(/Lizenz des Verzeichnisses frei \(siehe publisher.json\)/);
+
+    const odd = fakeGitHub({ publisher: { license: 'CC0 `rm -rf`' } });
+    await submitPhotos({ rightsConfirmed: true, token: TOKEN, repo: REPO, fetch: odd, files: [photo('fire_hydrant', 'a.jpg')] });
+    expect(odd.calls.find((c) => c.path === '/pulls').body.body).toMatch(/siehe publisher.json/);
   });
 
   it('prüft Eingaben vor jedem Abruf', async () => {
     const fetch = fakeGitHub();
     const files = [photo('fire_hydrant', 'a.jpg')];
-    await expect(submitPhotos({ token: 'x', repo: REPO, fetch, files })).rejects.toThrow(SubmitError);
-    await expect(submitPhotos({ token: TOKEN, repo: '../x', fetch, files })).rejects.toThrow(SubmitError);
-    await expect(submitPhotos({ token: TOKEN, repo: REPO, fetch, files: [] })).rejects.toThrow(SubmitError);
-    await expect(submitPhotos({ token: TOKEN, repo: REPO, fetch, files: [photo('auto', 'a.jpg')] })).rejects.toThrow(SubmitError);
-    await expect(submitPhotos({ token: TOKEN, repo: REPO, fetch, files: [photo('fire_hydrant', '../a.jpg')] })).rejects.toThrow(SubmitError);
+    await expect(submitPhotos({ rightsConfirmed: true, token: 'x', repo: REPO, fetch, files })).rejects.toThrow(SubmitError);
+    await expect(submitPhotos({ rightsConfirmed: true, token: TOKEN, repo: '../x', fetch, files })).rejects.toThrow(SubmitError);
+    await expect(submitPhotos({ rightsConfirmed: true, token: TOKEN, repo: REPO, fetch, files: [] })).rejects.toThrow(SubmitError);
+    await expect(submitPhotos({ rightsConfirmed: true, token: TOKEN, repo: REPO, fetch, files: [photo('auto', 'a.jpg')] })).rejects.toThrow(SubmitError);
+    await expect(submitPhotos({ rightsConfirmed: true, token: TOKEN, repo: REPO, fetch, files: [photo('fire_hydrant', '../a.jpg')] })).rejects.toThrow(SubmitError);
     expect(fetch.calls).toEqual([]);
   });
 
   it('wiederholt vorübergehend abgelehnte Uploads (422) und reicht dann ein', async () => {
     const fetch = fakeGitHub({ flaky: { 'POST /git/blobs': [422, 422] } });
     const waits = [];
-    const r = await submitPhotos({ token: TOKEN, repo: REPO, fetch, sleep: async (ms) => waits.push(ms), files: [photo('fire_hydrant', 'a.jpg')] });
+    const r = await submitPhotos({ rightsConfirmed: true, token: TOKEN, repo: REPO, fetch, sleep: async (ms) => waits.push(ms), files: [photo('fire_hydrant', 'a.jpg')] });
     expect(r.number).toBe(12);
     expect(fetch.calls.filter((c) => c.path === '/git/blobs')).toHaveLength(3);
     expect(waits).toEqual(RETRY_DELAYS_MS.slice(0, 2));
@@ -147,7 +186,7 @@ describe('submitPhotos', () => {
 
   it('gibt nach den Wiederholungen auf und nennt GitHubs Begründung; kein Zweig', async () => {
     const fetch = fakeGitHub({ flaky: { 'POST /git/blobs': Array(10).fill(422) } });
-    const err = await submitPhotos({ token: TOKEN, repo: REPO, fetch, sleep: async () => {}, files: [photo('fire_hydrant', 'a.jpg')] }).catch((e) => e);
+    const err = await submitPhotos({ rightsConfirmed: true, token: TOKEN, repo: REPO, fetch, sleep: async () => {}, files: [photo('fire_hydrant', 'a.jpg')] }).catch((e) => e);
     expect(err).toBeInstanceOf(SubmitError);
     expect(err.message).toMatch(/Fehler 422 \(Foto a\.jpg hochladen\)\. GitHub: „Validation Failed – busy“/);
     expect(fetch.calls.filter((c) => c.path === '/git/blobs')).toHaveLength(RETRY_DELAYS_MS.length + 1);
@@ -158,7 +197,7 @@ describe('submitPhotos', () => {
     const fetch = fakeGitHub({ status: { 'POST /git/blobs': 403 } });
     let waited = false;
     await expect(
-      submitPhotos({ token: TOKEN, repo: REPO, fetch, sleep: async () => (waited = true), files: [photo('fire_hydrant', 'a.jpg')] })
+      submitPhotos({ rightsConfirmed: true, token: TOKEN, repo: REPO, fetch, sleep: async () => (waited = true), files: [photo('fire_hydrant', 'a.jpg')] })
     ).rejects.toThrow(/Kein Zugriff/);
     expect(waited).toBe(false);
   });

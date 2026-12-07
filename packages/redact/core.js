@@ -32,11 +32,20 @@ export const KIND_LABELS_DE = Object.freeze({
 });
 
 /** Pflicht-Checkliste vor dem Speichern. */
+/**
+ * Rechtebestätigung beim Einreichen. Alle Fotos erscheinen unter der Lizenz des Verzeichnisses (publisher.json,
+ * meist CC0-1.0); das geht nur, wenn die einreichende Person sie selbst aufgenommen hat.
+ */
+export const RIGHTS_TEXT =
+  'Ich habe die Fotos selbst aufgenommen und gebe sie unter der Lizenz des Fotoverzeichnisses frei (meist CC0 1.0: gemeinfrei, Nutzung ohne Namensnennung)';
+
 export const CHECKLIST_DE = Object.freeze([
   { id: 'persons', text: 'Keine erkennbare Person, kein Gesicht' },
   { id: 'plates', text: 'Kein lesbares Kfz-Kennzeichen' },
   { id: 'addresses', text: 'Keine lesbare Hausnummer, kein Name, keine Adresse, kein Klingelschild' },
-  { id: 'object', text: 'Das Objekt (Hydrant, Ansaugpunkt, Defibrillator oder Wache) ist zu sehen' }
+  { id: 'object', text: 'Das Objekt (Hydrant, Ansaugpunkt, Defibrillator oder Wache) ist zu sehen' },
+  // Rechtebestätigung: nie vorausgefüllt, gilt nach dem Abhaken für die ganze Sitzung (confirm: true)
+  { id: 'rights', confirm: true, text: RIGHTS_TEXT }
 ]);
 
 const TAG_DATETIME = 0x0132;
@@ -132,8 +141,9 @@ export function validateBeforeSave({ kind, lat, lon, checklist = {} }) {
   const errors = [];
   if (!KINDS.includes(kind)) errors.push('Bitte die Art wählen.');
   if (!isValidLatLon(lat, lon) || (lat === 0 && lon === 0)) errors.push('Position fehlt: aus dem Foto, vom Gerät oder von Hand eintragen.');
-  const missing = CHECKLIST_DE.filter((c) => !checklist[c.id]);
+  const missing = CHECKLIST_DE.filter((c) => !c.confirm && !checklist[c.id]);
   if (missing.length) errors.push(`Checkliste nicht vollständig (${missing.length} offen).`);
+  if (!checklist.rights) errors.push('Bitte bestätigen, dass du die Fotos selbst aufgenommen hast und sie unter der Lizenz des Verzeichnisses freigibst.');
   return errors;
 }
 

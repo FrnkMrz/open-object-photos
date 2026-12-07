@@ -42,6 +42,8 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: FrnkMrz/open-object-photos
+          # Aufbauphase: Werkzeug vom aktuellen Stand (main). Später auf eine feste Version pinnen
+          # (siehe docs/anleitung.md, „Werkzeug-Version“). In check.yml und publish.yml gleich halten.
           ref: main
           path: tool
       - uses: actions/setup-node@v4
@@ -54,12 +56,24 @@ jobs:
         with:
           path: ${{ runner.temp }}/models
           key: oop-models-${{ hashFiles('tool/packages/scan/models.js') }}
+      # Caches zwischen den Läufen (nur Läufe auf main schreiben sie; Pull Requests sehen sie, ändern sie aber nicht):
+      #   approval-cache.json  GitHub-Fakten gemergter Pull Requests (Autor, Merge, Bewertungen) → kaum API-Abfragen;
+      #                        die Regeln aus reviewers.json werden trotzdem jedes Mal neu angewendet
+      #   scan-cache.json      Ergebnisse der Inhaltsprüfung je Fotoinhalt + Modell- + Regelstand
+      # Gespeichert wird nur nach einem erfolgreichen Lauf. Fehlt der Cache, fragt der Lauf GitHub und prüft alles neu.
+      - name: Freigabe- und Scan-Cache
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/oop-cache
+          key: oop-cache-publish-${{ github.run_id }}
+          restore-keys: oop-cache-publish-
       - name: Freigaben prüfen, Inhalt prüfen und bauen
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: |
-          node tool/packages/scan/fetch-models.js "$RUNNER_TEMP/models"
-          node tool/packages/publish/cli.js source "$RUNNER_TEMP/public" --repo "${{ github.repository }}" --models "$RUNNER_TEMP/models"
+          mkdir -p "$RUNNER_TEMP/oop-cache"
+          node tool/packages/publish/cli.js source "$RUNNER_TEMP/public" --repo "${{ github.repository }}" --models "$RUNNER_TEMP/models" \
+            --approval-cache "$RUNNER_TEMP/oop-cache/approval-cache.json" --scan-cache "$RUNNER_TEMP/oop-cache/scan-cache.json"
       - name: Ins öffentliche Repo schieben
         env:
           DEPLOY_KEY: ${{ secrets.FOTOS_DEPLOY_KEY }}

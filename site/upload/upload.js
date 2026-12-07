@@ -18,6 +18,7 @@ import {
   objectLimitMessage,
   parseLatLonText,
   parseRepo,
+  RIGHTS_TEXT,
   rectFromPoints,
   renderCleanJpeg,
   sourceFingerprint,
@@ -110,14 +111,19 @@ async function fileKeys(file) {
   return { sha, fingerprint: sourceFingerprint(info), hasGps: info.hasGps };
 }
 
-// Veröffentlichte Fotos am Objekt zählen: öffentliche Registry neben dieser Seite, Verzeichnisse auf GitHub Pages
+// Veröffentlichte Fotos am Objekt zählen (nur im eigenen Verzeichnis): öffentliche Registry neben dieser Seite, Verzeichnisse auf GitHub Pages
 let reader = null;
 async function publishedAt({ lat, lon, kind }) {
   reader ??= new PhotoReader({ registryUrl: new URL('../registry/publishers.json', location.href).href });
   const d = 0.002; // ≈ 200 m: Manifeste rund um die Position
   await reader.loadManifestsFor([lon - d, lat - d, lon + d, lat + d]);
   if (!reader.hasPhotosNear({ lat, lon, kind })) return 0;
-  return (await reader.photosNear({ lat, lon, kind, radiusM: DEFAULT_MATCH_RADIUS_M })).length;
+  // Die Grenze je Objekt gilt je Verzeichnis: Fotos anderer Wehren am selben Objekt zählen nicht mit.
+  // Eigenes Verzeichnis nur bekannt, wenn die Seite über den Knopf der Startseite geöffnet wurde; sonst (auch bei
+  // abweichendem öffentlichem Repo oder eigenem Hosting) alle zählen: lieber zu streng als die Grenze umgehen.
+  const own = linkedDirectory(currentRepo());
+  const photos = await reader.photosNear({ lat, lon, kind, radiusM: DEFAULT_MATCH_RADIUS_M });
+  return photos.filter((p) => !own || p.imageUrl.startsWith(own)).length;
 }
 
 const repoFromLink = parseRepo(new URLSearchParams(location.search).get('repo') ?? '');
@@ -128,6 +134,45 @@ if (parseRepo($('repo').value)) $('manage-link').href = `../manage/?repo=${encod
 state.token = parseToken(store.get(TOKEN_KEY) ?? '');
 
 const currentRepo = () => parseRepo($('repo').value);
+
+// Rückweg zum öffentlichen Fotoverzeichnis: aus ?back= (Link von dessen Startseite), gemerkt zusammen mit dem Repo;
+// sonst die übliche Adresse <konto>.github.io/fotos/ (Standard im Veröffentlichen-Workflow).
+const BACK_KEY = 'oop-upload-back';
+const backFromLink = (() => {
+  try {
+    const u = new URL(new URLSearchParams(location.search).get('back') ?? '');
+    return u.protocol === 'https:' ? u.href : null;
+  } catch {
+    return null;
+  }
+})();
+if (backFromLink && repoFromLink) store.set(BACK_KEY, JSON.stringify({ repo: repoFromLink, url: backFromLink }));
+/** Adresse des eigenen Verzeichnisses, nur wenn sie aus dem Link seiner Startseite stammt (dort steht die echte). */
+function linkedDirectory(repo) {
+  if (!repo) return null;
+  try {
+    const saved = JSON.parse(store.get(BACK_KEY) ?? 'null');
+    if (saved?.repo === repo && /^https:\/\//.test(saved.url)) return saved.url;
+  } catch {
+    /* kaputter Eintrag */
+  }
+  return null;
+}
+/** Rückweg: bekannte Adresse, sonst geraten (nur für den Link, nie als Nachweis, welches Verzeichnis das eigene ist). */
+function backUrl(repo) {
+  if (!repo) return null;
+  return linkedDirectory(repo) ?? `https://${repo.split('/')[0].toLowerCase()}.github.io/fotos/`;
+}
+function showBackLink() {
+  const url = backUrl(currentRepo());
+  $('back-wrap').hidden = !url;
+  if (!url) return;
+  const u = new URL(url);
+  $('back-link').href = url;
+  $('back-link').textContent = `← Fotoverzeichnis (${u.host}${u.pathname.replace(/\/$/, '')})`;
+}
+showBackLink();
+$('repo').addEventListener('input', showBackLink);
 
 /** Link zum Anlegen des Tokens, vorausgefüllt (Name, Ablauf, Rechte); Organisation aus dem Quell-Repo. */
 function tokenLink(repo) {
@@ -189,6 +234,15 @@ showAccess();
 $('repo').addEventListener('input', () => ($('token-new').href = tokenLink(currentRepo())));
 
 /** Prüft vor dem Einreichen, ob Zugang und Repo da sind; sonst Hinweis und Zugangsbereich öffnen. */
+/** Rechtebestätigung vor dem Einreichen einer Sammlung: schon abgehakt, oder jetzt per Rückfrage. */
+function confirmRights() {
+  if (state.checklist.rights === true) return true;
+  if (!confirm(`${RIGHTS_TEXT}.\n\nMit „OK“ bestätigst du das für alle Fotos dieser Sammlung.`)) return false;
+  state.checklist.rights = true;
+  $('chk-rights').checked = true;
+  return true;
+}
+
 function accessReady(statusEl) {
   if (state.token && currentRepo()) return true;
   statusEl.className = 'status warn';
@@ -268,12 +322,14 @@ for (const item of CHECKLIST_DE) {
   const box = document.createElement('input');
   box.type = 'checkbox';
   box.id = `chk-${item.id}`;
-  box.checked = true;
+  box.checked = !item.confirm; // Rechtebestätigung nie vorausgefüllt
+  state.checklist[item.id] = box.checked;
   box.addEventListener('change', () => {
     state.checklist[item.id] = box.checked;
     refreshErrors();
   });
   label.append(box, document.createTextNode(item.text));
+  if (item.confirm) label.className = 'confirm';
   $('checklist').append(label);
 }
 
@@ -317,9 +373,10 @@ async function onFile(file, fromCamera) {
   );
   state.photo = loaded;
   state.rects = [];
-  // Haken vorausgefüllt (wer etwas sieht, nimmt den Haken heraus und schwärzt)
-  state.checklist = Object.fromEntries(CHECKLIST_DE.map((c) => [c.id, true]));
-  for (const box of $('checklist').querySelectorAll('input')) box.checked = true;
+  // Haken vorausgefüllt (wer etwas sieht, nimmt den Haken heraus und schwärzt). Die Rechtebestätigung bleibt, wie
+  // die Person sie in dieser Sitzung gesetzt hat (nie von selbst an).
+  state.checklist = Object.fromEntries(CHECKLIST_DE.map((c) => [c.id, c.confirm ? state.checklist[c.id] === true : true]));
+  for (const c of CHECKLIST_DE) $(`chk-${c.id}`).checked = state.checklist[c.id];
   state.pos = null;
   state.limitMsg = null;
   const it = state.batch?.items[state.batch.index];
@@ -538,10 +595,15 @@ $('submit-all').addEventListener('click', async () => {
     $('submit-result').append(fallbackBox(files, state.batchUrls)); // Notweg ohne Token
     return;
   }
+  if (!confirmRights()) {
+    status.className = 'status warn';
+    status.textContent = 'Nicht eingereicht: Die Rechtebestätigung fehlt.';
+    return;
+  }
   setBusy(true);
   status.className = 'status loading';
   try {
-    const r = await submitPhotos({ token: state.token, repo: currentRepo(), files, progress: (m) => (status.textContent = m) });
+    const r = await submitPhotos({ token: state.token, repo: currentRepo(), files, rightsConfirmed: true, progress: (m) => (status.textContent = m) });
     for (const it of ready) Object.assign(it, { status: 'sent', pr: r.number, bytes: null });
     remember(ready);
     await removeSaved(ready.map((it) => it.savedName));
@@ -554,6 +616,7 @@ $('submit-all').addEventListener('click', async () => {
   } catch (e) {
     status.className = 'status warn';
     status.textContent = e.message;
+    if (e.tokenInvalid) $('access').open = true;
     setBatchResult();
     $('submit-result').append(fallbackBox(files, state.batchUrls));
   } finally {
@@ -868,7 +931,7 @@ $('save').addEventListener('click', async () => {
     }
     status.className = 'status loading';
     submitting = true;
-    const r = await submitPhotos({ token: state.token, repo: currentRepo(), files: [out], progress: (m) => (status.textContent = m) });
+    const r = await submitPhotos({ token: state.token, repo: currentRepo(), files: [out], rightsConfirmed: state.checklist.rights === true, progress: (m) => (status.textContent = m) });
     state.submittedName = out.name;
     if (state.singleKeys) remember([state.singleKeys]);
     status.className = 'status ok';
@@ -879,6 +942,7 @@ $('save').addEventListener('click', async () => {
   } catch (e) {
     status.className = 'status warn';
     status.textContent = e.message;
+    if (e.tokenInvalid) $('access').open = true;
     // Einreichen gescheitert (Token abgelaufen, keine Rechte, kein Netz): das fertige Foto trotzdem anbieten
     if (submitting && out) $('result').append(fallbackBox([out], state.urls));
   } finally {

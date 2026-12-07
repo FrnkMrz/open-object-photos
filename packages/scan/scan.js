@@ -2,6 +2,7 @@
  * Inhaltsprüfung eines Fotos (Plan 4.6) in Node: anzüglich, Gesichter, Personen, Kennzeichen.
  * Bildvorbereitung mit sharp, Modelle mit onnxruntime-node. Auswertung der Ausgaben in decode.js,
  * Entscheidung (Sperre oder Hinweis) in rules.js.
+ * Änderungen, die Ergebnisse verändern können: SCAN_VERSION in cache.js erhöhen (sonst gilt der Scan-Cache weiter).
  */
 import ort from 'onnxruntime-node';
 import sharp from 'sharp';

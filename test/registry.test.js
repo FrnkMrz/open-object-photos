@@ -7,8 +7,15 @@ const json = async (p) => JSON.parse(await readFile(new URL(p, import.meta.url),
 const ajv = new Ajv2020({ allErrors: true, strict: false });
 
 describe('Registry und Vorlagen', () => {
+  it('Schema: Gebiet ist freiwillig, wenn es da ist, aber vollständig', async () => {
+    const validate = ajv.getSchema('https://frnkmrz.github.io/open-object-photos/schema/registry.schema.json') ?? ajv.compile(await json('../schema/registry.schema.json'));
+    const reg = (p) => ({ format: 'open-object-photos-registry/1', publishers: [p] });
+    expect(validate(reg({ name: 'FF X', url: 'https://x.example.org/fotos/' }))).toBe(true);
+    expect(validate(reg({ name: 'FF X', url: 'https://x.example.org/fotos/', bbox: [1, 2, 3] }))).toBe(false);
+  });
+
   it('registry/publishers.json passt zum Schema', async () => {
-    const validate = ajv.compile(await json('../schema/registry.schema.json'));
+    const validate = ajv.getSchema('https://frnkmrz.github.io/open-object-photos/schema/registry.schema.json') ?? ajv.compile(await json('../schema/registry.schema.json'));
     const registry = await json('../registry/publishers.json');
     expect(validate(registry), JSON.stringify(validate.errors)).toBe(true);
   });
@@ -27,12 +34,10 @@ describe('Registry und Vorlagen', () => {
     expect(bboxIntersects(test.bbox, [11.07, 49.45, 11.09, 49.46])).toBe(true);
   });
 
-  it('Rollhofen ist eingetragen, kein Test, Gebiet um Neunkirchen am Sand', async () => {
+  it('Rollhofen ist eingetragen, kein Test, Gebiet überall (Fotos auch außerhalb von Rollhofen)', async () => {
     const registry = await json('../registry/publishers.json');
     const r = registry.publishers.find((p) => p.url === 'https://ff-rollhofen.github.io/fotos/');
     expect(r.test).toBeUndefined();
-    // Gebiet der bisher veröffentlichten Fotos (Manifest vom 07.12.2026) muss darin liegen
-    const [w, s, e, n] = r.bbox;
-    expect(w <= 11.3357 && s <= 49.538967 && e >= 11.344706 && n >= 49.555764).toBe(true);
+    expect(r.bbox).toEqual([-180, -90, 180, 90]);
   });
 });
