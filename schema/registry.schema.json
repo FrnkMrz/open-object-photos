@@ -12,11 +12,12 @@
       "items": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["name", "url", "bbox"],
+        "required": ["name", "url"],
         "properties": {
           "name": { "type": "string", "minLength": 2, "maxLength": 120 },
           "url": { "type": "string", "pattern": "^https://.+/$", "description": "Basis-URL des Verzeichnisses (mit / am Ende), dort liegt manifest.json" },
           "bbox": {
+            "description": "Freiwillig, nur Vorfilter: grobes Gebiet [west, süd, ost, nord]. Fehlt es, laden Apps das Manifest immer (einmal je Sitzung). Gebiete dürfen sich überschneiden. [-180, -90, 180, 90] = überall (auch für ältere Reader, die das Gebiet noch verlangen).",
             "type": "array",
             "prefixItems": [
               { "type": "number", "minimum": -180, "maximum": 180 },

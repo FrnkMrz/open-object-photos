@@ -110,14 +110,18 @@ async function fileKeys(file) {
   return { sha, fingerprint: sourceFingerprint(info), hasGps: info.hasGps };
 }
 
-// Veröffentlichte Fotos am Objekt zählen: öffentliche Registry neben dieser Seite, Verzeichnisse auf GitHub Pages
+// Veröffentlichte Fotos am Objekt zählen (nur im eigenen Verzeichnis): öffentliche Registry neben dieser Seite, Verzeichnisse auf GitHub Pages
 let reader = null;
 async function publishedAt({ lat, lon, kind }) {
   reader ??= new PhotoReader({ registryUrl: new URL('../registry/publishers.json', location.href).href });
   const d = 0.002; // ≈ 200 m: Manifeste rund um die Position
   await reader.loadManifestsFor([lon - d, lat - d, lon + d, lat + d]);
   if (!reader.hasPhotosNear({ lat, lon, kind })) return 0;
-  return (await reader.photosNear({ lat, lon, kind, radiusM: DEFAULT_MATCH_RADIUS_M })).length;
+  // Die Grenze je Objekt gilt je Verzeichnis: Fotos anderer Wehren am selben Objekt zählen nicht mit.
+  // Unbekanntes eigenes Verzeichnis: alle zählen (lieber zu streng).
+  const own = backUrl(currentRepo());
+  const photos = await reader.photosNear({ lat, lon, kind, radiusM: DEFAULT_MATCH_RADIUS_M });
+  return photos.filter((p) => !own || p.imageUrl.startsWith(own)).length;
 }
 
 const repoFromLink = parseRepo(new URLSearchParams(location.search).get('repo') ?? '');
