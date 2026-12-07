@@ -341,13 +341,13 @@ Hinter `Config.photos.enabled` (Notbremse, zunächst aus):
 
 | Phase | Inhalt | Ergebnis |
 |---|---|---|
-| 0 | Entscheidungen (Abschnitt 10), Pilotwehr und Pilotgebiet | Klarheit |
+| 0 | Entscheidungen (Abschnitt 10), Pilotwehr und Pilotgebiet | Pilotwehr `ff-rollhofen`, Lizenz CC0; Rest siehe Abschnitt 10 |
 | 1 | Repo, Format und Schema, Reader mit Tests, Builder mit EXIF-Prüfung, Vorlage-Entwurf, Testverzeichnis | erledigt (PR #1) |
 | 2 | `packages/redact`: GPS-Pflicht, manuelles Schwärzen, Neukodieren, Checkliste; Webseite `site/upload` (veröffentlicht unter `/upload/`) mit Speichern des sauberen JPEGs | erledigt: Fotos lassen sich sauber erzeugen, ohne Konto |
-| 3a | Vorlage fertig: privates Quell-Repo mit Prüf-Check im Pull Request, Veröffentlichung ohne Geschichte ins öffentliche Repo **nur mit nachgewiesener Freigabe durch eine zweite Person** (4.4.1, `packages/publish/`), Löschtest; Bearbeiten-Seite liest iPhone-Fotos (HEIC) | Weg A funktioniert für die Pilotwehr `ff-rollhofen` |
-| 3b | Einreichen aus `site/upload/`: Link auf GitHubs eigene Upload-Seite im richtigen Ordner, dort neuer Branch und Pull Request. Kein Token, kein Server (GitHubs Anmelde-Endpunkte erlauben keine Aufrufe aus fremden Webseiten, eine eigene Anmeldung bräuchte einen Vermittler-Server). Anleitung `docs/anleitung.md` | Foto vom iPhone ohne Umweg über den Rechner im Quell-Repo |
+| 3a | Vorlage fertig: privates Quell-Repo mit Prüf-Check im Pull Request, Veröffentlichung ohne Geschichte ins öffentliche Repo **nur mit nachgewiesener Freigabe durch eine zweite Person** (4.4.1, `packages/publish/`), Löschtest; Bearbeiten-Seite liest iPhone-Fotos (HEIC) | erledigt 06.12.2026: Weg A läuft für `ff-rollhofen` (https://ff-rollhofen.github.io/fotos/), doppelte Fotos werden beim Veröffentlichen übersprungen |
+| 3b | Einreichen aus `site/upload/` mit einem Knopf: Zugangsschlüssel (Fine-grained-Token, nur Quell-Repo, einmal je Gerät eingetragen), Fotos als Pull Request; Sammlung mehrerer Fotos, doppelte aussortiert, Wiederholung bei vorübergehender Ablehnung, fertige Fotos im Browser gesichert; Notweg ohne Token über GitHubs Upload-Seite; Anleitung `docs/anleitung.md`. Die Seite ist für den Rechner gedacht, am iPhone übernimmt das Phase 4 | erledigt 07.12.2026: Fotos aus Rollhofen eingereicht und veröffentlicht |
 | 4 | Hydrantenjäger-App: Aufnahme, Schwärzen und Einreichen mit denselben Modulen | Aufnahme direkt vor Ort |
-| 5 | OpenFireMap-Einbindung hinter Schalter, Datenschutzerklärung | Pilot im Testgebiet, Suchradius vor Ort einstellen |
+| 5 | OpenFireMap-Einbindung hinter Schalter, Datenschutzerklärung | Stufe 1 erledigt 07.12.2026 (OpenFireMap #314, #315): Schalter „Objektfotos“ (Standard aus), Knopf im Popup, Datenschutzerklärung. Offen: Tippen am iPhone bestätigen, Suchradius im Pilot prüfen, „Fotos hier“, Gebiet speichern, Hilfe-Seite |
 | 6 | Builder-Webseite `apps/builder` (Weg B), Anleitung für Webspace | Wehren ohne GitHub können mitmachen |
 | 7a | Inhaltsprüfung als Sperre (4.6): Modelle auswählen und Lizenzen prüfen, Check im Pull Request und erneut in der Veröffentlichung, Fehlalarm-Freigabe, Schwellen an Pilotfotos einstellen | Anzügliche Bilder, Gesichter, Personen und Kennzeichen werden nie veröffentlicht |
 | 7b | Dieselben Modelle im Browser (Upload-Seite, Hydrantenjäger): Schwärz-Vorschläge, anzügliche Bilder nicht übernehmbar | weniger Handarbeit, weniger Ablehnungen |
