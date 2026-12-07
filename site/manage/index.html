@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' blob:; connect-src https://api.github.com; base-uri 'self'; form-action 'none'" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' blob:; connect-src https://api.github.com https://raw.githubusercontent.com; base-uri 'self'; form-action 'none'" />
     <meta name="referrer" content="no-referrer" />
     <meta name="robots" content="noindex" />
     <title>Meine Fotos – open-object-photos</title>
@@ -27,9 +27,11 @@
         Quell-Repo <strong id="repo-name"></strong> · <a id="upload-link" href="../upload/">Fotos hinzufügen</a>
       </p>
 
+      <div id="views" class="row" role="group" aria-label="Ordnen" hidden></div>
       <div id="filters" class="row" role="group" aria-label="Art" hidden></div>
+      <p id="view-note" class="hint"></p>
       <p id="status" class="status" role="status"></p>
-      <ul id="grid" class="grid"></ul>
+      <div id="grid"></div>
     </main>
 
     <div id="delbar" class="delbar" hidden>

@@ -24,6 +24,7 @@ import { addedAtFromGit } from '../builder/git-dates.js';
 import { ApprovalError, checkApprovals, githubClient, loadApprovalCache, parseReviewers, serializeApprovalCache } from './approvals.js';
 import { formatReport, scanSource } from '../scan/run.js';
 import { pagesUrl, readCells, renderIndexPage, uploadLink } from './index-page.js';
+import { buildPlaces, loadPreviousPlaces } from './places.js';
 
 function arg(name, fallback) {
   const i = process.argv.indexOf(`--${name}`);
@@ -36,6 +37,8 @@ const branch = arg('branch', 'main');
 const modelsDir = arg('models');
 const approvalCachePath = arg('approval-cache');
 const scanCachePath = arg('scan-cache');
+// Öffentliches Repo wie im Workflow: Variable PUBLIC_REPO, sonst <konto>/fotos
+const publicRepo = process.env.PUBLIC_REPO || (repo ? `${repo.split('/')[0]}/fotos` : '');
 if (!sourceDir || !outDir || !repo) {
   console.error('Aufruf: publish <quellordner> <zielordner> --repo <owner/name> [--branch main]');
   process.exit(2);
@@ -94,14 +97,22 @@ try {
 
   // Wann kam jedes Foto ins Repo? Bei Dubletten bleibt das ältere veröffentlicht.
   const addedAt = addedAtFromGit(sourceDir, found.map((p) => p.rel));
-  const { manifest, photoCount, cellCount, duplicates } = await buildDirectory({ sourceDir, outDir, log: (m) => console.log(m), allowEmpty: true, addedAt });
+  // Vor dem Bauen lesen: Ortsnamen der letzten Veröffentlichung als Cache
+  const log = (m) => console.log(m);
+  const previousPlaces = await loadPreviousPlaces({ publicRepo, log });
+  const { manifest, photoCount, cellCount, duplicates, published } = await buildDirectory({ sourceDir, outDir, log: (m) => console.log(m), allowEmpty: true, addedAt });
   reportDuplicates(duplicates);
   await writeFile(path.join(outDir, '.nojekyll'), '');
+  try {
+    const places = await buildPlaces({ published, previous: previousPlaces, log });
+    await writeFile(path.join(outDir, 'places.json'), JSON.stringify(places) + '\n');
+  } catch (e) {
+    console.log(`::warning::Ortsnamen nicht geschrieben (${e.message}); die Fotos werden trotzdem veröffentlicht.`);
+  }
   await writeFile(
     path.join(outDir, 'index.html'),
     renderIndexPage(manifest, await readCells(outDir, manifest), {
-      // Öffentliches Repo wie im Workflow: Variable PUBLIC_REPO, sonst <konto>/fotos
-      uploadUrl: uploadLink(repo, pagesUrl(process.env.PUBLIC_REPO || `${repo.split('/')[0]}/fotos`))
+      uploadUrl: uploadLink(repo, pagesUrl(publicRepo))
     })
   );
   await writeFile(
