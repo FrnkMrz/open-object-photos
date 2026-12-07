@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   branchName,
   bytesToBase64,
@@ -114,12 +114,14 @@ describe('submitPhotos', () => {
   it('uses the request id as a stable branch and resumes a branch created before interruption', async () => {
     const requestId = 'a'.repeat(32);
     const fetch = fakeGitHub();
-    const first = await submitPhotos({ rightsConfirmed: true, token: TOKEN, repo: REPO, requestId, fetch, files: [photo('fire_hydrant', 'hydrant-a.jpg')] });
+    const beforeUpload = vi.fn(async () => {});
+    const first = await submitPhotos({ rightsConfirmed: true, token: TOKEN, repo: REPO, requestId, fetch, beforeUpload, files: [photo('fire_hydrant', 'hydrant-a.jpg')] });
     expect(first.branch).toBe(`foto/${requestId}`);
     expect(fetch.calls.filter((call) => call.path === '/git/blobs')).toHaveLength(1);
 
-    const second = await submitPhotos({ rightsConfirmed: true, token: TOKEN, repo: REPO, requestId, fetch, files: [photo('fire_hydrant', 'hydrant-a.jpg')] });
+    const second = await submitPhotos({ rightsConfirmed: true, token: TOKEN, repo: REPO, requestId, fetch, beforeUpload, files: [photo('fire_hydrant', 'hydrant-a.jpg')] });
     expect(second).toMatchObject({ number: 12, resumed: true, state: 'open' });
+    expect(beforeUpload).toHaveBeenCalledTimes(1);
     expect(fetch.calls.filter((call) => call.path === '/git/blobs')).toHaveLength(1);
     expect(fetch.calls.filter((call) => call.path === '/pulls' && call.method === 'POST')).toHaveLength(1);
   });
