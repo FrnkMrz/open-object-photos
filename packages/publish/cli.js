@@ -23,7 +23,7 @@ import { reportDuplicates } from '../builder/report.js';
 import { addedAtFromGit } from '../builder/git-dates.js';
 import { ApprovalError, checkApprovals, githubClient, loadApprovalCache, parseReviewers, serializeApprovalCache } from './approvals.js';
 import { formatReport, scanSource } from '../scan/run.js';
-import { objectGroups, pagesUrl, readCells, renderIndexPage, uploadLink } from './index-page.js';
+import { objectGroups, pagesUrl, photoMapJobs, readCells, renderIndexPage, uploadLink } from './index-page.js';
 import { buildMiniMaps } from './minimap.js';
 import { buildPlaces, loadPreviousPlaces } from './places.js';
 
@@ -112,10 +112,10 @@ try {
     console.log(`::warning::Ortsnamen nicht geschrieben (${e.message}); die Fotos werden trotzdem veröffentlicht.`);
   }
   const cells = await readCells(outDir, manifest);
-  // Kartenbilder für die Gruppen „Am selben Objekt“ (bisherige aus dem öffentlichen Verzeichnis übernehmen)
+  // Kartenbilder für die Gruppen „Am selben Objekt“ und je Foto (bisherige aus dem öffentlichen Verzeichnis übernehmen)
   let miniMaps = {};
   try {
-    miniMaps = await buildMiniMaps({ groups: objectGroups(cells, places), outDir, previousBase: pagesUrl(publicRepo), log });
+    miniMaps = await buildMiniMaps({ groups: [...objectGroups(cells, places), ...photoMapJobs(cells)], outDir, previousBase: pagesUrl(publicRepo), log });
   } catch (e) {
     console.log(`::warning::Kartenbilder nicht erstellt (${e.message}); die Seite verlinkt dann nur die große Karte.`);
   }

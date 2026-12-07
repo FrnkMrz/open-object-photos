@@ -1,5 +1,5 @@
 /**
- * Kleine Kartenbilder für die öffentliche Fotoseite (Gruppen „Am selben Objekt“).
+ * Kleine Kartenbilder für die öffentliche Fotoseite (je Foto und je Gruppe „Am selben Objekt“).
  *
  * Der Veröffentlichen-Job zeichnet je Gruppe ein Bild (WebP) aus OpenStreetMap-Kacheln mit den Aufnahmeorten als
  * Punkte und legt es unter maps/ ins öffentliche Verzeichnis. Die Seite zeigt es in einem Popup, ohne Skript und
@@ -70,14 +70,20 @@ function overlaySvg(center, points, z = MAP_ZOOM) {
   );
 }
 
-/** Zeichnet ein Kartenbild (WebP-Bytes). */
-export async function renderMiniMap({ center, points, fetch = globalThis.fetch }) {
+/**
+ * Zeichnet ein Kartenbild (WebP-Bytes). tileCache (Map url → Bytes) spart Abrufe, wenn nahe Fotos dieselben
+ * Kacheln brauchen (innerhalb eines Laufs).
+ */
+export async function renderMiniMap({ center, points, fetch = globalThis.fetch, tileCache = new Map() }) {
   const layers = [];
   for (const t of tilesFor(center)) {
     const url = TILE_URL.replace('{z}', MAP_ZOOM).replace('{x}', t.x).replace('{y}', t.y);
-    const res = await fetch(url, { headers: { 'User-Agent': USER_AGENT }, signal: AbortSignal.timeout(TIMEOUT_MS) });
-    if (!res.ok) throw new Error(`Kachel HTTP ${res.status}`);
-    layers.push({ input: Buffer.from(await res.arrayBuffer()), left: t.left, top: t.top });
+    if (!tileCache.has(url)) {
+      const res = await fetch(url, { headers: { 'User-Agent': USER_AGENT }, signal: AbortSignal.timeout(TIMEOUT_MS) });
+      if (!res.ok) throw new Error(`Kachel HTTP ${res.status}`);
+      tileCache.set(url, Buffer.from(await res.arrayBuffer()));
+    }
+    layers.push({ input: tileCache.get(url), left: t.left, top: t.top });
   }
   // Kacheln ragen über den Rand: erst auf eine größere Fläche legen, dann ausschneiden
   const pad = TILE;
@@ -97,8 +103,9 @@ export async function renderMiniMap({ center, points, fetch = globalThis.fetch }
  * previousBase: Adresse des bisher veröffentlichten Verzeichnisses (endet auf /), um vorhandene Bilder zu übernehmen.
  * @returns {Promise<Record<string,string>>} Gruppen-id → Pfad des Bildes (relativ zum Verzeichnis)
  */
-export async function buildMiniMaps({ groups, outDir, previousBase, fetch = globalThis.fetch, maxNew = 40, log = () => {} }) {
+export async function buildMiniMaps({ groups, outDir, previousBase, fetch = globalThis.fetch, maxNew = 80, log = () => {} }) {
   const out = {};
+  const tileCache = new Map();
   let reused = 0;
   let made = 0;
   let failed = 0;
@@ -115,7 +122,7 @@ export async function buildMiniMaps({ groups, outDir, previousBase, fetch = glob
       if (bytes) reused++;
       else {
         if (made >= maxNew) continue;
-        bytes = await renderMiniMap({ center: g.pos, points, fetch });
+        bytes = await renderMiniMap({ center: g.pos, points, fetch, tileCache });
         made++;
       }
       await mkdir(path.join(outDir, 'maps'), { recursive: true });
@@ -127,6 +134,6 @@ export async function buildMiniMaps({ groups, outDir, previousBase, fetch = glob
       if (/HTTP (403|429)/.test(e.message)) break;
     }
   }
-  log(`Kartenbilder: ${reused} übernommen, ${made} neu${failed ? `, ${failed} fehlgeschlagen` : ''}`);
+  log(`Kartenbilder: ${reused} übernommen, ${made} neu (${tileCache.size} Kacheln geladen)${failed ? `, ${failed} fehlgeschlagen` : ''}`);
   return out;
 }
