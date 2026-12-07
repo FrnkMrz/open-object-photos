@@ -188,6 +188,13 @@ describe('Arten', () => {
     }
     expect(KIND_LABELS_DE.suction_point).toBe('Ansaugpunkt');
   });
+
+  it('Zisterne ist eine Art mit deutschem Namen und 3 Fotos je Objekt', () => {
+    expect(KINDS).toContain('water_tank');
+    expect(KIND_LABELS_DE.water_tank).toBe('Zisterne');
+    expect(MAX_PHOTOS_PER_OBJECT.water_tank).toBe(3);
+    expect(objectLimitMessage('water_tank', 2, 1)).toMatch(/Zisterne.*Mehr als 3/);
+  });
 });
 
 describe('Doppelte Fotos', () => {

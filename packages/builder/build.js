@@ -3,7 +3,7 @@
  *
  * Quelle:
  *   <quelle>/publisher.json                Angaben der veröffentlichenden Stelle
- *   <quelle>/photos/<art>/<name>.jpg       Fotos, Art = fire_hydrant | suction_point | defibrillator | fire_station
+ *   <quelle>/photos/<art>/<name>.jpg       Fotos, Art = fire_hydrant | suction_point | water_tank | defibrillator | fire_station
  *
  * Ziel (wird vollständig neu geschrieben):
  *   <ziel>/manifest.json

@@ -1,6 +1,6 @@
 # Anleitung für Wehren: Fotos aufnehmen, einreichen, freigeben, löschen
 
-Für alle, die Fotos von Hydranten, Ansaugpunkten, Defibrillatoren und Feuerwachen beitragen oder freigeben.
+Für alle, die Fotos von Hydranten, Ansaugpunkten, Zisternen, Defibrillatoren und Feuerwachen beitragen oder freigeben.
 Technischer Hintergrund: [plan.md](plan.md), Dateiformat: [format.md](format.md).
 
 ## Was du brauchst
@@ -51,6 +51,8 @@ reicht sie selbst ein.
 ## 1. Foto aufnehmen
 
 - Das Objekt formatfüllend, aber mit etwas Umgebung, damit man es vor Ort wiederfindet.
+- **Zisterne** (unterirdischer Löschwasserbehälter): Man sieht oft nur Deckel, Saugrohr oder Hinweisschild. Dann das
+  Schild bzw. den Anschluss zeigen, mit so viel Umgebung, dass man die Stelle wiederfindet.
 - Möglichst keine Menschen, Autos und Hausnummern im Bild. Was trotzdem drauf ist, schwärzt du im nächsten Schritt.
 - **Nur vom öffentlichen Straßenraum aus fotografieren** (Gehweg, Straße, öffentlicher Platz) und nicht in private
   Bereiche hinein: keine offenen Fenster, Haustüren, Carports, Garagen, Privatgärten oder Höfe. Steht der Hydrant auf
@@ -67,7 +69,7 @@ Am **iPhone** vor Ort am besten „Foto aufnehmen“: Fotos aus der Mediathek, d
 (Einstellung „iPhone-Speicher optimieren“), muss iOS erst herunterladen, und das bleibt bei schwachem Netz hängen.
 
 1. „Foto aufnehmen“ oder „Foto aus Mediathek“.
-2. Art: Hydrant ist bei jedem Foto vorgewählt, sonst Ansaugpunkt, Defibrillator oder Feuerwache wählen. Die Wahl gilt nur für dieses Foto.
+2. Art: Hydrant ist bei jedem Foto vorgewählt, sonst Ansaugpunkt, Zisterne, Defibrillator oder Feuerwache wählen. Die Wahl gilt nur für dieses Foto.
    Vor dem Einreichen nennt der Knopf die Arten, z. B. „25 Fotos einreichen (24 × Hydrant, 1 × Feuerwache)“.
 3. Position: aus dem Foto (bevorzugt), sonst „Aktuelle Position des Geräts“ direkt am Objekt, sonst von Hand.
    Wählt man auf dem iPhone ein Foto aus der Mediathek, kann iOS den Standort vorher entfernen. Dann Geräteposition vor Ort nehmen.

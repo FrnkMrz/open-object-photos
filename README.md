@@ -1,6 +1,6 @@
 # open-object-photos
 
-Offene Objektfotos für Hydranten, Ansaugpunkte, Defibrillatoren und Feuerwachen, zugeordnet nur über die GPS-Position.
+Offene Objektfotos für Hydranten, Ansaugpunkte, Zisternen, Defibrillatoren und Feuerwachen, zugeordnet nur über die GPS-Position.
 
 > **Status: Phase 3.** Format, Builder, Reader, die Seite zum Schwärzen (auch iPhone-Fotos im HEIC-Format), Einreichen über GitHubs Upload-Seite und die Veröffentlichung mit Freigabe-Prüfung laufen. Pilotbetrieb mit `ff-rollhofen`. Anleitung für Wehren: [docs/anleitung.md](docs/anleitung.md).
 > Plan: [docs/plan.md](docs/plan.md) · Format: [docs/format.md](docs/format.md) · Demo mit Testdaten: <https://frnkmrz.github.io/open-object-photos/>

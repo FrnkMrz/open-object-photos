@@ -16,7 +16,7 @@
         "required": ["id", "kind", "lat", "lon", "w", "h"],
         "properties": {
           "id": { "type": "string", "pattern": "^[0-9a-f]{16}$", "description": "Erste 16 Hex-Zeichen von SHA-256 der Bilddatei" },
-          "kind": { "enum": ["fire_hydrant", "suction_point", "defibrillator", "fire_station"] },
+          "kind": { "enum": ["fire_hydrant", "suction_point", "water_tank", "defibrillator", "fire_station"] },
           "lat": { "type": "number", "minimum": -90, "maximum": 90 },
           "lon": { "type": "number", "minimum": -180, "maximum": 180 },
           "accuracy": { "type": "number", "minimum": 0, "description": "GPS-Genauigkeit in Metern" },

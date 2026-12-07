@@ -205,6 +205,25 @@ describe('Doppelte Fotos', () => {
     expect(logs.join('\n')).toMatch(/doppelt, nicht veröffentlicht: photos\/fire_hydrant\/a-neu\.jpg/);
   });
 
+  it('Zisterne (water_tank): schema-gültig, eigene Zählung im Manifest', async () => {
+    const src = await source({
+      'water_tank/z.jpg': await gpsJpeg({ lat: 49.4539, lon: 11.0775, bearingDeg: 90, date: '2026-12-07' }),
+      'fire_hydrant/h.jpg': await gpsJpeg({ lat: 49.45391, lon: 11.07751 }, [800, 600], { r: 10, g: 200, b: 10 })
+    });
+    const out = path.join(dir, 'out');
+    const { manifest, photoCount } = await buildDirectory({ sourceDir: src, outDir: out });
+    expect(photoCount).toBe(2);
+    const fresh = new Ajv2020({ allErrors: true, strict: false });
+    const validManifest = fresh.compile(await schema('manifest.schema.json'));
+    expect(validManifest(manifest), JSON.stringify(validManifest.errors)).toBe(true);
+    const [key, counts] = Object.entries(manifest.cells)[0];
+    expect(counts).toEqual({ fire_hydrant: 1, water_tank: 1 });
+    const index = JSON.parse(await readFile(path.join(out, 'z18', ...key.split('/'), 'index.json'), 'utf8'));
+    const validCell = fresh.compile(await schema('cell-index.schema.json'));
+    expect(validCell(index), JSON.stringify(validCell.errors)).toBe(true);
+    expect(index.photos.map((p) => p.kind).sort()).toEqual(['fire_hydrant', 'water_tank']);
+  });
+
   it('gleiche Datei zweimal: kein Abbruch mehr, eine wird veröffentlicht', async () => {
     const same = await gpsJpeg({ lat: 49.4539, lon: 11.0775 });
     const src = await source({ 'fire_hydrant/a.jpg': same, 'fire_hydrant/b.jpg': same });

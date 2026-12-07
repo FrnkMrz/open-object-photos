@@ -41,6 +41,7 @@
         "properties": {
           "fire_hydrant": { "type": "integer", "minimum": 1 },
           "suction_point": { "type": "integer", "minimum": 1 },
+          "water_tank": { "type": "integer", "minimum": 1 },
           "defibrillator": { "type": "integer", "minimum": 1 },
           "fire_station": { "type": "integer", "minimum": 1 }
         }

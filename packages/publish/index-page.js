@@ -200,7 +200,7 @@ details.g>ul{margin:.25rem 0 .75rem}
 </head>
 <body>
 <h1>${esc(manifest.publisher)}: Objektfotos</h1>
-<p>Fotos von Hydranten, Ansaugpunkten, Defibrillatoren und Feuerwachen. Gesichter und Kennzeichen sind vor der Veröffentlichung geprüft und gegebenenfalls geschwärzt.</p>
+<p>Fotos von Hydranten, Ansaugpunkten, Zisternen, Defibrillatoren und Feuerwachen. Gesichter und Kennzeichen sind vor der Veröffentlichung geprüft und gegebenenfalls geschwärzt.</p>
 ${/^https:\/\//.test(uploadUrl ?? '') ? `<p class="upload"><a href="${esc(uploadUrl)}">Neue Fotos hochladen</a></p>\n` : ''}<dl>
 <dt>Fotos</dt><dd>${photos.length}${summary ? ` (${summary})` : ''}</dd>
 <dt>Stand</dt><dd>${esc(String(manifest.updated ?? "").replace("T", " ").replace(/:\d\dZ$/, " UTC"))}</dd>

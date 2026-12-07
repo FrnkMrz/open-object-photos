@@ -56,7 +56,7 @@ Schemas: [manifest](../schema/manifest.schema.json), [Zellindex](../schema/cell-
 
 | Feld | Bedeutung |
 |---|---|
-| `kind` | `fire_hydrant`, `suction_point` (Ansaugpunkt, seit 07.12.2026), `defibrillator` oder `fire_station`. Reader übergehen Arten, die sie nicht kennen. |
+| `kind` | `fire_hydrant`, `suction_point` (Ansaugpunkt, seit 07.12.2026), `water_tank` (Zisterne bzw. Löschwasserbehälter, OSM `emergency=water_tank`, seit 07.12.2026), `defibrillator` oder `fire_station`. Reader übergehen Arten, die sie nicht kennen. |
 | `lat`, `lon` | GPS-Position des Fotos (6 Nachkommastellen) |
 | `accuracy` | GPS-Genauigkeit in Metern (optional) |
 | `bearing` | Blickrichtung in Grad, 0 = Nord (optional) |
@@ -82,6 +82,7 @@ Der Builder veröffentlicht **nichts**, sobald ein einziges Foto eine Regel verl
 publisher.json                 { "publisher", "contact", "license", "licenseUrl"?, "imprintUrl"?, "privacyUrl"?, "test"? }
 photos/fire_hydrant/*.jpg
 photos/suction_point/*.jpg
+photos/water_tank/*.jpg
 photos/defibrillator/*.jpg
 photos/fire_station/*.jpg
 ```
