@@ -6,6 +6,11 @@
       "url": "https://frnkmrz.github.io/open-object-photos/examples/test/",
       "bbox": [11.0765, 49.4530, 11.0795, 49.4558],
       "test": true
+    },
+    {
+      "name": "Freiwillige Feuerwehr Rollhofen",
+      "url": "https://ff-rollhofen.github.io/fotos/",
+      "bbox": [11.32, 49.53, 11.37, 49.57]
     }
   ]
 }

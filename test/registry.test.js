@@ -26,4 +26,13 @@ describe('Registry und Vorlagen', () => {
     expect(test.test).toBe(true);
     expect(bboxIntersects(test.bbox, [11.07, 49.45, 11.09, 49.46])).toBe(true);
   });
+
+  it('Rollhofen ist eingetragen, kein Test, Gebiet um Neunkirchen am Sand', async () => {
+    const registry = await json('../registry/publishers.json');
+    const r = registry.publishers.find((p) => p.url === 'https://ff-rollhofen.github.io/fotos/');
+    expect(r.test).toBeUndefined();
+    // Gebiet der bisher veröffentlichten Fotos (Manifest vom 07.12.2026) muss darin liegen
+    const [w, s, e, n] = r.bbox;
+    expect(w <= 11.3357 && s <= 49.538967 && e >= 11.344706 && n >= 49.555764).toBe(true);
+  });
 });
