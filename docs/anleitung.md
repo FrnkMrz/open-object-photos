@@ -74,7 +74,12 @@ Originalname sind entfernt. Das Original verlässt das Gerät nie.
 gelten als dasselbe Objekt. Gezählt werden schon veröffentlichte Fotos und die in dieser Sammlung. Ist die Grenze erreicht,
 nimmt die Seite das Foto nicht an: überspringen oder ein schlechteres Foto vorher aus dem Quell-Repo löschen.
 
-Die Sammlung lebt nur in diesem Browser-Tab: Neu laden oder Schließen leert sie, noch nicht eingereichte Fotos sind dann weg.
+Fertig bearbeitete Fotos sichert die Seite im Browser (nur auf diesem Gerät), bis sie eingereicht sind. Lädt die Seite neu
+oder scheitert das Einreichen, sind sie beim nächsten Öffnen wieder da und lassen sich einreichen. Noch nicht bearbeitete
+Fotos der Sammlung gehen beim Neuladen verloren und müssen neu gewählt werden. „Sammlung leeren“ löscht auch die Sicherung.
+
+Lehnt GitHub ein Foto vorübergehend ab, versucht die Seite es bis zu dreimal erneut. Scheitert es trotzdem, nennt die
+Meldung GitHubs eigene Begründung.
 
 Ohne Token geht es auch: Nach einem Fehlversuch bietet die Seite „Ohne Token: Datei herunterladen und bei GitHub
 hochladen“. Dort auf GitHubs Upload-Seite unbedingt „Create a new branch for this commit and start a pull request“

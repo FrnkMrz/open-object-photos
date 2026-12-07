@@ -17,7 +17,14 @@ import { KIND_LABELS_DE, KINDS, parseRepo } from './core.js';
 export class SubmitError extends Error {}
 
 /** So viele Fotos gleichzeitig hochladen (25 Fotos: wenige Sekunden statt einer Minute). */
-export const UPLOAD_CONCURRENCY = 4;
+export const UPLOAD_CONCURRENCY = 3;
+
+/**
+ * Wartezeiten (ms) vor erneuten Versuchen, wenn GitHub einen Schreibschritt vorübergehend ablehnt
+ * (422 beim Anlegen von Git-Objekten, 429, 5xx, Ratenlimit, Netzfehler). Blobs, Bäume und Commits sind
+ * inhaltsadressiert: ein wiederholter Versuch legt nichts doppelt an.
+ */
+export const RETRY_DELAYS_MS = Object.freeze([1000, 3000, 8000]);
 
 /** Token grob prüfen (Fine-grained „github_pat_…“ oder klassisch „ghp_…“); liefert den bereinigten Token oder null. */
 export function parseToken(text) {
@@ -49,12 +56,34 @@ export function branchName(now = new Date(), rand = Math.random) {
   return `foto/${stamp}-${suffix}`;
 }
 
-function messageFor(status, what) {
+/** GitHubs eigene Begründung aus der Antwort (message und errors), kurz. */
+export function githubDetail(data) {
+  if (!data || typeof data !== 'object') return '';
+  const parts = [];
+  if (typeof data.message === 'string' && data.message) parts.push(data.message);
+  for (const e of Array.isArray(data.errors) ? data.errors : []) {
+    const t = typeof e === 'string' ? e : e?.message || [e?.resource, e?.field, e?.code].filter(Boolean).join(' ');
+    if (t) parts.push(t);
+  }
+  return parts.join(' – ').slice(0, 300);
+}
+
+const isRateLimit = (status, data) => (status === 403 || status === 429) && /rate limit|abuse|secondary/i.test(data?.message ?? '');
+
+/** Lohnt ein erneuter Versuch? (vorübergehende Ablehnung, nicht fehlende Rechte) */
+export function isRetryable(status, data) {
+  return status === 0 || status === 422 || status === 429 || status >= 500 || isRateLimit(status, data);
+}
+
+function messageFor(status, what, data) {
+  const detail = githubDetail(data);
+  const tail = detail ? ` GitHub: „${detail}“` : '';
+  if (isRateLimit(status, data)) return `GitHub bremst gerade (zu viele Anfragen, ${what}). Bitte einige Minuten warten und erneut einreichen.${tail}`;
   if (status === 401) return 'GitHub kennt diesen Zugang nicht (Token falsch, abgelaufen oder widerrufen). Bitte neu anlegen und eintragen.';
   if (status === 403 || status === 404) {
-    return `Kein Zugriff (${what}). Der Token braucht Zugriff auf genau dieses Repo mit „Contents“ und „Pull requests“: Read and write. Bei einer Organisation muss sie Fine-grained-Tokens erlauben bzw. den Token freigeben.`;
+    return `Kein Zugriff (${what}). Der Token braucht Zugriff auf genau dieses Repo mit „Contents“ und „Pull requests“: Read and write. Bei einer Organisation muss sie Fine-grained-Tokens erlauben bzw. den Token freigeben.${tail}`;
   }
-  return `GitHub meldet Fehler ${status} (${what}).`;
+  return `GitHub meldet Fehler ${status} (${what}).${tail}`;
 }
 
 /**
@@ -66,9 +95,18 @@ function messageFor(status, what) {
  * @param {typeof fetch} [o.fetch]
  * @param {Date} [o.now]
  * @param {(msg:string)=>void} [o.progress]
+ * @param {(ms:number)=>Promise<void>} [o.sleep]  Warten vor erneuten Versuchen (testbar)
  * @returns {Promise<{ url:string, number:number, branch:string, added:string[], existing:string[] }>}
  */
-export async function submitPhotos({ token, repo, files, fetch: fetchImpl = globalThis.fetch, now = new Date(), progress = () => {} }) {
+export async function submitPhotos({
+  token,
+  repo,
+  files,
+  fetch: fetchImpl = globalThis.fetch,
+  now = new Date(),
+  progress = () => {},
+  sleep = (ms) => new Promise((r) => setTimeout(r, ms))
+}) {
   const tok = parseToken(token);
   if (!tok) throw new SubmitError('Kein gültiger GitHub-Token eingetragen.');
   const r = parseRepo(repo);
@@ -93,26 +131,39 @@ export async function submitPhotos({ token, repo, files, fetch: fetchImpl = glob
         ...(body ? { body: JSON.stringify(body) } : {})
       });
     } catch {
-      throw new SubmitError('Keine Verbindung zu GitHub. Netz prüfen und erneut versuchen.');
+      const fail = () => new SubmitError(`Keine Verbindung zu GitHub (${what}). Netz prüfen und erneut versuchen.`);
+      return { status: 0, ok: false, data: null, retryAfterS: null, fail };
     }
     const data = res.status === 204 ? null : await res.json().catch(() => null);
-    return { status: res.status, ok: res.ok, data, fail: () => new SubmitError(messageFor(res.status, what)) };
+    const retryAfterS = Number(res.headers?.get?.('retry-after')) || null;
+    if (!res.ok) console.warn(`GitHub ${method} ${path}: ${res.status}`, data); // Einzelheiten für die Fehlersuche
+    return { status: res.status, ok: res.ok, data, retryAfterS, fail: () => new SubmitError(messageFor(res.status, what, data)) };
+  };
+  /** Wie api, aber bei vorübergehender Ablehnung bis zu RETRY_DELAYS_MS.length-mal erneut (nur inhaltsadressierte Schritte). */
+  const apiRetry = async (method, path, body, what) => {
+    for (let attempt = 0; ; attempt++) {
+      const res = await api(method, path, body, what);
+      if (res.ok || attempt >= RETRY_DELAYS_MS.length || !isRetryable(res.status, res.data)) return res;
+      await sleep(Math.min(Math.max(RETRY_DELAYS_MS[attempt], (res.retryAfterS ?? 0) * 1000), 60000));
+    }
+  };
+  /** Lesender Abruf: Netzfehler als Meldung statt still. */
+  const get = async (path, what) => {
+    const res = await apiRetry('GET', path, null, what);
+    if (!res.ok) throw res.fail();
+    return res;
   };
 
   progress('Verbinde mit GitHub …');
-  const info = await api('GET', '', null, 'Repo lesen');
-  if (!info.ok) throw info.fail();
+  const info = await get('', 'Repo lesen');
   const base = info.data?.default_branch || 'main';
-  const ref = await api('GET', `/git/ref/heads/${encodeURIComponent(base)}`, null, 'Hauptzweig lesen');
-  if (!ref.ok) throw ref.fail();
+  const ref = await get(`/git/ref/heads/${encodeURIComponent(base)}`, 'Hauptzweig lesen');
   const baseSha = ref.data.object.sha;
-  const commit = await api('GET', `/git/commits/${baseSha}`, null, 'Stand lesen');
-  if (!commit.ok) throw commit.fail();
+  const commit = await get(`/git/commits/${baseSha}`, 'Stand lesen');
   const baseTree = commit.data.tree.sha;
 
   // Schon vorhandene Dateien (gleicher Name = gleicher Inhalt, der Name enthält eine Prüfsumme) auslassen
-  const tree = await api('GET', `/git/trees/${baseTree}?recursive=1`, null, 'Dateiliste lesen');
-  if (!tree.ok) throw tree.fail();
+  const tree = await get(`/git/trees/${baseTree}?recursive=1`, 'Dateiliste lesen');
   const present = new Set((tree.data?.tree ?? []).map((t) => t.path));
   const existing = files.filter((f) => present.has(`photos/${f.kind}/${f.name}`)).map((f) => f.name);
   const sent = files.filter((f) => !existing.includes(f.name));
@@ -126,7 +177,7 @@ export async function submitPhotos({ token, repo, files, fetch: fetchImpl = glob
   const worker = async () => {
     while (next < sent.length) {
       const i = next++;
-      const blob = await api('POST', '/git/blobs', { content: bytesToBase64(sent[i].bytes), encoding: 'base64' }, 'Foto hochladen');
+      const blob = await apiRetry('POST', '/git/blobs', { content: bytesToBase64(sent[i].bytes), encoding: 'base64' }, `Foto ${sent[i].name} hochladen`);
       if (!blob.ok) throw blob.fail();
       shas[i] = blob.data.sha;
       progress(`Lade Fotos hoch: ${++finished} von ${sent.length} …`);
@@ -135,7 +186,7 @@ export async function submitPhotos({ token, repo, files, fetch: fetchImpl = glob
   await Promise.all(Array.from({ length: Math.min(UPLOAD_CONCURRENCY, sent.length) }, worker));
 
   progress('Lege Zweig an …');
-  const newTree = await api(
+  const newTree = await apiRetry(
     'POST',
     '/git/trees',
     { base_tree: baseTree, tree: sent.map((f, i) => ({ path: `photos/${f.kind}/${f.name}`, mode: '100644', type: 'blob', sha: shas[i] })) },
@@ -143,7 +194,7 @@ export async function submitPhotos({ token, repo, files, fetch: fetchImpl = glob
   );
   if (!newTree.ok) throw newTree.fail();
   const added = sent.map((f) => f.name);
-  const newCommit = await api(
+  const newCommit = await apiRetry(
     'POST',
     '/git/commits',
     { message: sent.length === 1 ? `Add photos/${sent[0].kind}/${sent[0].name}` : `Add ${sent.length} photos`, tree: newTree.data.sha, parents: [baseSha] },
