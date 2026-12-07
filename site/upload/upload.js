@@ -218,10 +218,12 @@ async function onFile(file, fromCamera) {
   state.photo = null;
   refreshErrors();
   let loaded;
+  fileStatus('Foto wird geladen …');
   try {
     loaded = await loadPhoto(file);
   } catch (e) {
     if (seq !== state.loadSeq) return; // inzwischen anderes Foto gewählt
+    fileStatus(e.message, 'warn');
     $('work').hidden = true;
     state.photo = null;
     if (state.batch) {
@@ -238,6 +240,7 @@ async function onFile(file, fromCamera) {
     loaded.bitmap.close?.(); // inzwischen anderes Foto gewählt
     return;
   }
+  fileStatus();
   state.photo = loaded;
   state.rects = [];
   state.checklist = {};
@@ -259,7 +262,7 @@ async function onFile(file, fromCamera) {
  * bei laufender Sammlung kommen neue Fotos (auch aus der Kamera) hinten dazu.
  */
 function onFiles(files, fromCamera) {
-  if (!files.length) return;
+  if (!files.length) return fileStatus('Es kam kein Foto an. Bitte erneut wählen.', 'warn');
   if (!state.batch && files.length === 1) return onFile(files[0], fromCamera);
   if (!state.batch) state.batch = { items: [], index: 0 };
   const first = state.batch.items.length;
@@ -399,12 +402,22 @@ window.addEventListener('beforeunload', (e) => {
 });
 
 for (const id of PICKERS) {
-  $(id).addEventListener('change', (e) => {
-    const files = [...e.target.files];
-    e.target.value = ''; // dieselbe Datei später erneut wählbar
-    onFiles(files, id === 'camera');
-  });
+  // Erst beim nächsten Öffnen leeren (dieselbe Datei bleibt erneut wählbar). Nicht direkt nach der Auswahl:
+  // iOS gibt die ausgewählten Fotos sonst frei, bevor die Seite sie gelesen hat, und es passiert nichts.
+  $(id).addEventListener('click', (e) => (e.target.value = ''));
+  $(id).addEventListener('change', (e) => onFiles([...e.target.files], id === 'camera'));
 }
+
+/** Sichtbare Meldung unter der Fotoauswahl (Laden, Fehler). */
+function fileStatus(text, kind) {
+  $('file-status').className = `status ${kind ?? ''}`;
+  $('file-status').textContent = text ?? '';
+}
+
+// Unerwartete Fehler sichtbar machen statt still zu scheitern (sonst „passiert nichts“)
+const showUnexpected = (err) => fileStatus(`Unerwarteter Fehler: ${err?.message ?? err}. Bitte Seite neu laden und erneut versuchen.`, 'warn');
+window.addEventListener('error', (e) => showUnexpected(e.error ?? e.message));
+window.addEventListener('unhandledrejection', (e) => showUnexpected(e.reason));
 
 // --- Position ----------------------------------------------------------------
 
