@@ -18,3 +18,18 @@
 body.has-delbar main { padding-bottom: 6rem; }
 .card.pending { border-style: dashed; }
 .badge { font-size: 0.78rem; color: #b45309; }
+#view-note:empty { display: none; }
+#views button { font-weight: 600; }
+.group { border: 1px solid #8884; border-radius: 0.4rem; margin: 0.5rem 0; padding: 0 0.6rem; }
+.group .group { margin-left: 0.25rem; }
+.group summary { cursor: pointer; display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem 0.75rem; padding: 0.45rem 0; }
+.group summary::before { content: '▸'; display: inline-block; width: 0.8em; transition: transform 0.15s; }
+.group[open] > summary::before { transform: rotate(90deg); }
+.group summary::-webkit-details-marker { display: none; }
+.group summary { list-style: none; }
+.group-title { font-weight: 600; }
+.group.depth-0 > summary .group-title { font-size: 1.05rem; }
+.group-count { font-size: 0.85rem; opacity: 0.8; }
+.group .pick { margin-left: auto; padding: 0.15rem 0.55rem; font-size: 0.8rem; }
+.group > .grid { margin: 0.25rem 0 0.75rem; }
+@media (prefers-reduced-motion: reduce) { .group summary::before { transition: none; } }

@@ -153,7 +153,8 @@ export async function listPhotos(sourceDir) {
  * addedAt: Zeitpunkt des Hinzufügens je Datei (rel → ISO-Zeit, z. B. aus Git); bestimmt bei Dubletten,
  * welches Foto bleibt (das ältere). Ohne Angabe entscheidet der Dateiname.
  * @param {{ sourceDir:string, outDir:string, now?:Date, log?:(msg:string)=>void, allowEmpty?:boolean, addedAt?:Record<string,string> }} options
- * @returns {Promise<{ manifest:object, photoCount:number, cellCount:number, duplicates:ReturnType<typeof findDuplicatePhotos> }>}
+ * @returns {Promise<{ manifest:object, photoCount:number, cellCount:number, duplicates:ReturnType<typeof findDuplicatePhotos>,
+ *   published:Array<{ rel:string, kind:string, lat:number, lon:number, bytes:Uint8Array }> }>}
  */
 export async function buildDirectory({ sourceDir, outDir, now = new Date(), log = () => {}, allowEmpty = false, addedAt = {} }) {
   let publisher;
@@ -186,7 +187,10 @@ export async function buildDirectory({ sourceDir, outDir, now = new Date(), log 
   for (const d of duplicates) {
     log(`doppelt, nicht veröffentlicht: ${d.rel} (${d.reason === 'same-file' ? 'gleiche Datei' : 'gleiches Foto'} wie ${d.of})`);
   }
-  const entries = checked.filter((e) => !skip.has(e.rel)).map(({ rel, hash, addedAt: _a, ...e }) => e);
+  const kept = checked.filter((e) => !skip.has(e.rel));
+  // Für places.json: Quellpfad, Bytes und Position jedes veröffentlichten Fotos (Bytes = veröffentlichte Datei)
+  const published = kept.map((e) => ({ rel: e.rel, kind: e.kind, lat: e.lat, lon: e.lon, bytes: e.bytes }));
+  const entries = kept.map(({ rel, hash, addedAt: _a, ...e }) => e);
   if (!entries.length && !allowEmpty) throw new BuildError('Keine Fotos gefunden');
 
   // Ziel vollständig neu schreiben: gelöschte Fotos verschwinden.
@@ -238,5 +242,5 @@ export async function buildDirectory({ sourceDir, outDir, now = new Date(), log 
   };
   await writeFile(path.join(outDir, 'manifest.json'), JSON.stringify(manifest, null, 2) + '\n');
 
-  return { manifest, photoCount: entries.length, cellCount: cells.size, duplicates };
+  return { manifest, photoCount: entries.length, cellCount: cells.size, duplicates, published };
 }
