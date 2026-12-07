@@ -1,10 +1,13 @@
 /**
  * Ortsnamen für die Seite „Meine Fotos“ (places.json im öffentlichen Verzeichnis).
  *
- * Für jede Zelle (z18, rund 100 m) mit veröffentlichten Fotos fragt der Job einmal Nominatim (OpenStreetMap)
- * nach Land, Gemeinde und Ortsteil, an der Zellmitte, nicht an der Fotoposition. Ergebnisse bleiben in
+ * Für jede Zelle (z18, rund 100 m) mit veröffentlichten Fotos fragt der Job Nominatim (OpenStreetMap) an der
+ * Zellmitte, nicht an der Fotoposition, zweimal: Gemeinde-Ebene (zoom=10, liefert die Verwaltungsgrenze der
+ * Gemeinde) und Adresse (zoom=16, liefert Dorf bzw. Stadtteil). Die Adresse allein reicht nicht: Nominatim
+ * baut sie aus dem nächstgelegenen Ortspunkt, in Bayern fehlt dann oft die Gemeinde (Rollhofen ohne
+ * Neunkirchen am Sand) oder ein Nachbarort wird zur Gemeinde (Neunkirchen am Sand „in“ Schnaittach). Ergebnisse bleiben in
  * places.json stehen und werden beim nächsten Lauf übernommen (Cache): Nominatim sieht jede Zelle nur einmal.
- * Höchstens eine Anfrage pro Sekunde und höchstens maxLookups je Lauf (Nutzungsregeln von Nominatim);
+ * Höchstens eine Anfrage pro Sekunde und höchstens maxLookups Zellen je Lauf (Nutzungsregeln von Nominatim);
  * der Rest folgt beim nächsten Lauf. Ein Fehler hier bricht das Veröffentlichen nie ab.
  *
  * files ordnet jedem veröffentlichten Foto über seine Git-Blob-Kennung (gleich im Quell-Repo, weil die
@@ -23,6 +26,8 @@ export const USER_AGENT = 'open-object-photos-publish/1 (+https://github.com/Frn
 const LOOKUP_INTERVAL_MS = 1100;
 const LOOKUP_TIMEOUT_MS = 15000;
 const MAX_TEXT = 120;
+// Abfrageweise; ältere Cache-Einträge (anderes Verfahren) werden neu ermittelt
+export const PLACES_METHOD = 2;
 
 /** Git-Blob-Kennung einer Datei (wie `git hash-object`). */
 export function gitBlobSha(bytes) {
@@ -38,13 +43,18 @@ export function cellCenter(key) {
 const text = (v) => (typeof v === 'string' ? v.replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, MAX_TEXT) : '');
 
 /**
- * Nominatim-Adresse → { cc, country, region, municipality, locality } (leere Felder fehlen).
- * Gemeinde: municipality, sonst Stadt/Markt/Dorf. Ortsteil: Dorf/Weiler/Stadtteil, wenn anders als die Gemeinde.
+ * Nominatim → { cc, country, region, municipality, locality } (leere Felder fehlen).
+ * municipalityName: Name aus der Gemeinde-Abfrage (zoom=10); fehlt er, gilt wie bisher die Adresse.
+ * Ortsteil: Dorf vor Stadtteil vor Weiler (Rollhofen statt des Weilers Wolfshöhe), wenn anders als die Gemeinde.
+ * Ohne Gemeinde-Abfrage (Ausweg) ist das Verhalten wie vorher: Stadt/Markt/Dorf aus der Adresse.
  */
-export function placeFromAddress(address) {
+export function placeFromAddress(address, municipalityName = '') {
   const a = address && typeof address === 'object' ? address : {};
-  const municipality = [a.municipality, a.city, a.town, a.village, a.hamlet].map(text).find(Boolean) ?? '';
-  const locality = [a.village, a.hamlet, a.suburb, a.quarter, a.neighbourhood, a.town, a.city].map(text).find((v) => v && v !== municipality) ?? '';
+  const municipality = [municipalityName, a.municipality, a.city, a.town, a.village, a.hamlet].map(text).find(Boolean) ?? '';
+  // Nur Dorf, Stadtteil oder Weiler (kein Markt, keine Stadt: das wäre eine Nachbargemeinde). Liegt die Zelle
+  // im Hauptort selbst (Dorf = Gemeinde), gibt es keinen Ortsteil, auch wenn ein Weiler näher ist.
+  const first = [a.village, a.suburb, a.quarter, a.hamlet].map(text).find(Boolean) ?? '';
+  const locality = first !== municipality ? first : '';
   const out = {
     cc: /^[a-z]{2}$/i.test(a.country_code ?? '') ? a.country_code.toLowerCase() : '',
     country: text(a.country),
@@ -55,14 +65,25 @@ export function placeFromAddress(address) {
   return Object.fromEntries(Object.entries(out).filter(([, v]) => v));
 }
 
-/** Eine Abfrage an Nominatim; wirft bei Fehlern. */
-export async function reverseGeocode({ lat, lon, fetch = globalThis.fetch }) {
-  const url = `${NOMINATIM_URL}?format=jsonv2&lat=${lat.toFixed(6)}&lon=${lon.toFixed(6)}&zoom=16&addressdetails=1&layer=address&accept-language=de`;
+async function nominatim({ lat, lon, zoom, fetch }) {
+  const url = `${NOMINATIM_URL}?format=jsonv2&lat=${lat.toFixed(6)}&lon=${lon.toFixed(6)}&zoom=${zoom}&addressdetails=1&layer=address&accept-language=de`;
   const res = await fetch(url, { headers: { 'User-Agent': USER_AGENT, Accept: 'application/json' }, signal: AbortSignal.timeout(LOOKUP_TIMEOUT_MS) });
   if (!res.ok) throw new Error(`Nominatim HTTP ${res.status}`);
   const data = await res.json();
   if (data?.error) throw new Error(`Nominatim: ${text(data.error)}`);
-  return placeFromAddress(data?.address);
+  return data;
+}
+
+/**
+ * Ort einer Position: zwei Abfragen (Gemeinde, Adresse), dazwischen wait (Nutzungsregeln); wirft bei Fehlern.
+ * Die Gemeinde zählt nur, wenn Nominatim eine Verwaltungsgrenze liefert (sonst ein beliebiger Ortspunkt).
+ */
+export async function reverseGeocode({ lat, lon, fetch = globalThis.fetch, wait = async () => {} }) {
+  const admin = await nominatim({ lat, lon, zoom: 10, fetch });
+  await wait();
+  const detail = await nominatim({ lat, lon, zoom: 16, fetch });
+  const name = admin?.category === 'boundary' || admin?.type === 'administrative' ? text(admin.name) : '';
+  return placeFromAddress({ ...(admin?.address ?? {}), ...(detail?.address ?? {}) }, name);
 }
 
 /** Vorherige places.json (Cache); bei jedem Problem ein leerer Cache. */
@@ -74,6 +95,10 @@ export async function loadPreviousPlaces({ publicRepo, fetch = globalThis.fetch,
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const data = await res.json();
     if (data?.format !== PLACES_FORMAT || !data.cells || typeof data.cells !== 'object') return {};
+    if (data.method !== PLACES_METHOD) {
+      log('Ortsnamen: vorherige places.json mit älterem Verfahren, frage neu');
+      return {};
+    }
     return Object.fromEntries(Object.entries(data.cells).filter(([k, v]) => parseCellKey(k) && v && typeof v === 'object').map(([k, v]) => [k, placeFromCache(v)]));
   } catch (e) {
     log(`Ortsnamen: vorherige places.json nicht gelesen (${e.message}), frage neu`);
@@ -89,7 +114,7 @@ const placeFromCache = (v) =>
  * @param {{ published:Array<{rel,kind,lat,lon,bytes}>, previous?:Record<string,object>, fetch?:typeof fetch,
  *   sleep?:(ms:number)=>Promise<void>, maxLookups?:number, log?:(m:string)=>void, now?:Date }} o
  */
-export async function buildPlaces({ published, previous = {}, fetch = globalThis.fetch, sleep = (ms) => new Promise((r) => setTimeout(r, ms)), maxLookups = 150, log = () => {}, now = new Date() }) {
+export async function buildPlaces({ published, previous = {}, fetch = globalThis.fetch, sleep = (ms) => new Promise((r) => setTimeout(r, ms)), maxLookups = 100, log = () => {}, now = new Date() }) {
   const files = {};
   const keys = new Set();
   for (const p of published) {
@@ -110,7 +135,7 @@ export async function buildPlaces({ published, previous = {}, fetch = globalThis
     if (asked) await sleep(LOOKUP_INTERVAL_MS);
     asked++;
     try {
-      const place = await reverseGeocode({ ...cellCenter(k), fetch });
+      const place = await reverseGeocode({ ...cellCenter(k), fetch, wait: () => sleep(LOOKUP_INTERVAL_MS) });
       if (Object.keys(place).length) cells[k] = place;
     } catch (e) {
       failed++;
@@ -124,6 +149,7 @@ export async function buildPlaces({ published, previous = {}, fetch = globalThis
   const sorted = (o) => Object.fromEntries(Object.entries(o).sort(([a], [b]) => a.localeCompare(b)));
   return {
     format: PLACES_FORMAT,
+    method: PLACES_METHOD,
     updated: now.toISOString().replace(/\.\d{3}Z$/, 'Z'),
     attribution: 'Ortsnamen: Nominatim, Daten © OpenStreetMap-Mitwirkende (ODbL)',
     cells: sorted(cells),

@@ -3,7 +3,7 @@ import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { buildPlaces, cellCenter, gitBlobSha, loadPreviousPlaces, placeFromAddress, PLACES_FORMAT, USER_AGENT } from '../packages/publish/places.js';
+import { buildPlaces, cellCenter, gitBlobSha, loadPreviousPlaces, placeFromAddress, PLACES_FORMAT, PLACES_METHOD, reverseGeocode, USER_AGENT } from '../packages/publish/places.js';
 import { cellKey, cellOf } from '../packages/core/geo.js';
 
 const json = (data, status = 200) => ({ ok: status < 400, status, json: async () => data });
@@ -32,10 +32,37 @@ describe('placeFromAddress', () => {
   it('Stadt mit Stadtteil; Stadt ohne Teil hat keinen Ortsteil', () => {
     expect(placeFromAddress({ city: 'Nürnberg', suburb: 'Gostenhof' })).toEqual({ municipality: 'Nürnberg', locality: 'Gostenhof' });
     expect(placeFromAddress({ town: 'Lauf', country: 'Deutschland' })).toEqual({ country: 'Deutschland', municipality: 'Lauf' });
+    expect(placeFromAddress({ hamlet: 'Lohmühle', village: 'Hedersdorf', city: 'Schnaittach' }, 'Schnaittach')).toEqual({ municipality: 'Schnaittach', locality: 'Hedersdorf' });
+  });
+  it('Gemeinde aus der Verwaltungsgrenze geht vor, Dorf vor Weiler', () => {
+    expect(placeFromAddress({ hamlet: 'Wolfshöhe', village: 'Rollhofen' }, 'Neunkirchen am Sand')).toEqual({ municipality: 'Neunkirchen am Sand', locality: 'Rollhofen' });
+    // Zelle im Hauptort: kein Ortsteil, weder der Nachbarmarkt noch ein naher Weiler
+    expect(placeFromAddress({ town: 'Schnaittach', village: 'Neunkirchen am Sand', hamlet: 'Wolfshöhe' }, 'Neunkirchen am Sand')).toEqual({ municipality: 'Neunkirchen am Sand' });
   });
   it('räumt Steuerzeichen und Unsinn weg', () => {
     expect(placeFromAddress({ city: ' A\u0007b ', country_code: 'xyz', country: 5 })).toEqual({ municipality: 'Ab' });
     expect(placeFromAddress(null)).toEqual({});
+  });
+});
+
+describe('reverseGeocode', () => {
+  it('fragt Gemeinde (zoom=10) und Adresse (zoom=16), mit Pause dazwischen', async () => {
+    const urls = [];
+    let waited = 0;
+    const fetch = async (url) => {
+      urls.push(url);
+      return url.includes('zoom=10')
+        ? json({ category: 'boundary', type: 'administrative', name: 'Neunkirchen am Sand', address: { village: 'Neunkirchen am Sand', state: 'Bayern', country: 'Deutschland', country_code: 'de' } })
+        : json({ address: { hamlet: 'Wolfshöhe', village: 'Rollhofen', county: 'Landkreis Nürnberger Land', country: 'Deutschland', country_code: 'de' } });
+    };
+    const r = await reverseGeocode({ lat: 49.52, lon: 11.31, fetch, wait: async () => waited++ });
+    expect(urls.map((u) => /zoom=(\d+)/.exec(u)[1])).toEqual(['10', '16']);
+    expect(waited).toBe(1);
+    expect(r).toEqual({ cc: 'de', country: 'Deutschland', region: 'Bayern', municipality: 'Neunkirchen am Sand', locality: 'Rollhofen' });
+  });
+  it('ohne Verwaltungsgrenze gilt die Adresse', async () => {
+    const fetch = async (url) => (url.includes('zoom=10') ? json({ category: 'place', type: 'hamlet', name: 'X' }) : json({ address: { city: 'Nürnberg', suburb: 'Schweinau' } }));
+    expect(await reverseGeocode({ lat: 49.4, lon: 11.0, fetch })).toEqual({ municipality: 'Nürnberg', locality: 'Schweinau' });
   });
 });
 
@@ -61,7 +88,7 @@ describe('buildPlaces', () => {
     const c = photo(48.1, 11.5, 3);
     const cachedKey = cellKey(cellOf(c.lat, c.lon));
     const r = await buildPlaces({ published: [a, b, c], previous: { [cachedKey]: { municipality: 'München' } }, fetch, sleep: noSleep });
-    expect(calls).toHaveLength(1);
+    expect(calls).toHaveLength(2);
     expect(calls[0].ua).toBe(USER_AGENT);
     expect(calls[0].url).toMatch(/^https:\/\/nominatim\.openstreetmap\.org\/reverse\?format=jsonv2&lat=/);
     expect(r.format).toBe(PLACES_FORMAT);
@@ -76,8 +103,8 @@ describe('buildPlaces', () => {
     let n = 0;
     const published = [photo(49, 11, 1), photo(50, 11, 2), photo(51, 11, 3), photo(52, 11, 4)];
     const r1 = await buildPlaces({ published, fetch: async () => (n++, json({ address: { city: 'X' } })), sleep: async (ms) => waits.push(ms), maxLookups: 2 });
-    expect(n).toBe(2);
-    expect(waits).toEqual([1100]);
+    expect(n).toBe(4); // 2 Zellen × 2 Abfragen
+    expect(waits).toEqual([1100, 1100, 1100]);
     expect(Object.keys(r1.cells)).toHaveLength(2);
 
     n = 0;
@@ -103,7 +130,7 @@ describe('loadPreviousPlaces', () => {
     let seen;
     const fetch = async (url) => {
       seen = url;
-      return json({ format: PLACES_FORMAT, cells: { '1/2': { municipality: 'A', evil: '<x>' }, bad: { municipality: 'B' } } });
+      return json({ format: PLACES_FORMAT, method: PLACES_METHOD, cells: { '1/2': { municipality: 'A', evil: '<x>' }, bad: { municipality: 'B' } } });
     };
     expect(await loadPreviousPlaces({ publicRepo: 'ff-x/fotos', fetch })).toEqual({ '1/2': { municipality: 'A' } });
     expect(seen).toBe('https://raw.githubusercontent.com/ff-x/fotos/main/places.json');
@@ -112,6 +139,8 @@ describe('loadPreviousPlaces', () => {
     expect(await loadPreviousPlaces({ publicRepo: 'a/b', fetch: async () => json({}, 404) })).toEqual({});
     expect(await loadPreviousPlaces({ publicRepo: 'a/b', fetch: async () => json({}, 500) })).toEqual({});
     expect(await loadPreviousPlaces({ publicRepo: 'a/b', fetch: async () => json({ format: 'x', cells: {} }) })).toEqual({});
+    // älteres Verfahren (ohne method): neu fragen
+    expect(await loadPreviousPlaces({ publicRepo: 'a/b', fetch: async () => json({ format: PLACES_FORMAT, cells: { '1/2': { municipality: 'A' } } }) })).toEqual({});
     expect(await loadPreviousPlaces({ publicRepo: undefined, fetch: async () => json({}) })).toEqual({});
   });
 });
