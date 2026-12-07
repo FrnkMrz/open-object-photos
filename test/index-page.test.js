@@ -126,6 +126,9 @@ describe('Startseite des Fotoverzeichnisses', () => {
     expect(html).toContain('data-points="[[49.50005,11.3],[49.5,11.3]]"');
     expect(html).toContain('<a href="https://openfiremap.org/#19/49.50003/11.30000">Große Karte öffnen</a>');
     expect(html).not.toContain('.webp"><');
+    // Blättern im Fotofenster (nur mit Skript sichtbar)
+    expect(html).toContain('<p class="photonav"><button type="button" data-step="-1" aria-label="Vorheriges Foto">‹ Vorheriges</button>');
+    expect(html).toContain('.js .photonav{display:flex}');
   });
   it('ohne oder mit unsauberen Kartendateien kein Skript, nur Links', () => {
     const cells = [{ cell: '1/2', photos: [{ id: '0123456789abcdef', kind: 'fire_hydrant', lat: 49.5, lon: 11.3 }] }];
@@ -144,6 +147,7 @@ describe('Startseite des Fotoverzeichnisses', () => {
     expect(html).toContain('<img src="z18/1/2/0123456789abcdef.jpg" alt="Hydrant, 2026-12-05" loading="lazy">');
     expect(html).toContain('popovertarget="ph-0123456789abcdef" popovertargetaction="hide">Schließen</button>');
     expect(html).toContain('<a href="z18/1/2/0123456789abcdef.jpg" target="_blank" rel="noopener">Original in neuem Tab</a>');
+    expect(html).not.toContain('class="photonav"'); // ohne Skript kein Blättern
   });
   it('nur eine Art: kein Art-Filter', () => {
     const html = renderIndexPage(manifest, [{ cell: '1/2', photos: [{ id: 'aa', kind: 'fire_hydrant', lat: 49.5, lon: 11.3, date: '2026-12-05' }] }]);
