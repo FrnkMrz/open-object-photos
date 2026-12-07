@@ -3,7 +3,7 @@
 // Fotos werden nur für die Vorschau geladen und bleiben im Browser.
 import { KIND_LABELS_DE, KINDS, parseRepo } from '../packages/redact/core.js';
 import { parseToken } from '../packages/redact/github.js';
-import { deletePhotos, listPhotos, photoBytes } from '../packages/redact/manage.js';
+import { deletePhotos, listPhotos, photoBytes, withdrawPhotos } from '../packages/redact/manage.js';
 import { readJpegMetadata } from '../packages/core/jpeg-exif.js';
 
 const $ = (id) => document.getElementById(id);
@@ -62,11 +62,15 @@ async function loadPreview(p) {
       /* ohne Position: kein Kartenlink */
     }
     if (Number.isFinite(meta?.lat) && Number.isFinite(meta?.lon)) {
+      // Veröffentlichte Fotos: OpenFireMap öffnet gleich das Foto (Kennung = Anfang der SHA-256 der Datei, wie im Verzeichnis).
+      // Eingereichte sind noch nicht im Verzeichnis: dann nur die Stelle auf der Karte.
+      const id = p.state === 'published' ? await photoId(bytes) : null;
+      const query = id ? `?photo=${p.kind}.${id}` : '';
       const a = Object.assign(document.createElement('a'), {
-        href: `${MAP_URL}#19/${meta.lat.toFixed(5)}/${meta.lon.toFixed(5)}`,
+        href: `${MAP_URL}${query}#18/${meta.lat.toFixed(6)}/${meta.lon.toFixed(6)}`,
         target: '_blank',
         rel: 'noopener noreferrer',
-        textContent: 'Auf der Karte zeigen'
+        textContent: id ? 'Auf der Karte zeigen' : 'Stelle auf der Karte'
       });
       card.querySelector('.map').replaceChildren(a);
     }
@@ -74,6 +78,16 @@ async function loadPreview(p) {
     thumb.textContent = `Vorschau nicht geladen: ${e.message}`;
   }
 }
+/** Foto-Kennung im Verzeichnis: die ersten 16 Hex-Zeichen der SHA-256 der Datei (wie im Builder). */
+async function photoId(bytes) {
+  try {
+    const h = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes));
+    return [...h.slice(0, 8)].map((b) => b.toString(16).padStart(2, '0')).join('');
+  } catch {
+    return null; // ohne sichere Verbindung kein crypto.subtle
+  }
+}
+
 const observer = new IntersectionObserver(
   (entries) => {
     for (const e of entries) {
@@ -127,6 +141,15 @@ function card(p) {
   });
   const text = document.createElement('span');
   text.append(Object.assign(document.createElement('strong'), { textContent: KIND_LABELS_DE[p.kind] }), document.createElement('br'), p.date ? `Aufnahme ${p.date.split('-').reverse().join('.')}` : 'ohne Datum');
+  if (p.state === 'pending') {
+    li.classList.add('pending');
+    const badge = Object.assign(document.createElement('span'), { className: 'badge' });
+    badge.append(
+      'Wartet auf Freigabe · ',
+      Object.assign(document.createElement('a'), { href: p.prUrl, target: '_blank', rel: 'noopener noreferrer', textContent: `PR #${p.pr}` })
+    );
+    text.append(document.createElement('br'), badge);
+  }
   meta.append(box, text);
   label.append(thumb, meta);
   li.append(label, Object.assign(document.createElement('div'), { className: 'map' }));
@@ -183,28 +206,37 @@ $('select-none').addEventListener('click', () => {
 
 $('delete').addEventListener('click', async () => {
   if (state.busy || !state.selected.size) return;
-  const paths = [...state.selected];
-  const n = paths.length;
+  const chosen = state.photos.filter((p) => state.selected.has(p.path));
+  const published = chosen.filter((p) => p.state === 'published').map((p) => p.path);
+  const byPr = new Map();
+  for (const p of chosen.filter((x) => x.state === 'pending')) byPr.set(p.pr, [...(byPr.get(p.pr) ?? []), p.path]);
+  const n = chosen.length;
   const ok = confirm(
     `${n === 1 ? 'Dieses Foto' : `Diese ${n} Fotos`} endgültig löschen?\n\n` +
-      'Sie verschwinden mit der nächsten Veröffentlichung (meist wenige Minuten) aus dem öffentlichen Verzeichnis und aus der Karte. ' +
-      'Nur im privaten Quell-Repo bleiben sie in der Git-Geschichte.'
+      (published.length
+        ? 'Veröffentlichte Fotos verschwinden mit der nächsten Veröffentlichung (meist wenige Minuten) aus dem öffentlichen Verzeichnis und aus der Karte. Nur im privaten Quell-Repo bleiben sie in der Git-Geschichte.\n'
+        : '') +
+      (byPr.size ? 'Eingereichte Fotos werden aus ihrem Pull Request genommen; bleibt dort keins übrig, wird er geschlossen.' : '')
   );
   if (!ok) return;
   state.busy = true;
   renderDelbar();
   status(`Lösche ${n === 1 ? '1 Foto' : `${n} Fotos`} …`, 'loading');
+  const gone = new Set();
+  let deletedCount = 0;
+  let closedPrs = 0;
   try {
-    const r = await deletePhotos({ token, repo, paths });
-    const gone = new Set([...r.deleted, ...r.missing]);
-    state.photos = state.photos.filter((p) => !gone.has(p.path));
-    for (const p of gone) {
-      state.cards.get(p)?.remove();
-      state.cards.delete(p);
-      state.selected.delete(p);
+    if (published.length) {
+      const r = await deletePhotos({ token, repo, paths: published });
+      for (const p of [...r.deleted, ...r.missing]) gone.add(p);
+      deletedCount += r.deleted.length;
     }
-    renderFilters();
-    applyFilter();
+    for (const [pr, paths] of byPr) {
+      const r = await withdrawPhotos({ token, repo, pr, paths });
+      for (const p of [...r.deleted, ...r.missing]) gone.add(p);
+      deletedCount += r.deleted.length;
+      if (r.closed) closedPrs++;
+    }
     const actions = Object.assign(document.createElement('a'), {
       href: `https://github.com/${repo}/actions`,
       target: '_blank',
@@ -213,15 +245,21 @@ $('delete').addEventListener('click', async () => {
     });
     status('', 'ok');
     $('status').append(
-      r.deleted.length
-        ? `Gelöscht: ${r.deleted.length === 1 ? '1 Foto' : `${r.deleted.length} Fotos`}. Die Veröffentlichung läuft jetzt von selbst. `
-        : 'Diese Fotos waren schon gelöscht. ',
-      ...(r.missing.length && r.deleted.length ? [`${r.missing.length} waren schon weg. `] : []),
-      actions
+      deletedCount ? `Gelöscht: ${deletedCount === 1 ? '1 Foto' : `${deletedCount} Fotos`}. ` : 'Diese Fotos waren schon gelöscht. ',
+      ...(closedPrs ? [`${closedPrs === 1 ? '1 Pull Request' : `${closedPrs} Pull Requests`} geschlossen. `] : []),
+      ...(published.length ? ['Die Veröffentlichung läuft jetzt von selbst. ', actions] : [])
     );
   } catch (e) {
-    status(`Nicht gelöscht: ${e.message}`, 'warn');
+    status(`${gone.size ? `Teilweise gelöscht (${gone.size}). ` : ''}Nicht gelöscht: ${e.message}`, 'warn');
   } finally {
+    state.photos = state.photos.filter((p) => !gone.has(p.path));
+    for (const p of gone) {
+      state.cards.get(p)?.remove();
+      state.cards.delete(p);
+      state.selected.delete(p);
+    }
+    renderFilters();
+    applyFilter();
     state.busy = false;
     renderDelbar();
   }

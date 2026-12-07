@@ -115,7 +115,9 @@ Die Fotos gehen dabei an niemanden sonst. Sie ersetzt die zweite Person nicht: M
 ## 5. Foto löschen
 
 - **Normal:** Auf der Seite **„Meine Fotos“** (`https://frnkmrz.github.io/open-object-photos/manage/`, Link auch oben auf der
-  Bearbeiten-Seite) stehen alle Fotos des Quell-Repos mit Vorschau, Art, Datum und Link zur Karte. Fotos ankreuzen,
+  Bearbeiten-Seite) stehen alle Fotos des Quell-Repos mit Vorschau, Art, Datum und Link zur Karte (öffnet OpenFireMap
+  auf Zoom 18 gleich mit dem Foto), dazu eingereichte Fotos, die noch auf Freigabe warten (gestrichelt, mit PR-Nummer).
+  Eingereichte Fotos löschen nimmt sie aus ihrem Pull Request; bleibt keins übrig, wird er geschlossen. Fotos ankreuzen,
   „Löschen“, bestätigen. Das ist ein Commit direkt auf `main`, ohne Pull Request und ohne zweite Person: Wegnehmen braucht
   keine Freigabe. Gleicher Token wie beim Einreichen („Contents: Read and write“).
   Ohne die Seite geht es auch bei GitHub: Datei öffnen → „…“ → „Delete file“ → Commit.

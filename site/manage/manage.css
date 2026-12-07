@@ -16,3 +16,5 @@
 .delbar[hidden] { display: none; }
 .delbar-actions { display: flex; gap: 0.5rem; }
 body.has-delbar main { padding-bottom: 6rem; }
+.card.pending { border-style: dashed; }
+.badge { font-size: 0.78rem; color: #b45309; }
