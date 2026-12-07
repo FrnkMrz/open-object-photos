@@ -41,6 +41,7 @@ export const CHECKLIST_DE = Object.freeze([
 
 const TAG_DATETIME = 0x0132;
 const TAG_DATETIME_ORIGINAL = 0x9003;
+const TAG_SUBSEC_ORIGINAL = 0x9291;
 
 /** "2027:01:14 08:15:00" → "2027-01-14"; sonst null. */
 export function exifDateToIso(value) {
@@ -73,6 +74,7 @@ export function extractSourceInfo(bytes) {
   const hasGps = isValidLatLon(meta.lat, meta.lon) && !(meta.lat === 0 && meta.lon === 0);
   const str = (map, tag) => (map?.get(tag)?.type === 2 ? map.get(tag).value : null);
   const original = str(meta.tiff?.exif, TAG_DATETIME_ORIGINAL);
+  const subsec = /^\d+/.exec(String(str(meta.tiff?.exif, TAG_SUBSEC_ORIGINAL) ?? '').trim())?.[0] ?? null;
   const date =
     meta.date ??
     exifDateToIso(str(meta.tiff?.exif, TAG_DATETIME_ORIGINAL)) ??
@@ -84,7 +86,8 @@ export function extractSourceInfo(bytes) {
     bearingDeg: Number.isFinite(meta.bearingDeg) ? meta.bearingDeg : null,
     date,
     // Aufnahmezeitpunkt mit Uhrzeit, nur zum Erkennen doppelter Fotos (verlässt den Browser nie)
-    capturedAt: typeof original === 'string' && /^\d{4}:\d{2}:\d{2} \d{2}:\d{2}:\d{2}/.test(original) ? original.slice(0, 19) : null,
+    // (mit Sekundenbruchteilen, falls vorhanden: Serienbilder liegen in derselben Sekunde)
+    capturedAt: typeof original === 'string' && /^\d{4}:\d{2}:\d{2} \d{2}:\d{2}:\d{2}/.test(original) ? original.slice(0, 19) + (subsec ? `.${subsec}` : '') : null,
     hasGps
   };
 }
@@ -222,13 +225,16 @@ export function summarizeBatch(items) {
 }
 
 /**
- * Fingerabdruck eines Originalfotos ohne Bilddaten: Aufnahmezeitpunkt (Sekunde) und Position (≈ 1 m).
- * Gleich bei demselben Foto in anderer Form (HEIC und JPEG-Kopie, „Bearbeitet“-Kopie aus der Mediathek).
+ * Fingerabdruck eines Originalfotos ohne Bilddaten: Aufnahmezeitpunkt (mit Sekundenbruchteilen, falls die Kamera
+ * sie schreibt), Position (≈ 0,1 m) und Blickrichtung, alles unverändert aus dem Original.
+ * Gleich nur bei demselben Foto in anderer Form (HEIC und JPEG-Kopie, „Bearbeitet“-Kopie aus der Mediathek);
+ * ein anderes Foto derselben Stelle, auch ein Serienbild, hat einen anderen Fingerabdruck.
  * Ohne Zeitpunkt oder Position: null (dann zählt nur die exakte Prüfsumme der Datei).
  */
 export function sourceFingerprint(info) {
   if (!info?.capturedAt || !info.hasGps) return null;
-  return `${info.capturedAt}|${info.lat.toFixed(5)}|${info.lon.toFixed(5)}`;
+  const bearing = Number.isFinite(info.bearingDeg) ? info.bearingDeg.toFixed(2) : '-';
+  return `${info.capturedAt}|${info.lat.toFixed(6)}|${info.lon.toFixed(6)}|${bearing}`;
 }
 
 /**

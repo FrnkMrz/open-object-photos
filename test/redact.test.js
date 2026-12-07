@@ -45,7 +45,7 @@ describe('Quelle auslesen', () => {
     expect(info.lon).toBeCloseTo(11 + 4 / 60 + 39.18 / 3600, 5);
     expect(info.date).toBe('2027-01-13'); // Aufnahmezeit vor Dateizeit, ohne Uhrzeit
     expect(info.capturedAt).toBe('2027:01:13 07:00:00'); // nur zum Erkennen doppelter Fotos
-    expect(sourceFingerprint(info)).toBe(`2027:01:13 07:00:00|${info.lat.toFixed(5)}|${info.lon.toFixed(5)}`);
+    expect(sourceFingerprint(info)).toBe(`2027:01:13 07:00:00|${info.lat.toFixed(6)}|${info.lon.toFixed(6)}|-`);
   });
 
   it('ohne GPS oder bei kaputter Datei: keine Position', async () => {
@@ -181,6 +181,23 @@ describe('Arten', () => {
 });
 
 describe('Doppelte Fotos', () => {
+  it('Serienbilder (gleiche Sekunde) und andere Blickrichtung ergeben verschiedene Fingerabdrücke', () => {
+    const base = { capturedAt: '2026:12:07 10:00:00', hasGps: true, lat: 49.5422641, lon: 11.3394861, bearingDeg: 33.3 };
+    const fp = sourceFingerprint(base);
+    expect(sourceFingerprint({ ...base, capturedAt: '2026:12:07 10:00:00.512' })).not.toBe(fp);
+    expect(sourceFingerprint({ ...base, bearingDeg: 34 })).not.toBe(fp);
+    expect(sourceFingerprint({ ...base, lat: base.lat + 0.000002 })).not.toBe(fp);
+    expect(sourceFingerprint({ ...base })).toBe(fp); // dasselbe Foto in anderer Form
+  });
+
+  it('liest Sekundenbruchteile der Aufnahme mit', async () => {
+    const jpg = await sharp({ create: { width: 64, height: 48, channels: 3, background: '#777' } })
+      .jpeg()
+      .withExif({ IFD2: { DateTimeOriginal: '2026:12:07 10:00:00', SubSecTimeOriginal: '512' }, IFD3: { GPSLatitudeRef: 'N', GPSLatitude: '49/1 32/1 3215/100', GPSLongitudeRef: 'E', GPSLongitude: '11/1 20/1 2215/100' } })
+      .toBuffer();
+    expect(extractSourceInfo(new Uint8Array(jpg)).capturedAt).toBe('2026:12:07 10:00:00.512');
+  });
+
   it('ohne Zeitpunkt oder Position kein Fingerabdruck', () => {
     expect(sourceFingerprint({ capturedAt: null, hasGps: true, lat: 1, lon: 2 })).toBeNull();
     expect(sourceFingerprint({ capturedAt: '2026:12:07 10:00:00', hasGps: false })).toBeNull();

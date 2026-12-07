@@ -16,6 +16,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           path: source
+          fetch-depth: 0 # Geschichte: bei doppelten Fotos gilt das neuere als Dublette
       - name: Fotos vorhanden?
         id: count
         run: echo "n=$(find source/photos -type f -iname '*.jp*g' | wc -l)" >> "$GITHUB_OUTPUT"

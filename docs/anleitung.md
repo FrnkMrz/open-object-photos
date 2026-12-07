@@ -99,6 +99,16 @@ Niemand gibt eigene Fotos frei. Ausnahmen stehen befristet in `reviewers.json` (
   Commit-Kennung abrufbar, aber nicht über das Verzeichnis oder eine App.
   Wer das Verzeichnis vorher kopiert hat, behält seine Kopie. Das lässt sich bei öffentlichen Daten nie ganz ausschließen.
 
+## Doppelte Fotos
+
+Wird dasselbe Foto zweimal eingereicht (z. B. einmal einzeln und einmal in einer Sammlung), erkennt das der Lauf
+„Veröffentlichen“. Doppelt ist ein Foto nur, wenn alles übereinstimmt: gleiche Art, exakt dieselben Aufnahmedaten
+(Position, Blickrichtung, Genauigkeit, Datum) und fast gleicher Bildinhalt (auch wenn anders geschwärzt oder neu
+gespeichert). Ein zweites, eigenes Foto derselben Stelle ist nie doppelt, auch wenn es ähnlich aussieht.
+Veröffentlicht wird nur das zuerst eingereichte Foto, das spätere nicht.
+Der Lauf und die Prüfung im Pull Request zeigen dazu eine Warnung „Doppeltes Foto“ an der Datei.
+Das spätere Foto danach wie unter „Foto löschen“ aus dem Quell-Repo entfernen, damit es nicht liegen bleibt.
+
 ## Meldungen von außen
 
 Die Kontaktadresse aus `publisher.json` steht in jedem Manifest. Meldet jemand ein Problem mit einem Foto, wie unter „Dringend“ löschen.
