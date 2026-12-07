@@ -175,6 +175,7 @@ export async function submitPhotos({
   repo,
   files,
   rightsConfirmed = false,
+  via = 'die Bearbeiten-Seite von open-object-photos',
   fetch: fetchImpl = globalThis.fetch,
   now = new Date(),
   progress = () => {},
@@ -185,6 +186,9 @@ export async function submitPhotos({
   const r = parseRepo(repo);
   if (!r) throw new SubmitError('Quell-Repo bitte in der Form konto/repo angeben.');
   if (!files?.length) throw new SubmitError('Keine Fotos zum Einreichen.');
+  if (typeof via !== 'string' || via.length > 80 || !/^[\p{L}\p{N} ._-]+$/u.test(via)) {
+    throw new SubmitError('Ungültige Herkunftsangabe für den Pull Request.');
+  }
   if (rightsConfirmed !== true) {
     throw new SubmitError('Bitte zuerst bestätigen, dass du die Fotos selbst aufgenommen hast und sie unter der Lizenz des Verzeichnisses freigibst.');
   }
@@ -256,7 +260,7 @@ export async function submitPhotos({
       head: branch,
       base,
       body:
-        'Eingereicht über die Bearbeiten-Seite von open-object-photos (bereinigt, geschwärzt, Checkliste abgehakt).\n\n' +
+        `Eingereicht über ${via} (bereinigt, geschwärzt, Checkliste abgehakt).\n\n` +
         `**Rechte:** Die einreichende Person hat bestätigt, die Fotos selbst aufgenommen zu haben, und gibt sie unter der Lizenz des Verzeichnisses frei (${license ? `\`${license}\` laut publisher.json` : 'siehe publisher.json'}).\n\n` +
         sent.map((f) => `- \`photos/${f.kind}/${f.name}\``).join('\n') +
         (existing.length ? `\n\nSchon vorhanden, nicht erneut eingereicht: ${existing.join(', ')}` : '') +
