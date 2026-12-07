@@ -1,6 +1,7 @@
-// Bearbeitungsseite: Foto wählen, Art, Position, schwärzen, Checkliste, bereinigtes JPEG speichern.
-// Keine Netzabrufe (CSP connect-src 'none'); das Foto verlässt den Browser nur als Download.
-// Eingereicht wird über GitHubs eigene Upload-Seite (Link), ohne Token und ohne Abruf von hier.
+// Bearbeitungsseite: Foto wählen, Art, Position, schwärzen, Checkliste, einreichen.
+// Netzabrufe nur zu api.github.com (CSP connect-src), und erst beim Einreichen: Dann gehen das bereinigte Foto
+// und der Token der einreichenden Person an GitHub (neuer Zweig + Pull Request im Quell-Repo, siehe github.js).
+// Das Original verlässt den Browser nie.
 import {
   CHECKLIST_DE,
   getDevicePosition,
@@ -14,8 +15,10 @@ import {
   rectFromPoints,
   renderCleanJpeg,
   suggestFileName,
+  summarizeBatch,
   validateBeforeSave
 } from '../packages/redact/browser.js';
+import { parseToken, submitPhotos } from '../packages/redact/github.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -26,45 +29,138 @@ const state = {
   rects: [],
   drag: null,
   checklist: {},
-  downloadUrl: null
+  urls: [], // Objekt-URLs der Vorschau/Kopie, werden beim Zurücksetzen freigegeben
+  submittedName: null, // Einzelfoto: schon eingereicht (gleicher Name = gleicher Inhalt)
+  token: null,
+  busy: false, // während Bereinigen/Einreichen: keine Navigation, kein neues Foto
+  loadSeq: 0, // zählt Ladevorgänge; ein überholter Ladevorgang verwirft sein Ergebnis
+  // Sammelmodus: null oder { items: [{ file, fromCamera, status: 'open'|'done'|'sent'|'skipped', kind, savedName, bytes, pr }], index }
+  batch: null
 };
 
-// --- Einreichen über GitHub -----------------------------------------------------
+// --- GitHub-Zugang ---------------------------------------------------------------
 
 // Quell-Repo: aus ?repo=konto/repo (Link der Wehr), sonst zuletzt verwendet. Kein Geheimnis, nur ein Name.
 const REPO_KEY = 'oop-upload-repo';
-{
-  const fromUrl = parseRepo(new URLSearchParams(location.search).get('repo') ?? '');
-  let stored = null;
-  try {
-    stored = parseRepo(localStorage.getItem(REPO_KEY) ?? '');
-  } catch {
-    /* Speicher gesperrt (privates Surfen) */
-  }
-  $('repo').value = fromUrl ?? stored ?? '';
-}
-
-function updateUploadLink() {
-  const link = $('upload-link');
-  const repo = parseRepo($('repo').value);
-  const ok = Boolean(repo && state.kind);
-  $('repo-error').textContent = $('repo').value.trim() && !repo ? 'Bitte in der Form konto/repo angeben, z. B. ff-rollhofen/fotos-quelle.' : '';
-  if (ok) {
-    link.href = githubUploadUrl(repo, state.kind);
-    link.removeAttribute('aria-disabled');
-    $('upload-target').textContent = `Ordner photos/${state.kind}/ in ${repo}`;
+const TOKEN_KEY = 'oop-github-token';
+const store = {
+  get: (k) => {
     try {
-      localStorage.setItem(REPO_KEY, repo);
+      return localStorage.getItem(k);
+    } catch {
+      return null; // Speicher gesperrt (privates Surfen)
+    }
+  },
+  set: (k, v) => {
+    try {
+      if (v === null) localStorage.removeItem(k);
+      else localStorage.setItem(k, v);
     } catch {
       /* egal */
     }
-  } else {
-    link.removeAttribute('href');
-    link.setAttribute('aria-disabled', 'true');
-    $('upload-target').textContent = repo ? '' : 'Erst das Quell-Repo eintragen.';
   }
+};
+$('repo').value = parseRepo(new URLSearchParams(location.search).get('repo') ?? '') ?? parseRepo(store.get(REPO_KEY) ?? '') ?? '';
+state.token = parseToken(store.get(TOKEN_KEY) ?? '');
+
+const currentRepo = () => parseRepo($('repo').value);
+
+/** Link zum Anlegen des Tokens, vorausgefüllt (Name, Ablauf, Rechte); Organisation aus dem Quell-Repo. */
+function tokenLink(repo) {
+  const q = new URLSearchParams({
+    name: 'OpenFireMap Fotos',
+    description: 'Fotos einreichen über die Bearbeiten-Seite',
+    ...(repo ? { target_name: repo.split('/')[0] } : {}),
+    expires_in: '366',
+    contents: 'write',
+    pull_requests: 'write'
+  });
+  return `https://github.com/settings/personal-access-tokens/new?${q}`;
 }
-$('repo').addEventListener('input', updateUploadLink);
+
+function showAccess(message, kind) {
+  $('token-new').href = tokenLink(currentRepo());
+  const ready = Boolean(state.token && currentRepo());
+  $('access-state').textContent = ready ? `· eingerichtet für ${currentRepo()}` : '· noch nicht eingerichtet';
+  $('token').placeholder = state.token ? 'Token ist eingetragen (zum Ändern neu einfügen)' : 'github_pat_…';
+  $('access-status').className = `status ${kind ?? ''}`;
+  $('access-status').textContent = message ?? '';
+  $('access').open = !ready || Boolean(kind === 'warn');
+}
+
+$('access-save').addEventListener('click', () => {
+  const repo = currentRepo();
+  if (!repo) return showAccess('Quell-Repo bitte in der Form konto/repo angeben, z. B. ff-rollhofen/fotos-quelle.', 'warn');
+  const typed = $('token').value.trim();
+  if (typed) {
+    const tok = parseToken(typed);
+    if (!tok) return showAccess('Das sieht nicht nach einem GitHub-Token aus (beginnt mit github_pat_).', 'warn');
+    state.token = tok;
+  }
+  if (!state.token) return showAccess('Bitte den Token einfügen.', 'warn');
+  $('token').value = '';
+  store.set(REPO_KEY, repo);
+  store.set(TOKEN_KEY, $('remember').checked ? state.token : null);
+  showAccess($('remember').checked ? 'Übernommen und auf diesem Gerät gemerkt.' : 'Übernommen (nur bis die Seite geschlossen wird).', 'ok');
+  $('access').open = false;
+});
+$('access-forget').addEventListener('click', () => {
+  state.token = null;
+  store.set(TOKEN_KEY, null);
+  $('token').value = '';
+  showAccess('Token vergessen.', 'ok');
+});
+showAccess();
+$('repo').addEventListener('input', () => ($('token-new').href = tokenLink(currentRepo())));
+
+/** Prüft vor dem Einreichen, ob Zugang und Repo da sind; sonst Hinweis und Zugangsbereich öffnen. */
+function accessReady(statusEl) {
+  if (state.token && currentRepo()) return true;
+  statusEl.className = 'status warn';
+  statusEl.textContent = 'Zum Einreichen fehlt noch der GitHub-Zugang (oben). Danach erneut tippen.';
+  $('access').open = true;
+  $('access').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  return false;
+}
+
+/** Notweg ohne Token: Kopie herunterladen und über GitHubs Upload-Seite einreichen. */
+function fallbackBox(files) {
+  const d = document.createElement('details');
+  d.append(Object.assign(document.createElement('summary'), { textContent: 'Ohne Token: Datei herunterladen und bei GitHub hochladen' }));
+  const repo = currentRepo();
+  for (const kind of KINDS) {
+    const group = files.filter((f) => f.kind === kind);
+    if (!group.length) continue;
+    const p = document.createElement('p');
+    for (const f of group) {
+      const url = URL.createObjectURL(new Blob([f.bytes], { type: 'image/jpeg' }));
+      state.urls.push(url);
+      p.append(Object.assign(document.createElement('a'), { href: url, download: f.name, textContent: `${f.name} herunterladen` }), document.createElement('br'));
+    }
+    if (repo) {
+      p.append(
+        Object.assign(document.createElement('a'), {
+          href: githubUploadUrl(repo, kind),
+          target: '_blank',
+          rel: 'noopener noreferrer',
+          textContent: `Upload-Seite für ${KIND_LABELS_DE[kind]} öffnen`
+        })
+      );
+    }
+    d.append(p);
+  }
+  d.append(
+    Object.assign(document.createElement('p'), {
+      className: 'hint',
+      textContent: 'Auf der Upload-Seite die Dateien wählen, „Create a new branch … and start a pull request“, „Commit changes“, „Create pull request“.'
+    })
+  );
+  return d;
+}
+
+function prLink(url, number) {
+  return Object.assign(document.createElement('a'), { href: url, target: '_blank', rel: 'noopener noreferrer', className: 'button secondary', textContent: `Pull Request #${number} ansehen` });
+}
 
 // --- Aufbau ----------------------------------------------------------------
 
@@ -101,14 +197,34 @@ for (const item of CHECKLIST_DE) {
 async function onFile(file, fromCamera) {
   if (!file) return;
   resetResult();
+  renderBatch();
+  const seq = ++state.loadSeq;
+  // Altes Foto sofort verwerfen: Während des Ladens darf nichts mehr unter dem neuen Eintrag gespeichert werden
+  state.photo?.bitmap.close?.();
+  state.photo = null;
+  refreshErrors();
+  let loaded;
   try {
-    state.photo?.bitmap.close?.();
-    state.photo = await loadPhoto(file);
+    loaded = await loadPhoto(file);
   } catch (e) {
+    if (seq !== state.loadSeq) return; // inzwischen anderes Foto gewählt
     $('work').hidden = true;
+    state.photo = null;
+    if (state.batch) {
+      // Nicht lesbares Foto in der Sammlung: überspringen und mit dem nächsten weitermachen
+      const it = state.batch.items[state.batch.index];
+      if (it.status === 'open') it.status = 'skipped';
+      alert(`${it.file.name || 'Foto'}: ${e.message} Es wird übersprungen.`);
+      return advance();
+    }
     alert(e.message);
     return;
   }
+  if (seq !== state.loadSeq) {
+    loaded.bitmap.close?.(); // inzwischen anderes Foto gewählt
+    return;
+  }
+  state.photo = loaded;
   state.rects = [];
   state.checklist = {};
   for (const box of $('checklist').querySelectorAll('input')) box.checked = false;
@@ -124,8 +240,148 @@ async function onFile(file, fromCamera) {
   $('h-kind').scrollIntoView({ behavior: 'smooth', block: 'start' });
 }
 
-$('camera').addEventListener('change', (e) => onFile(e.target.files[0], true));
-$('file').addEventListener('change', (e) => onFile(e.target.files[0], false));
+/**
+ * Gewählte Dateien: ein einzelnes Foto ohne Sammlung wie bisher; mehrere Fotos starten eine Sammlung,
+ * bei laufender Sammlung kommen neue Fotos (auch aus der Kamera) hinten dazu.
+ */
+function onFiles(files, fromCamera) {
+  if (!files.length) return;
+  if (!state.batch && files.length === 1) return onFile(files[0], fromCamera);
+  if (!state.batch) state.batch = { items: [], index: 0 };
+  const first = state.batch.items.length;
+  state.batch.items.push(...files.map((file) => ({ file, fromCamera, status: 'open', kind: null, savedName: null })));
+  openItem(first);
+}
+
+function openItem(i) {
+  state.batch.index = i;
+  return onFile(state.batch.items[i].file, state.batch.items[i].fromCamera);
+}
+
+/** Nächstes offenes Foto nach dem aktuellen (ringsum), sonst -1. */
+function nextOpen() {
+  const { items, index } = state.batch;
+  for (let k = 1; k <= items.length; k++) {
+    const j = (index + k) % items.length;
+    if (items[j].status === 'open') return j;
+  }
+  return -1;
+}
+
+const STATUS_DE = { open: 'offen', done: 'bereit', sent: 'eingereicht', skipped: 'übersprungen' };
+
+function renderBatch() {
+  const b = state.batch;
+  $('batch').hidden = !b;
+  $('batch-nav').hidden = !b;
+  $('save').textContent = b ? 'Übernehmen und weiter' : 'Foto einreichen';
+  if (!b) return;
+  const sum = summarizeBatch(b.items);
+  $('batch-status').textContent =
+    `Foto ${b.index + 1} von ${sum.total} · ${sum.done} bereit · ${sum.sent} eingereicht · ${sum.skipped} übersprungen · ${sum.open} offen` +
+    (sum.open || !sum.done ? '' : ' · Alle bearbeitet: jetzt einreichen.');
+  $('batch-list').replaceChildren(
+    ...b.items.map((it, i) => {
+      const li = document.createElement('li');
+      if (i === b.index) li.setAttribute('aria-current', 'true');
+      const btn = Object.assign(document.createElement('button'), { type: 'button', className: `secondary ${it.status}` });
+      btn.textContent = `${it.file.name || 'Foto'} – ${STATUS_DE[it.status]}${it.kind && it.status !== 'open' && it.status !== 'skipped' ? ` (${KIND_LABELS_DE[it.kind]})` : ''}`;
+      btn.disabled = state.busy || it.status === 'sent';
+      btn.addEventListener('click', () => openItem(i));
+      li.append(btn);
+      return li;
+    })
+  );
+  $('submit').hidden = !sum.done && !$('submit-result').childElementCount;
+  $('submit-all').hidden = !sum.done;
+  $('submit-all').textContent = `${sum.done} ${sum.done === 1 ? 'Foto' : 'Fotos'} einreichen`;
+  $('submit-all').disabled = state.busy;
+  $('batch-clear').disabled = state.busy;
+  $('batch-next').disabled = state.busy || nextOpen() < 0;
+  $('batch-skip').disabled = state.busy || b.items[b.index].status !== 'open';
+}
+
+/** Sperrt Navigation und Fotoauswahl, solange ein Foto bereinigt oder eingereicht wird (async). */
+function setBusy(busy) {
+  state.busy = busy;
+  $('save').disabled = busy || !state.photo;
+  for (const id of ['camera', 'file']) $(id).disabled = busy;
+  renderBatch();
+}
+
+/** Nach dem Übernehmen oder Überspringen: nächstes offenes Foto, sonst zum Einreichen. */
+function advance() {
+  const j = nextOpen();
+  if (j >= 0) return openItem(j);
+  renderBatch();
+  $('work').hidden = true;
+  $('batch').scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+
+$('batch-next').addEventListener('click', () => {
+  const j = nextOpen();
+  if (j >= 0) openItem(j);
+});
+$('batch-skip').addEventListener('click', () => {
+  state.batch.items[state.batch.index].status = 'skipped';
+  advance();
+});
+$('batch-clear').addEventListener('click', () => {
+  const { done } = summarizeBatch(state.batch.items);
+  if (!confirm(done ? `Sammlung leeren? ${done} bereite(s) Foto(s) sind noch nicht eingereicht und gehen verloren.` : 'Sammlung leeren?')) return;
+  state.batch = null;
+  state.photo?.bitmap.close?.();
+  state.photo = null;
+  $('submit-result').replaceChildren();
+  $('submit-status').textContent = '';
+  resetResult();
+  renderBatch();
+  $('work').hidden = true;
+});
+
+$('submit-all').addEventListener('click', async () => {
+  if (state.busy) return;
+  const status = $('submit-status');
+  const ready = state.batch.items.filter((it) => it.status === 'done');
+  const files = ready.map((it) => ({ kind: it.kind, name: it.savedName, bytes: it.bytes }));
+  if (!accessReady(status)) {
+    $('submit-result').replaceChildren(fallbackBox(files)); // Notweg ohne Token
+    return;
+  }
+  setBusy(true);
+  status.className = 'status';
+  try {
+    const r = await submitPhotos({ token: state.token, repo: currentRepo(), files, progress: (m) => (status.textContent = m) });
+    for (const it of ready) Object.assign(it, { status: 'sent', pr: r.number, bytes: null });
+    status.className = 'status ok';
+    status.textContent =
+      `Eingereicht: ${r.added.length} Foto(s) im Pull Request #${r.number}.` +
+      (r.existing.length ? ` ${r.existing.length} waren schon im Repo.` : '') +
+      ' Jetzt muss eine zweite Person prüfen und freigeben.';
+    $('submit-result').append(prLink(r.url, r.number));
+  } catch (e) {
+    status.className = 'status warn';
+    status.textContent = e.message;
+    $('submit-result').replaceChildren(fallbackBox(files));
+  } finally {
+    setBusy(false);
+  }
+});
+
+// Warnung beim Verlassen, solange in der Sammlung noch Fotos offen oder nicht eingereicht sind
+window.addEventListener('beforeunload', (e) => {
+  if (!state.batch) return;
+  const { open, done } = summarizeBatch(state.batch.items);
+  if (open || done) e.preventDefault();
+});
+
+for (const id of ['camera', 'file']) {
+  $(id).addEventListener('change', (e) => {
+    const files = [...e.target.files];
+    e.target.value = ''; // dieselbe Datei später erneut wählbar
+    onFiles(files, id === 'camera');
+  });
+}
 
 // --- Position ----------------------------------------------------------------
 
@@ -267,7 +523,7 @@ window.addEventListener('resize', () => {
   resizeTimer = setTimeout(draw, 150);
 });
 
-// --- Speichern -----------------------------------------------------------------
+// --- Einreichen ----------------------------------------------------------------
 
 function currentErrors() {
   return validateBeforeSave({ kind: state.kind, lat: state.pos?.lat, lon: state.pos?.lon, checklist: state.checklist });
@@ -275,53 +531,91 @@ function currentErrors() {
 
 function refreshErrors(show = false) {
   const errors = currentErrors();
-  $('save').disabled = !state.photo;
+  $('save').disabled = state.busy || !state.photo;
   if (show) $('errors').replaceChildren(...errors.map((t) => Object.assign(document.createElement('li'), { textContent: t })));
   else if (!errors.length) $('errors').replaceChildren();
   return errors;
 }
 
 function resetResult() {
-  if (state.downloadUrl) URL.revokeObjectURL(state.downloadUrl);
-  state.downloadUrl = null;
+  for (const u of state.urls) URL.revokeObjectURL(u);
+  state.urls = [];
+  state.submittedName = null;
   $('result').replaceChildren();
-  $('submit').hidden = true;
+  $('save-status').textContent = '';
+}
+
+/** Bereinigtes JPEG aus dem aktuellen Stand. */
+async function renderCurrent() {
+  const kind = state.kind;
+  const s = state.photo.source;
+  const info = {
+    lat: state.pos.lat,
+    lon: state.pos.lon,
+    accuracyM: state.pos.accuracyM,
+    bearingDeg: state.pos.origin === 'photo' ? s.bearingDeg : null,
+    date: s.date
+  };
+  const { bytes, width, height } = await renderCleanJpeg(state.photo.bitmap, state.rects, info);
+  return { bytes, width, height, info, kind, name: suggestFileName(kind, info.date, bytes) };
+}
+
+function describe({ bytes, width, height, info }) {
+  const kept = [
+    `Position ${info.lat.toFixed(6)}, ${info.lon.toFixed(6)}`,
+    Number.isFinite(info.accuracyM) ? `Genauigkeit ±${Math.round(info.accuracyM)} m` : null,
+    Number.isFinite(info.bearingDeg) ? `Blickrichtung ${Math.round(info.bearingDeg)}°` : null,
+    info.date ? `Datum ${info.date}${state.photo.source.dateFromFile ? ' (Dateidatum)' : ''}` : null
+  ].filter(Boolean);
+  return `Bereinigt: ${width}×${height} px, ${Math.round(bytes.length / 1024)} KB. Enthalten: ${kept.join(', ')}. Entfernt: Kameradaten, Uhrzeit, Originalname, alle übrigen Metadaten.`;
 }
 
 $('save').addEventListener('click', async () => {
-  if (refreshErrors(true).length) return;
-  $('save').disabled = true;
+  if (state.busy || refreshErrors(true).length) return;
+  const status = $('save-status');
+  // Eintrag der Sammlung vor dem Warten festhalten (die Navigation ist zwar gesperrt, aber sicher ist sicher)
+  const item = state.batch ? state.batch.items[state.batch.index] : null;
+  setBusy(true);
+  let next = false;
   try {
-    const s = state.photo.source;
-    const info = {
-      lat: state.pos.lat,
-      lon: state.pos.lon,
-      accuracyM: state.pos.accuracyM,
-      bearingDeg: state.pos.origin === 'photo' ? s.bearingDeg : null,
-      date: s.date
-    };
-    const { bytes, width, height } = await renderCleanJpeg(state.photo.bitmap, state.rects, info);
-    const name = suggestFileName(state.kind, info.date, bytes);
+    const out = await renderCurrent();
+
+    if (item) {
+      // Sammlung: nur übernehmen, eingereicht wird am Ende alles zusammen
+      Object.assign(item, { status: 'done', kind: out.kind, savedName: out.name, bytes: out.bytes });
+      next = true;
+      return;
+    }
+
+    if (state.submittedName === out.name) {
+      status.className = 'status ok';
+      status.textContent = 'Dieses Foto ist schon eingereicht.';
+      return;
+    }
     resetResult();
-    state.downloadUrl = URL.createObjectURL(new Blob([bytes], { type: 'image/jpeg' }));
-    const a = Object.assign(document.createElement('a'), { href: state.downloadUrl, download: name, textContent: `${name} herunterladen` });
-    const kept = [
-      `Position ${info.lat.toFixed(6)}, ${info.lon.toFixed(6)}`,
-      Number.isFinite(info.accuracyM) ? `Genauigkeit ±${Math.round(info.accuracyM)} m` : null,
-      Number.isFinite(info.bearingDeg) ? `Blickrichtung ${Math.round(info.bearingDeg)}°` : null,
-      info.date ? `Datum ${info.date}${s.dateFromFile ? ' (Dateidatum)' : ''}` : null
-    ].filter(Boolean);
-    const p = document.createElement('p');
-    p.className = 'status ok';
-    p.textContent = `Bereinigt: ${width}×${height} px, ${Math.round(bytes.length / 1024)} KB. Enthalten: ${kept.join(', ')}. Entfernt: Kameradaten, Uhrzeit, Originalname, alle übrigen Metadaten. Ordner im Quell-Repo: photos/${state.kind}/`;
-    const img = Object.assign(document.createElement('img'), { src: state.downloadUrl, alt: 'Bereinigtes Foto' });
-    $('result').append(p, a, img);
-    a.click();
-    $('submit').hidden = false;
-    updateUploadLink();
+    const url = URL.createObjectURL(new Blob([out.bytes], { type: 'image/jpeg' }));
+    state.urls.push(url);
+    $('result').append(
+      Object.assign(document.createElement('p'), { className: 'hint', textContent: describe(out) }),
+      Object.assign(document.createElement('img'), { src: url, alt: 'Bereinigtes Foto' })
+    );
+    if (!accessReady(status)) {
+      $('result').append(fallbackBox([out]));
+      return;
+    }
+    status.className = 'status';
+    const r = await submitPhotos({ token: state.token, repo: currentRepo(), files: [out], progress: (m) => (status.textContent = m) });
+    state.submittedName = out.name;
+    status.className = 'status ok';
+    status.textContent = r.added.length
+      ? `Eingereicht als Pull Request #${r.number}. Jetzt muss eine zweite Person prüfen und freigeben.`
+      : 'Dieses Foto war schon im Repo.';
+    $('result').prepend(prLink(r.url, r.number));
   } catch (e) {
-    $('errors').replaceChildren(Object.assign(document.createElement('li'), { textContent: e.message }));
+    status.className = 'status warn';
+    status.textContent = e.message;
   } finally {
-    $('save').disabled = false;
+    setBusy(false);
+    if (next) advance();
   }
 });

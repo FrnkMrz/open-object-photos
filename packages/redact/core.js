@@ -199,3 +199,19 @@ export function parseLatLonText(text) {
   const [lat, lon] = nums.map((n) => Number(n.replace(',', '.')));
   return isValidLatLon(lat, lon) && !(lat === 0 && lon === 0) ? { lat, lon } : null;
 }
+
+/**
+ * Sammelmodus: Stand der Liste und bereite (bereinigte, noch nicht eingereichte) Dateien je Art.
+ * Status: open = noch zu bearbeiten, done = bereinigt und bereit, sent = eingereicht, skipped = übersprungen.
+ * @param {Array<{status:'open'|'done'|'sent'|'skipped', kind?:string|null, savedName?:string|null}>} items
+ * @returns {{ total:number, done:number, sent:number, skipped:number, open:number, byKind:Array<{kind:string, label:string, names:string[]}> }}
+ */
+export function summarizeBatch(items) {
+  const count = (s) => items.filter((i) => i.status === s).length;
+  const byKind = KINDS.map((kind) => ({
+    kind,
+    label: KIND_LABELS_DE[kind],
+    names: items.filter((i) => i.status === 'done' && i.kind === kind && i.savedName).map((i) => i.savedName)
+  })).filter((g) => g.names.length);
+  return { total: items.length, done: count('done'), sent: count('sent'), skipped: count('skipped'), open: count('open'), byKind };
+}
