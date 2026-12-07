@@ -33,7 +33,20 @@ Gut zu wissen:
 - Verliert jemand das Gerät: Token unter GitHub → Settings → Developer settings → Personal access tokens widerrufen.
 - Fordert GitHub eine Freigabe durch die Organisation an („pending approval“), gibt sie die Person frei, die die
   Organisation verwaltet (Organisation → Settings → Personal access tokens → Pending requests).
-- Nach einem Jahr läuft der Token ab. Die Seite meldet das, dann einfach neu anlegen.
+- Nach der gewählten Laufzeit (vorausgefüllt: 1 Jahr, bei manchen Organisationen kürzer, z. B. 90 Tage) läuft der Token
+  ab. Beim nächsten Einreichen meldet die Seite „Der GitHub-Token gilt nicht mehr“ und klappt „GitHub-Zugang“ auf.
+  Dann einen neuen Token anlegen (wie oben) oder bei GitHub unter Settings → Developer settings → Fine-grained tokens den
+  alten mit „Regenerate token“ verlängern, einfügen, „Übernehmen“, erneut einreichen. Fertig bearbeitete Fotos einer
+  Sammlung bleiben dabei erhalten.
+
+### Rechte am Foto
+
+Alle Fotos erscheinen unter der Lizenz des Verzeichnisses (`publisher.json`, meist CC0 1.0: gemeinfrei, jede Nutzung
+ohne Namensnennung). Darum bestätigt die Bearbeiten-Seite vor dem Einreichen: **„Ich habe die Fotos selbst aufgenommen
+und gebe sie unter der Lizenz des Fotoverzeichnisses frei.“** Der Haken ist nie vorausgefüllt und gilt für die laufende
+Sitzung. Ohne ihn lässt sich nichts einreichen. Der Pull Request enthält dazu einen Vermerk mit der Lizenz.
+Fotos von anderen (auch aus dem Internet oder von Kameraden) bitte nicht einreichen: Die Person, die sie gemacht hat,
+reicht sie selbst ein.
 
 ## 1. Foto aufnehmen
 
@@ -97,6 +110,27 @@ wählen, nie „Commit directly to the main branch“: Ein Foto ohne Pull Reques
 
 Niemand gibt eigene Fotos frei. Ausnahmen stehen befristet in `reviewers.json` (`selfApproval`) und erscheinen im Protokoll als „Selbstfreigabe“.
 
+### Prüferinnen und Ausnahmen pflegen (`reviewers.json`)
+
+„Veröffentlichen“ prüft bei jedem Lauf **alle** Fotos neu, aber gegen den **Zeitpunkt der Freigabe**: Es zählt, wer
+an dem Tag der Bewertung (bei Selbstfreigabe: des Merges) als Prüferin eingetragen war. Einträge darum nie löschen,
+sondern mit `until` beenden (Datum JJJJ-MM-TT, Tag eingeschlossen, UTC):
+
+```json
+{
+  "reviewers": ["anna", { "login": "bernd", "until": "2027-06-30" }],
+  "selfApproval": { "anna": { "reason": "Aufbauphase", "since": "2026-12-06", "until": "2027-01-31" } }
+}
+```
+
+- **Aufbauphase vorbei:** bei `selfApproval` ein `until` mit dem letzten gültigen Tag setzen. Alle bisher selbst
+  freigegebenen Fotos bleiben öffentlich, neue brauchen eine zweite Person.
+- **Jemand scheidet aus:** `until` an den Eintrag. Seine früheren Freigaben bleiben gültig.
+- **Jemand kommt dazu:** neuer Eintrag, gern mit `since`.
+- Gelöschter Eintrag = alle damit freigegebenen Fotos gelten als nicht freigegeben, „Veröffentlichen“ bricht ab.
+- Löscht eine Prüferin ihr GitHub-Konto, zählen ihre Freigaben spätestens nach dem Verfall des Freigabe-Caches nicht
+  mehr (GitHub zeigt sie als `ghost`). Dann die betroffenen Fotos (Protokoll von „Veröffentlichen“) neu freigeben lassen.
+
 ### Automatische Inhaltsprüfung
 
 Jeder Pull Request wird zusätzlich automatisch geprüft: anzügliche Bilder, Gesichter, erkennbare Personen und
@@ -139,6 +173,50 @@ gespeichert). Ein zweites, eigenes Foto derselben Stelle ist nie doppelt, auch w
 Veröffentlicht wird nur das zuerst eingereichte Foto, das spätere nicht.
 Der Lauf und die Prüfung im Pull Request zeigen dazu eine Warnung „Doppeltes Foto“ an der Datei.
 Das spätere Foto danach wie unter „Foto löschen“ aus dem Quell-Repo entfernen, damit es nicht liegen bleibt.
+
+## Werkzeug-Version
+
+Die Workflows `check.yml` und `publish.yml` im Quell-Repo laden das Werkzeug von `FrnkMrz/open-object-photos`. In der
+Aufbauphase vom aktuellen Stand (`ref: main`): Jede Änderung dort wirkt beim nächsten Lauf aller Wehren, auch im Lauf
+„Veröffentlichen“, der den Deploy-Schlüssel (`FOTOS_DEPLOY_KEY`) sieht.
+
+Später, wenn sich das Werkzeug kaum noch ändert, wird es fest gepinnt: in **beiden** Workflows `ref: main` durch eine
+Commit-Kennung (40 Zeichen) ersetzen, per Pull Request im Quell-Repo. Eine neue Version übernimmt die Wehr dann
+bewusst auf dieselbe Weise; scheitert „Veröffentlichen“ danach, den Pull Request rückgängig machen („Revert“).
+
+## Ungeschwärzte Altstände im Quell-Repo (Datenschutz)
+
+**Warum alte Stände bleiben:** Das öffentliche Repo `fotos` wird bei jedem Lauf ohne Geschichte neu geschrieben; was
+dort gelöscht oder nachgeschwärzt wird, ist danach weg. Das private Quell-Repo `fotos-quelle` dagegen behält jede
+Fassung jedes Fotos in seiner Git-Geschichte, auch die vor dem Nachschwärzen (Beispiel: Kennzeichen in 4 Fotos, erst
+mit Pull Request #12 geschwärzt). Sehen kann das nur, wer Zugriff auf das private Repo hat. Die Geschichte umzuschreiben
+ist kein Routineschritt: Es ändert die Commit-Kennungen, und an ihnen hängt die Freigabe-Prüfung.
+
+**Vorbeugen ist der eigentliche Schutz:**
+- Vor dem Einreichen auf der Bearbeiten-Seite das ganze Bild ansehen, auch den Hintergrund; im Zweifel großzügig schwärzen.
+- Die Prüferin sieht im Pull Request jedes Foto an, bevor sie freigibt. Rote Befunde der Inhaltsprüfung erst schwärzen,
+  dann erneut einreichen (neuer Pull Request); den alten Pull Request ohne Merge schließen. Ein nie gemergter Zweig
+  wird gelöscht und taucht in `main` nicht auf (GitHub räumt unverknüpfte Commits verzögert auf).
+- Zweige werden nach dem Merge automatisch gelöscht (Einstellung „Automatically delete head branches“).
+- Kreis der Personen mit Zugriff auf das Quell-Repo klein halten.
+
+**Notfall: ein Foto muss ganz aus `fotos-quelle` verschwinden** (z. B. ein Gesicht in einer gemergten Fassung, und die
+betroffene Person verlangt Löschung). Nur von einer Person mit Admin-Rechten, nach Absprache in der Wehr:
+1. Foto normal löschen (Seite „Meine Fotos“ oder Pull Request). Der nächste Lauf nimmt es aus dem öffentlichen Repo.
+   Bei Bedarf zusätzlich wie unter „Foto löschen → Dringend“ den GitHub-Support für das öffentliche Repo anschreiben.
+2. Alle offenen Pull Requests vorher mergen oder schließen; niemand reicht währenddessen ein.
+3. Geschichte des Quell-Repos bereinigen, z. B. mit `git filter-repo --invert-paths --path photos/<art>/<datei>.jpg`
+   in einem frischen Klon, dann `git push --force --all` (Schutzregel für `main` dafür kurz lockern).
+4. **Folge für die Freigabe-Prüfung:** Alle Commits ab dem ersten Auftauchen der Datei bekommen neue Kennungen. Ihre
+   Fotos lassen sich keinem gemergten Pull Request mehr zuordnen, „Veröffentlichen“ bricht für sie ab (das Protokoll
+   listet sie). Betroffen sind meist alle Fotos, die nach der gelöschten Datei dazukamen oder geändert wurden. Darum
+   vorher die betroffenen Fotos über „Meine Fotos“ herunterladen; nach der Bereinigung sie dort löschen und über die
+   Bearbeiten-Seite neu einreichen (neue Datei, neuer Pull Request), von einer zweiten Person freigeben und mergen
+   lassen. Den Freigabe-Cache unter „Actions → Caches“ löschen. Bis dahin bleibt das öffentliche Verzeichnis auf dem
+   letzten guten Stand (ohne das entfernte Foto, wenn Schritt 1 schon gelaufen ist).
+5. Beim GitHub-Support die Entfernung der alten Commits aus dem Quell-Repo beantragen („Remove sensitive data“, mit den
+   alten Commit-Kennungen): Ohne das sind sie über die genaue Kennung noch eine Weile abrufbar. Alle Klone auf
+   Rechnern von Mitgliedern löschen und neu klonen.
 
 ## Meldungen von außen
 

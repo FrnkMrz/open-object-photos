@@ -90,8 +90,18 @@ describe('Speichern', () => {
   it('verlangt Art, Position und vollständige Checkliste', () => {
     expect(validateBeforeSave({ kind: 'fire_hydrant', lat: 49.45, lon: 11.07, checklist: allChecked })).toEqual([]);
     const e = validateBeforeSave({ kind: 'x', lat: null, lon: null, checklist: { persons: true } });
-    expect(e).toHaveLength(3);
-    expect(e[2]).toMatch(/3 offen/);
+    expect(e).toHaveLength(4);
+    expect(e[2]).toMatch(/3 offen/); // Rechtebestätigung zählt extra
+    expect(e[3]).toMatch(/selbst aufgenommen/);
+  });
+  it('Rechtebestätigung ist Pflicht und nie vorausgefüllt gedacht', () => {
+    const rights = CHECKLIST_DE.find((c) => c.id === 'rights');
+    expect(rights).toMatchObject({ confirm: true });
+    expect(rights.text).toMatch(/selbst aufgenommen.*Lizenz/);
+    const { rights: _, ...rest } = allChecked;
+    expect(validateBeforeSave({ kind: 'fire_hydrant', lat: 49.45, lon: 11.07, checklist: rest })).toEqual([
+      expect.stringMatching(/selbst aufgenommen/)
+    ]);
   });
 
   it('finalizeJpeg: Ergebnis besteht die Builder-Prüfung und enthält nur erlaubte Felder', async () => {

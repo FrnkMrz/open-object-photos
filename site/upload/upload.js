@@ -18,6 +18,7 @@ import {
   objectLimitMessage,
   parseLatLonText,
   parseRepo,
+  RIGHTS_TEXT,
   rectFromPoints,
   renderCleanJpeg,
   sourceFingerprint,
@@ -222,6 +223,15 @@ showAccess();
 $('repo').addEventListener('input', () => ($('token-new').href = tokenLink(currentRepo())));
 
 /** Prüft vor dem Einreichen, ob Zugang und Repo da sind; sonst Hinweis und Zugangsbereich öffnen. */
+/** Rechtebestätigung vor dem Einreichen einer Sammlung: schon abgehakt, oder jetzt per Rückfrage. */
+function confirmRights() {
+  if (state.checklist.rights === true) return true;
+  if (!confirm(`${RIGHTS_TEXT}.\n\nMit „OK“ bestätigst du das für alle Fotos dieser Sammlung.`)) return false;
+  state.checklist.rights = true;
+  $('chk-rights').checked = true;
+  return true;
+}
+
 function accessReady(statusEl) {
   if (state.token && currentRepo()) return true;
   statusEl.className = 'status warn';
@@ -301,12 +311,14 @@ for (const item of CHECKLIST_DE) {
   const box = document.createElement('input');
   box.type = 'checkbox';
   box.id = `chk-${item.id}`;
-  box.checked = true;
+  box.checked = !item.confirm; // Rechtebestätigung nie vorausgefüllt
+  state.checklist[item.id] = box.checked;
   box.addEventListener('change', () => {
     state.checklist[item.id] = box.checked;
     refreshErrors();
   });
   label.append(box, document.createTextNode(item.text));
+  if (item.confirm) label.className = 'confirm';
   $('checklist').append(label);
 }
 
@@ -350,9 +362,10 @@ async function onFile(file, fromCamera) {
   );
   state.photo = loaded;
   state.rects = [];
-  // Haken vorausgefüllt (wer etwas sieht, nimmt den Haken heraus und schwärzt)
-  state.checklist = Object.fromEntries(CHECKLIST_DE.map((c) => [c.id, true]));
-  for (const box of $('checklist').querySelectorAll('input')) box.checked = true;
+  // Haken vorausgefüllt (wer etwas sieht, nimmt den Haken heraus und schwärzt). Die Rechtebestätigung bleibt, wie
+  // die Person sie in dieser Sitzung gesetzt hat (nie von selbst an).
+  state.checklist = Object.fromEntries(CHECKLIST_DE.map((c) => [c.id, c.confirm ? state.checklist[c.id] === true : true]));
+  for (const c of CHECKLIST_DE) $(`chk-${c.id}`).checked = state.checklist[c.id];
   state.pos = null;
   state.limitMsg = null;
   const it = state.batch?.items[state.batch.index];
@@ -571,10 +584,15 @@ $('submit-all').addEventListener('click', async () => {
     $('submit-result').append(fallbackBox(files, state.batchUrls)); // Notweg ohne Token
     return;
   }
+  if (!confirmRights()) {
+    status.className = 'status warn';
+    status.textContent = 'Nicht eingereicht: Die Rechtebestätigung fehlt.';
+    return;
+  }
   setBusy(true);
   status.className = 'status loading';
   try {
-    const r = await submitPhotos({ token: state.token, repo: currentRepo(), files, progress: (m) => (status.textContent = m) });
+    const r = await submitPhotos({ token: state.token, repo: currentRepo(), files, rightsConfirmed: true, progress: (m) => (status.textContent = m) });
     for (const it of ready) Object.assign(it, { status: 'sent', pr: r.number, bytes: null });
     remember(ready);
     await removeSaved(ready.map((it) => it.savedName));
@@ -587,6 +605,7 @@ $('submit-all').addEventListener('click', async () => {
   } catch (e) {
     status.className = 'status warn';
     status.textContent = e.message;
+    if (e.tokenInvalid) $('access').open = true;
     setBatchResult();
     $('submit-result').append(fallbackBox(files, state.batchUrls));
   } finally {
@@ -901,7 +920,7 @@ $('save').addEventListener('click', async () => {
     }
     status.className = 'status loading';
     submitting = true;
-    const r = await submitPhotos({ token: state.token, repo: currentRepo(), files: [out], progress: (m) => (status.textContent = m) });
+    const r = await submitPhotos({ token: state.token, repo: currentRepo(), files: [out], rightsConfirmed: state.checklist.rights === true, progress: (m) => (status.textContent = m) });
     state.submittedName = out.name;
     if (state.singleKeys) remember([state.singleKeys]);
     status.className = 'status ok';
@@ -912,6 +931,7 @@ $('save').addEventListener('click', async () => {
   } catch (e) {
     status.className = 'status warn';
     status.textContent = e.message;
+    if (e.tokenInvalid) $('access').open = true;
     // Einreichen gescheitert (Token abgelaufen, keine Rechte, kein Netz): das fertige Foto trotzdem anbieten
     if (submitting && out) $('result').append(fallbackBox([out], state.urls));
   } finally {
