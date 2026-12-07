@@ -21,6 +21,8 @@ import {
 import { parseToken, submitPhotos } from '../packages/redact/github.js';
 
 const $ = (id) => document.getElementById(id);
+// Auswahlfelder: Kamera, ein Foto (wie bisher, ohne Mehrfachauswahl: der iOS-Dialog bleibt der einfache) und mehrere Fotos
+const PICKERS = ['camera', 'file', 'files'];
 
 const state = {
   photo: null, // { bitmap, width, height, source }
@@ -61,7 +63,10 @@ const store = {
     }
   }
 };
-$('repo').value = parseRepo(new URLSearchParams(location.search).get('repo') ?? '') ?? parseRepo(store.get(REPO_KEY) ?? '') ?? '';
+const repoFromLink = parseRepo(new URLSearchParams(location.search).get('repo') ?? '');
+// Repo aus dem Link gleich merken: Wer die Seite später ohne ?repo öffnet (Lesezeichen, Home-Bildschirm), hat es trotzdem
+if (repoFromLink) store.set(REPO_KEY, repoFromLink);
+$('repo').value = repoFromLink ?? parseRepo(store.get(REPO_KEY) ?? '') ?? '';
 state.token = parseToken(store.get(TOKEN_KEY) ?? '');
 
 const currentRepo = () => parseRepo($('repo').value);
@@ -91,7 +96,11 @@ function showAccess(message, kind) {
 
 $('access-save').addEventListener('click', () => {
   const repo = currentRepo();
-  if (!repo) return showAccess('Quell-Repo bitte in der Form konto/repo angeben, z. B. ff-rollhofen/fotos-quelle.', 'warn');
+  if (!repo) {
+    showAccess('Das Feld „Quell-Repo“ ist noch leer: bitte eintippen, z. B. ff-rollhofen/fotos-quelle.', 'warn');
+    $('repo').focus();
+    return;
+  }
   const typed = $('token').value.trim();
   if (typed) {
     const tok = parseToken(typed);
@@ -310,7 +319,7 @@ function renderBatch() {
 function setBusy(busy) {
   state.busy = busy;
   $('save').disabled = busy || !state.photo;
-  for (const id of ['camera', 'file']) $(id).disabled = busy;
+  for (const id of PICKERS) $(id).disabled = busy;
   renderBatch();
 }
 
@@ -389,7 +398,7 @@ window.addEventListener('beforeunload', (e) => {
   if (open || done) e.preventDefault();
 });
 
-for (const id of ['camera', 'file']) {
+for (const id of PICKERS) {
   $(id).addEventListener('change', (e) => {
     const files = [...e.target.files];
     e.target.value = ''; // dieselbe Datei später erneut wählbar
