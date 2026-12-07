@@ -24,11 +24,30 @@ photos/fire_station/*.jpg   Feuerwachen
 `reviewers.json`:
 
 ```json
-{ "reviewers": ["name-a", "name-b"] }
+{
+  "reviewers": [
+    "name-a",
+    { "login": "name-b", "since": "2027-01-01" },
+    { "login": "name-c", "since": "2026-12-01", "until": "2027-06-30" }
+  ],
+  "selfApproval": {
+    "name-a": { "reason": "Aufbauphase, nur eine Person", "since": "2026-12-06", "until": "2027-03-31" }
+  }
+}
 ```
 
-Optional `"selfApproval": { "name-a": { "reason": "…", "since": "JJJJ-MM-TT" } }`: Diese Person darf eigene
-Pull Requests selbst mergen und damit freigeben (z. B. solange es nur eine Person gibt). Das Protokoll vermerkt es.
+- `reviewers`: GitHub-Namen als Text (unbefristet) oder mit `since`/`until` (JJJJ-MM-TT, beide Tage eingeschlossen,
+  Datum in UTC). Dieselbe Person darf mehrmals stehen (mehrere Zeiträume).
+- `selfApproval` (optional): Diese Person darf eigene Pull Requests selbst mergen und damit freigeben (z. B. solange
+  es nur eine Person gibt). Das Protokoll vermerkt es. `since`/`until` wie oben.
+- **Maßgeblich ist der Zeitpunkt der Freigabe** (bei Selbstfreigabe: des Merges), nicht der Tag des Laufs. Jeder Lauf
+  prüft alle Fotos neu. Darum Einträge **nie löschen**, sondern beenden: Ausnahme vorbei → `until` auf den letzten
+  gültigen Tag setzen; Person scheidet aus → `until` an ihren Eintrag. Ihre früheren Freigaben bleiben gültig, neue
+  zählen nicht mehr. Wer einen Eintrag ganz löscht, macht alle damit freigegebenen Fotos ungültig, und
+  „Veröffentlichen“ bricht ab, bis sie neu freigegeben sind.
+- Löscht jemand sein GitHub-Konto, erscheinen seine Bewertungen als `ghost` und zählen nicht mehr. Der Freigabe-Cache
+  (siehe unten) hält die einmal geprüften Fakten fest, solange er nicht verfällt (GitHub löscht Caches nach 7 Tagen
+  ohne Lauf). Sicher ist: betroffene Fotos von einer aktiven Prüferin neu freigeben lassen.
 
 ## Regeln für Fotos
 
@@ -43,11 +62,30 @@ Pull Requests selbst mergen und damit freigeben (z. B. solange es nur eine Perso
 Ausführlich für Mitglieder: [Anleitung](https://github.com/FrnkMrz/open-object-photos/blob/main/docs/anleitung.md).
 Link zur Bearbeiten-Seite für dieses Repo: `https://frnkmrz.github.io/open-object-photos/upload/?repo=<konto>/<repo>`.
 
-1. Foto per Pull Request einreichen (Bearbeiten-Seite → „Foto einreichen“, einmal einen Token nur für dieses Repo eintragen, siehe Anleitung). „Fotos prüfen“ (`check.yml`) prüft die Metadaten-Regeln.
+1. Foto per Pull Request einreichen (Bearbeiten-Seite → „Foto einreichen“, einmal einen Token nur für dieses Repo
+   eintragen, siehe Anleitung; dabei bestätigt die Person, das Foto selbst aufgenommen zu haben und es unter der Lizenz
+   aus `publisher.json` freizugeben). „Fotos prüfen“ (`check.yml`) prüft Metadaten und Inhalt, nur im Pull Request.
 2. Eine zweite Person aus `reviewers.json` gibt frei (Approve) und mergt.
 3. „Veröffentlichen“ (`publish.yml`) prüft für jedes Foto die Freigabe über die GitHub-API, baut das
    Verzeichnis und schiebt es ohne Geschichte ins öffentliche Repo. Ein Foto ohne Freigabe (z. B. direkt
    gepusht) stoppt den ganzen Lauf.
+
+### Caches (Actions-Minuten und API-Limit)
+
+Beide Workflows halten Zwischenergebnisse im GitHub-Actions-Cache (nichts davon ist öffentlich):
+
+- `scan-cache.json`: Ergebnis der Inhaltsprüfung je Fotoinhalt, Modell- und Regelstand. Unveränderte Fotos laufen nicht
+  erneut durch die Modelle; das Protokoll nennt „N neu geprüft, M aus dem Cache“.
+- `approval-cache.json` (nur `publish.yml`): GitHub-Fakten gemergter Pull Requests (Autor, Merge, Bewertungen). Ein Lauf
+  ohne neue Fotos fragt GitHub dann gar nicht mehr. Die Regeln aus `reviewers.json` gelten trotzdem bei jedem Lauf neu.
+
+Nur Läufe auf `main` schreiben die Caches, Pull Requests lesen sie nur. Fehlt ein Cache oder passt er nicht, prüft der
+Lauf alles neu (dauert länger, Ergebnis gleich). Leeren: Reiter „Actions“ → „Caches“ → löschen.
+
+### Werkzeug-Version
+
+`check.yml` und `publish.yml` laden das Werkzeug `FrnkMrz/open-object-photos` auf einem festen Stand (`ref: v…`),
+nicht von `main`. Eine neue Version übernimmt die Wehr bewusst, siehe Anleitung „Neue Version übernehmen“.
 
 ## Einrichtung
 

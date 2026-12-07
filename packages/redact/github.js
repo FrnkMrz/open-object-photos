@@ -75,15 +75,35 @@ export function isRetryable(status, data) {
   return status === 0 || status === 422 || status === 429 || status >= 500 || isRateLimit(status, data);
 }
 
+/** Meldung bei HTTP 401: Token abgelaufen, widerrufen oder falsch (Fine-grained-Tokens laufen nach ihrer Frist ab). */
+export const TOKEN_EXPIRED_DE =
+  'Der GitHub-Token gilt nicht mehr: abgelaufen, widerrufen oder falsch kopiert. GitHub-Tokens laufen nach der beim ' +
+  'Anlegen gewählten Frist ab (oft 90 Tage oder 1 Jahr). So geht es weiter: oben „GitHub-Zugang“ öffnen, ' +
+  '„Token bei GitHub anlegen“ tippen (oder bei GitHub unter Einstellungen → Developer settings → Fine-grained tokens ' +
+  'den alten Token mit „Regenerate token“ verlängern), den neuen Token einfügen und „Übernehmen“. Danach erneut einreichen.';
+
 function messageFor(status, what, data) {
   const detail = githubDetail(data);
   const tail = detail ? ` GitHub: „${detail}“` : '';
   if (isRateLimit(status, data)) return `GitHub bremst gerade (zu viele Anfragen, ${what}). Bitte einige Minuten warten und erneut einreichen.${tail}`;
-  if (status === 401) return 'GitHub kennt diesen Zugang nicht (Token falsch, abgelaufen oder widerrufen). Bitte neu anlegen und eintragen.';
+  if (status === 401) return TOKEN_EXPIRED_DE;
   if (status === 403 || status === 404) {
     return `Kein Zugriff (${what}). Der Token braucht Zugriff auf genau dieses Repo mit „Contents“ und „Pull requests“: Read and write. Bei einer Organisation muss sie Fine-grained-Tokens erlauben bzw. den Token freigeben.${tail}`;
   }
   return `GitHub meldet Fehler ${status} (${what}).${tail}`;
+}
+
+/** Lizenz aus publisher.json im Hauptzweig (für den Vermerk im Pull Request); null, wenn nicht lesbar. */
+async function readLicense(api, base) {
+  try {
+    const res = await api('GET', `/contents/publisher.json?ref=${encodeURIComponent(base)}`, null, 'publisher.json lesen');
+    if (!res.ok || typeof res.data?.content !== 'string') return null;
+    const bin = atob(res.data.content.replace(/\s/g, ''));
+    const json = JSON.parse(new TextDecoder().decode(Uint8Array.from(bin, (c) => c.charCodeAt(0))));
+    return typeof json.license === 'string' && /^[A-Za-z0-9.+-]{1,40}$/.test(json.license) ? json.license : null;
+  } catch {
+    return null;
+  }
 }
 
 /**
@@ -113,7 +133,13 @@ export function githubApi({ token: tok, repo, fetch: fetchImpl = globalThis.fetc
     const data = res.status === 204 ? null : raw && res.ok ? new Uint8Array(await res.arrayBuffer()) : await res.json().catch(() => null);
     const retryAfterS = Number(res.headers?.get?.('retry-after')) || null;
     if (!res.ok) console.warn(`GitHub ${method} ${path}: ${res.status}`, data); // Einzelheiten für die Fehlersuche
-    return { status: res.status, ok: res.ok, data, retryAfterS, fail: () => new SubmitError(messageFor(res.status, what, data)) };
+    return {
+      status: res.status,
+      ok: res.ok,
+      data,
+      retryAfterS,
+      fail: () => Object.assign(new SubmitError(messageFor(res.status, what, data)), { tokenInvalid: res.status === 401 })
+    };
   };
   /** Wie api, aber bei vorübergehender Ablehnung bis zu RETRY_DELAYS_MS.length-mal erneut (nur inhaltsadressierte Schritte). */
   const apiRetry = async (method, path, body, what, opts) => {
@@ -148,6 +174,7 @@ export async function submitPhotos({
   token,
   repo,
   files,
+  rightsConfirmed = false,
   fetch: fetchImpl = globalThis.fetch,
   now = new Date(),
   progress = () => {},
@@ -158,6 +185,9 @@ export async function submitPhotos({
   const r = parseRepo(repo);
   if (!r) throw new SubmitError('Quell-Repo bitte in der Form konto/repo angeben.');
   if (!files?.length) throw new SubmitError('Keine Fotos zum Einreichen.');
+  if (rightsConfirmed !== true) {
+    throw new SubmitError('Bitte zuerst bestätigen, dass du die Fotos selbst aufgenommen hast und sie unter der Lizenz des Verzeichnisses freigibst.');
+  }
   for (const f of files) {
     if (!KINDS.includes(f.kind)) throw new SubmitError(`Unbekannte Art "${f.kind}"`);
     if (!/^[A-Za-z0-9_-]+\.jpg$/.test(f.name)) throw new SubmitError(`Ungültiger Dateiname "${f.name}"`);
@@ -171,6 +201,7 @@ export async function submitPhotos({
   const ref = await get(`/git/ref/heads/${encodeURIComponent(base)}`, 'Hauptzweig lesen');
   const baseSha = ref.data.object.sha;
   const commit = await get(`/git/commits/${baseSha}`, 'Stand lesen');
+  const license = await readLicense(api, base);
   const baseTree = commit.data.tree.sha;
 
   // Schon vorhandene Dateien (gleicher Name = gleicher Inhalt, der Name enthält eine Prüfsumme) auslassen
@@ -226,6 +257,7 @@ export async function submitPhotos({
       base,
       body:
         'Eingereicht über die Bearbeiten-Seite von open-object-photos (bereinigt, geschwärzt, Checkliste abgehakt).\n\n' +
+        `**Rechte:** Die einreichende Person hat bestätigt, die Fotos selbst aufgenommen zu haben, und gibt sie unter der Lizenz des Verzeichnisses frei (${license ? `\`${license}\` laut publisher.json` : 'siehe publisher.json'}).\n\n` +
         sent.map((f) => `- \`photos/${f.kind}/${f.name}\``).join('\n') +
         (existing.length ? `\n\nSchon vorhanden, nicht erneut eingereicht: ${existing.join(', ')}` : '') +
         '\n\nBitte unter „Files changed“ jedes Foto ansehen (auch den Hintergrund), dann freigeben und mergen.'

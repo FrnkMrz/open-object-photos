@@ -2,10 +2,10 @@
 # Metadaten und GPS, danach die Inhaltsprüfung (anzüglich, Gesichter, Personen, Kennzeichen; Plan 4.6).
 name: Fotos prüfen
 
+# Nur im Pull Request (auf main prüft „Veröffentlichen“ ohnehin alles noch einmal; spart Actions-Minuten)
 on:
   pull_request:
-  push:
-    branches: [main]
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -25,7 +25,10 @@ jobs:
         if: steps.count.outputs.n != '0'
         with:
           repository: FrnkMrz/open-object-photos
-          ref: main
+          # Werkzeug auf festen Stand gepinnt (nicht main): Änderungen in open-object-photos wirken erst, wenn die Wehr
+          # hier bewusst eine neue Version einträgt (Release-Liste: github.com/FrnkMrz/open-object-photos/releases,
+          # Anleitung: docs/anleitung.md, „Neue Version übernehmen“). In check.yml und publish.yml gleich halten.
+          ref: v0.1.0
           path: tool
       - uses: actions/setup-node@v4
         if: steps.count.outputs.n != '0'
@@ -43,8 +46,17 @@ jobs:
         with:
           path: ${{ runner.temp }}/models
           key: oop-models-${{ hashFiles('tool/packages/scan/models.js') }}
+      # Ergebnisse der Inhaltsprüfung je Fotoinhalt + Modell- + Regelstand: unveränderte Fotos (auch die schon auf
+      # main veröffentlichten) laufen nicht erneut durch die Modelle. Modelle lädt die Prüfung nur bei Bedarf.
+      - name: Scan-Cache
+        if: steps.count.outputs.n != '0'
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/oop-cache
+          key: oop-cache-check-${{ github.run_id }}
+          restore-keys: oop-cache-
       - name: Inhaltsprüfung
         if: steps.count.outputs.n != '0'
         run: |
-          node tool/packages/scan/fetch-models.js "$RUNNER_TEMP/models"
-          node tool/packages/scan/cli.js source --models "$RUNNER_TEMP/models"
+          mkdir -p "$RUNNER_TEMP/oop-cache"
+          node tool/packages/scan/cli.js source --models "$RUNNER_TEMP/models" --scan-cache "$RUNNER_TEMP/oop-cache/scan-cache.json"

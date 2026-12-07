@@ -1,4 +1,9 @@
-import { describe, expect, it } from 'vitest';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { createScanCache, SCAN_VERSION, scanFingerprint, scanKey } from '../packages/scan/cache.js';
+import { scanSource } from '../packages/scan/run.js';
 import {
   COCO,
   decodePlates,
@@ -137,5 +142,104 @@ describe('Modelle', () => {
       expect(m.license).toBeTruthy();
       expect(m.url).not.toMatch(/\/(main|master)\//); // immer auf festen Stand gepinnt
     }
+  });
+});
+
+describe('Scan-Cache', () => {
+  let dir;
+  beforeEach(async () => {
+    dir = await mkdtemp(path.join(tmpdir(), 'oop-scan-'));
+    await mkdir(path.join(dir, 'src/photos/fire_hydrant'), { recursive: true });
+    await writeFile(path.join(dir, 'src/photos/fire_hydrant/a.jpg'), Uint8Array.from([0xff, 0xd8, 1, 2, 3]));
+    await writeFile(path.join(dir, 'src/photos/fire_hydrant/b.jpg'), Uint8Array.from([0xff, 0xd8, 4, 5, 6]));
+  });
+  afterEach(async () => {
+    await rm(dir, { recursive: true, force: true });
+  });
+
+  const plate = { type: 'plate', level: 'block', score: 0.8, text: 'Kennzeichen (80 %)' };
+  /** Falscher Scanner: zählt Aufrufe; Foto mit Byte 4 hat ein Kennzeichen. */
+  const fakeScan = () => {
+    const fn = async (bytes) => {
+      fn.calls++;
+      const findings = bytes.includes(4) ? [plate] : [];
+      return { findings, blocked: findings.length > 0 };
+    };
+    fn.calls = 0;
+    return fn;
+  };
+  const go = (scan, extra = {}) => scanSource({ sourceDir: path.join(dir, 'src'), cachePath: path.join(dir, 'scan-cache.json'), scan, ...extra });
+
+  it('Treffer: unveränderte Fotos werden nicht erneut geprüft, Ergebnis bleibt gleich', async () => {
+    const first = fakeScan();
+    const r1 = await go(first);
+    expect(first.calls).toBe(2);
+    expect(r1.stats).toEqual({ scanned: 2, cached: 0 });
+
+    const second = fakeScan();
+    const r2 = await go(second);
+    expect(second.calls).toBe(0);
+    expect(r2.stats).toEqual({ scanned: 0, cached: 2 });
+    expect(r2.blocked.map((b) => b.file)).toEqual(['photos/fire_hydrant/b.jpg']);
+    expect(r2.results.map(({ cached, ...x }) => x)).toEqual(r1.results.map(({ cached, ...x }) => x));
+  });
+
+  it('geänderte Datei wird neu geprüft, gelöschte fällt aus dem Cache', async () => {
+    await go(fakeScan());
+    await writeFile(path.join(dir, 'src/photos/fire_hydrant/b.jpg'), Uint8Array.from([0xff, 0xd8, 9, 9, 9])); // geschwärzt
+    await rm(path.join(dir, 'src/photos/fire_hydrant/a.jpg'));
+    const s = fakeScan();
+    const r = await go(s);
+    expect(s.calls).toBe(1);
+    expect(r.stats).toEqual({ scanned: 1, cached: 0 });
+    expect(r.blocked).toEqual([]);
+    const saved = JSON.parse(await readFile(path.join(dir, 'scan-cache.json'), 'utf8'));
+    expect(Object.keys(saved.entries)).toHaveLength(1);
+  });
+
+  it('neue Modell- oder Regelversion macht alle Einträge ungültig', async () => {
+    await go(fakeScan());
+    const models = { ...MODELS, plate: { ...MODELS.plate, sha256: '0'.repeat(64) } };
+    const rules = { ...DEFAULT_RULES, plate: { block: 0.6, hint: 0.3 } };
+    for (const fingerprint of [scanFingerprint(models), scanFingerprint(MODELS, rules), scanFingerprint(MODELS, DEFAULT_RULES, SCAN_VERSION + 1)]) {
+      expect(fingerprint).not.toBe(scanFingerprint());
+      const s = fakeScan();
+      await go(s, { fingerprint, cachePath: path.join(dir, `c-${fingerprint.slice(0, 6)}.json`) });
+      expect(s.calls).toBe(2);
+    }
+    const s = fakeScan();
+    await go(s, { fingerprint: scanFingerprint(models) }); // gemeinsame Datei, anderer Fingerabdruck
+    expect(s.calls).toBe(2);
+  });
+
+  it('Fehlalarm-Freigabe wird nicht gespeichert, sondern je Lauf angewendet', async () => {
+    const overrides = new Set(['photos/fire_hydrant/b.jpg']);
+    const r1 = await go(fakeScan(), { overrides });
+    expect(r1.blocked).toEqual([]);
+    const r2 = await go(fakeScan());
+    expect(r2.blocked.map((b) => b.file)).toEqual(['photos/fire_hydrant/b.jpg']);
+  });
+
+  it('kaputter oder manipulierter Cache: Einträge verworfen, blocked aus Befunden abgeleitet', async () => {
+    await writeFile(path.join(dir, 'scan-cache.json'), '{kaputt');
+    const s = fakeScan();
+    await go(s);
+    expect(s.calls).toBe(2);
+
+    const saved = JSON.parse(await readFile(path.join(dir, 'scan-cache.json'), 'utf8'));
+    for (const v of Object.values(saved.entries)) v.blocked = false; // Sperre „wegschummeln“
+    expect(createScanCache(saved).size).toBe(2);
+    await writeFile(path.join(dir, 'scan-cache.json'), JSON.stringify(saved));
+    const r = await go(fakeScan());
+    expect(r.blocked.map((b) => b.file)).toEqual(['photos/fire_hydrant/b.jpg']);
+
+    expect(createScanCache({ format: 1, entries: { x: { findings: [] } } }).size).toBe(0);
+    expect(createScanCache({ format: 99, entries: {} }).size).toBe(0);
+  });
+
+  it('Schlüssel hängt am Inhalt, nicht am Dateinamen', () => {
+    const fp = scanFingerprint();
+    expect(scanKey(Uint8Array.from([1, 2]), fp)).toBe(scanKey(Uint8Array.from([1, 2]), fp));
+    expect(scanKey(Uint8Array.from([1, 2]), fp)).not.toBe(scanKey(Uint8Array.from([1, 3]), fp));
   });
 });

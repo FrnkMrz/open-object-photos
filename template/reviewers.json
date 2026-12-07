@@ -1,1 +1,4 @@
-{ "reviewers": [] }
+{
+  "$comment": "Wer Fotos freigeben darf: \"login\" (unbefristet) oder { \"login\", \"since\", \"until\" } (JJJJ-MM-TT, Tage eingeschlossen, UTC). Maßgeblich ist der Tag der Freigabe bzw. des Merges. Wer ausscheidet, bekommt ein until, statt gelöscht zu werden, sonst werden seine früheren Freigaben ungültig. Optional selfApproval, siehe README.md.",
+  "reviewers": []
+}
