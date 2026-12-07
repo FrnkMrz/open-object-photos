@@ -129,6 +129,39 @@ state.token = parseToken(store.get(TOKEN_KEY) ?? '');
 
 const currentRepo = () => parseRepo($('repo').value);
 
+// Rückweg zum öffentlichen Fotoverzeichnis: aus ?back= (Link von dessen Startseite), gemerkt zusammen mit dem Repo;
+// sonst die übliche Adresse <konto>.github.io/fotos/ (Standard im Veröffentlichen-Workflow).
+const BACK_KEY = 'oop-upload-back';
+const backFromLink = (() => {
+  try {
+    const u = new URL(new URLSearchParams(location.search).get('back') ?? '');
+    return u.protocol === 'https:' ? u.href : null;
+  } catch {
+    return null;
+  }
+})();
+if (backFromLink && repoFromLink) store.set(BACK_KEY, JSON.stringify({ repo: repoFromLink, url: backFromLink }));
+function backUrl(repo) {
+  if (!repo) return null;
+  try {
+    const saved = JSON.parse(store.get(BACK_KEY) ?? 'null');
+    if (saved?.repo === repo && /^https:\/\//.test(saved.url)) return saved.url;
+  } catch {
+    /* kaputter Eintrag: Standard nehmen */
+  }
+  return `https://${repo.split('/')[0].toLowerCase()}.github.io/fotos/`;
+}
+function showBackLink() {
+  const url = backUrl(currentRepo());
+  $('back-wrap').hidden = !url;
+  if (!url) return;
+  const u = new URL(url);
+  $('back-link').href = url;
+  $('back-link').textContent = `← Fotoverzeichnis (${u.host}${u.pathname.replace(/\/$/, '')})`;
+}
+showBackLink();
+$('repo').addEventListener('input', showBackLink);
+
 /** Link zum Anlegen des Tokens, vorausgefüllt (Name, Ablauf, Rechte); Organisation aus dem Quell-Repo. */
 function tokenLink(repo) {
   const q = new URLSearchParams({

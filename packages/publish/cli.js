@@ -18,7 +18,7 @@ import { reportDuplicates } from '../builder/report.js';
 import { addedAtFromGit } from '../builder/git-dates.js';
 import { ApprovalError, checkApprovals, githubClient, parseReviewers } from './approvals.js';
 import { formatReport, scanSource } from '../scan/run.js';
-import { readCells, renderIndexPage } from './index-page.js';
+import { pagesUrl, readCells, renderIndexPage, uploadLink } from './index-page.js';
 
 function arg(name, fallback) {
   const i = process.argv.indexOf(`--${name}`);
@@ -80,7 +80,13 @@ try {
   const { manifest, photoCount, cellCount, duplicates } = await buildDirectory({ sourceDir, outDir, log: (m) => console.log(m), allowEmpty: true, addedAt });
   reportDuplicates(duplicates);
   await writeFile(path.join(outDir, '.nojekyll'), '');
-  await writeFile(path.join(outDir, 'index.html'), renderIndexPage(manifest, await readCells(outDir, manifest)));
+  await writeFile(
+    path.join(outDir, 'index.html'),
+    renderIndexPage(manifest, await readCells(outDir, manifest), {
+      // Öffentliches Repo wie im Workflow: Variable PUBLIC_REPO, sonst <konto>/fotos
+      uploadUrl: uploadLink(repo, pagesUrl(process.env.PUBLIC_REPO || `${repo.split('/')[0]}/fotos`))
+    })
+  );
   await writeFile(
     path.join(outDir, 'README.md'),
     `# ${manifest.publisher}: Objektfotos\n\nÖffentliches Fotoverzeichnis nach dem Format von [open-object-photos](https://github.com/FrnkMrz/open-object-photos).\n` +
