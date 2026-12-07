@@ -98,6 +98,22 @@ describe('PhotoReader', () => {
     expect(requestedCells).not.toContain(cellKey(cellOf(P.lat + north(900), P.lon)));
   });
 
+  it('filtert bei sourceRepo nur das zugeordnete Fotoverzeichnis', async () => {
+    const registryUrl = 'https://registry.example.org/publishers.json';
+    const registry = {
+      format: 'open-object-photos-registry/1',
+      publishers: [
+        { name: 'Ziel', url: BASE, bbox: manifest.bbox, sourceRepo: 'owner/photos' },
+        { name: 'Andere Wehr', url: 'https://other.example.org/fotos/', bbox: manifest.bbox, sourceRepo: 'other/fotos' }
+      ]
+    };
+    const fetch = diskFetch({ [registryUrl]: registry });
+    const reader = new PhotoReader({ registryUrl, sourceRepo: 'OWNER/PHOTOS', fetch });
+    await reader.loadManifestsFor(bounds);
+    expect(fetch.urls).toEqual([registryUrl, new URL('manifest.json', BASE).href]);
+    expect(reader.publishers.map((publisher) => publisher.sourceRepo)).toEqual(['owner/photos', 'other/fotos']);
+  });
+
   it('Zellen werden je Sitzung nur einmal geladen', async () => {
     const fetch = diskFetch();
     const reader = new PhotoReader({ publishers: [{ name: 'FF Test', url: BASE, bbox: manifest.bbox }], fetch });

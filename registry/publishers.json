@@ -5,12 +5,14 @@
       "name": "open-object-photos (Testdaten)",
       "url": "https://frnkmrz.github.io/open-object-photos/examples/test/",
       "bbox": [11.0765, 49.4530, 11.0795, 49.4558],
-      "test": true
+      "test": true,
+      "sourceRepo": "FrnkMrz/open-object-photos"
     },
     {
       "name": "Freiwillige Feuerwehr Rollhofen",
       "url": "https://ff-rollhofen.github.io/fotos/",
-      "bbox": [-180, -90, 180, 90]
+      "bbox": [-180, -90, 180, 90],
+      "sourceRepo": "ff-rollhofen/fotos"
     }
   ]
 }
