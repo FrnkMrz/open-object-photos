@@ -42,6 +42,10 @@ Gut zu wissen:
 
 ## 2. Bearbeiten (auf der Bearbeiten-Seite)
 
+Am **Mac** geht das in jedem Browser (Safari, Chrome, Edge, Firefox), auch mit HEIC-Fotos vom iPhone.
+Am **iPhone** vor Ort am besten „Foto aufnehmen“: Fotos aus der Mediathek, die nur in iCloud liegen
+(Einstellung „iPhone-Speicher optimieren“), muss iOS erst herunterladen, und das bleibt bei schwachem Netz hängen.
+
 1. „Foto aufnehmen“ oder „Foto aus Mediathek“.
 2. Art wählen: Hydrant, Defibrillator oder Feuerwache.
 3. Position: aus dem Foto (bevorzugt), sonst „Aktuelle Position des Geräts“ direkt am Objekt, sonst von Hand.

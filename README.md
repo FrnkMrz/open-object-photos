@@ -48,3 +48,5 @@ Open photos of fire hydrants, defibrillators and fire stations, matched only by 
 ## Lizenz
 
 Code: [MIT](LICENSE). Die Fotos in den Verzeichnissen der Herausgeber tragen deren eigene Lizenz (empfohlen: CC0).
+
+Mitgeliefert: Die Bearbeiten-Seite enthält [libheif](https://github.com/strukturag/libheif) (über [libheif-js](https://github.com/catdad-experiments/libheif-js), LGPL-3.0) als eigene, unveränderte Datei `packages/redact/vendor/libheif/libheif-bundle.mjs` mit Lizenztext daneben. Sie öffnet HEIC-Fotos in Browsern ohne eigene HEIC-Unterstützung (Chrome, Edge, Firefox) und wird nur dann geladen. Die Datei lässt sich durch einen eigenen Build ersetzen (Version in `package.json`).
