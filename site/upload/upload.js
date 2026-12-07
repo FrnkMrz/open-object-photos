@@ -218,7 +218,7 @@ async function onFile(file, fromCamera) {
   state.photo = null;
   refreshErrors();
   let loaded;
-  fileStatus('Foto wird geladen …');
+  fileStatus(`Foto ist angekommen (${Math.round(file.size / 1024)} KB), wird geöffnet …`, 'loading');
   try {
     loaded = await loadPhoto(file);
   } catch (e) {
@@ -240,7 +240,10 @@ async function onFile(file, fromCamera) {
     loaded.bitmap.close?.(); // inzwischen anderes Foto gewählt
     return;
   }
-  fileStatus();
+  fileStatus(
+    `Foto geöffnet: ${loaded.width}×${loaded.height} px, ${loaded.source.hasGps ? 'Position aus dem Foto übernommen' : 'keine Position im Foto (unten setzen)'}.`,
+    loaded.source.hasGps ? 'ok' : 'warn'
+  );
   state.photo = loaded;
   state.rects = [];
   state.checklist = {};
@@ -374,7 +377,7 @@ $('submit-all').addEventListener('click', async () => {
     return;
   }
   setBusy(true);
-  status.className = 'status';
+  status.className = 'status loading';
   try {
     const r = await submitPhotos({ token: state.token, repo: currentRepo(), files, progress: (m) => (status.textContent = m) });
     for (const it of ready) Object.assign(it, { status: 'sent', pr: r.number, bytes: null });
@@ -404,7 +407,18 @@ window.addEventListener('beforeunload', (e) => {
 for (const id of PICKERS) {
   // Erst beim nächsten Öffnen leeren (dieselbe Datei bleibt erneut wählbar). Nicht direkt nach der Auswahl:
   // iOS gibt die ausgewählten Fotos sonst frei, bevor die Seite sie gelesen hat, und es passiert nichts.
-  $(id).addEventListener('click', (e) => (e.target.value = ''));
+  $(id).addEventListener('click', (e) => {
+    e.target.value = '';
+    // Steht hier, solange der iOS-Dialog offen ist, und erklärt nach dem Zurückkehren, was los war
+    fileStatus(
+      id === 'camera'
+        ? 'Kamera ist offen …'
+        : 'Fotoauswahl ist offen … Zeigt iOS auf dem Foto einen kleinen Kreis, holt es das Foto noch (z. B. aus iCloud). Das kann bei schwachem Netz dauern; erst danach kommt es hier an.',
+      'loading'
+    );
+  });
+  // Dialog ohne Auswahl geschlossen (Safari ab 16.4, Chrome, Firefox)
+  $(id).addEventListener('cancel', () => fileStatus('Auswahl abgebrochen, es kam kein Foto an.', 'warn'));
   $(id).addEventListener('change', (e) => onFiles([...e.target.files], id === 'camera'));
 }
 
@@ -641,7 +655,7 @@ $('save').addEventListener('click', async () => {
       $('result').append(fallbackBox([out], state.urls));
       return;
     }
-    status.className = 'status';
+    status.className = 'status loading';
     submitting = true;
     const r = await submitPhotos({ token: state.token, repo: currentRepo(), files: [out], progress: (m) => (status.textContent = m) });
     state.submittedName = out.name;
