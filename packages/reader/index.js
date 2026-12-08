@@ -12,12 +12,26 @@ import {
   DEFAULT_MATCH_RADIUS_M,
   FORMAT,
   KINDS,
+  MAX_BOUNDS_CELLS,
   MAX_FETCH_RADIUS_M,
   MAX_PHOTOS_SHOWN
 } from '../core/constants.js';
-import { bboxIntersects, bearingDeg, cellKey, cellsInRadius, distanceM, isValidLatLon } from '../core/geo.js';
+import { bboxIntersects, bearingDeg, cellBounds, cellKey, cellsInRadius, distanceM, isValidLatLon, parseCellKey } from '../core/geo.js';
 
-export { KINDS, DEFAULT_MATCH_RADIUS_M, DEFAULT_FETCH_RADIUS_M, MAX_PHOTOS_SHOWN };
+export { KINDS, DEFAULT_MATCH_RADIUS_M, DEFAULT_FETCH_RADIUS_M, MAX_BOUNDS_CELLS, MAX_PHOTOS_SHOWN };
+
+/** Gleichzeitige Zellabrufe in photosInBounds(). */
+const BOUNDS_CONCURRENCY = 6;
+
+/** photosInBounds(): Der Ausschnitt berührt mehr Fotozellen als erlaubt; nichts wurde abgerufen. */
+export class TooManyCellsError extends Error {
+  constructor(cells, max) {
+    super(`Zu viele Fotozellen im Ausschnitt: ${cells} (höchstens ${max})`);
+    this.name = 'TooManyCellsError';
+    this.cells = cells;
+    this.max = max;
+  }
+}
 
 const REGISTRY_FORMAT = 'open-object-photos-registry/1';
 const ID_RE = /^[0-9a-f]{16}$/;
@@ -129,12 +143,15 @@ export class PhotoReader {
    */
   async loadManifestsFor(bounds, signal) {
     const publishers = await this.loadRegistry(signal);
-    const relevant = publishers.filter((p) =>
+    await Promise.all(this.#relevantPublishers(publishers, bounds).map((p) => this.#loadManifest(p, signal)));
+  }
+
+  #relevantPublishers(publishers, bounds) {
+    return publishers.filter((p) =>
       (this.includeTest || !p.test) &&
       (!p.bbox || bboxIntersects(p.bbox, bounds)) &&
       (!this.sourceRepo || p.sourceRepo === this.sourceRepo)
     );
-    await Promise.all(relevant.map((p) => this.#loadManifest(p, signal)));
   }
 
   #loadManifest(p, signal) {
@@ -145,7 +162,10 @@ export class PhotoReader {
     entry.promise = this.#getJson(new URL('manifest.json', p.url).href, signal)
       .then((json) => {
         const manifest = parseManifest(json);
-        if (manifest.test && !this.includeTest) throw new Error('Testverzeichnis');
+        if (manifest.test && !this.includeTest) {
+          entry.skipped = true; // gewollt übergangen, kein Ausfall
+          throw new Error('Testverzeichnis');
+        }
         entry.status = 'ok';
         entry.manifest = { ...manifest, baseUrl: p.url };
       })
@@ -203,33 +223,88 @@ export class PhotoReader {
       if (kind && p.kind !== kind) continue;
       const d = distanceM(lat, lon, p.lat, p.lon);
       if (d > radiusM) continue;
-      const base = new URL(`z${CELL_ZOOM}/${key}/`, m.baseUrl);
-      results.push({
-        id: p.id,
-        kind: p.kind,
-        lat: p.lat,
-        lon: p.lon,
-        accuracyM: Number.isFinite(p.accuracy) ? p.accuracy : null,
-        photoBearingDeg: Number.isFinite(p.bearing) ? p.bearing : null,
-        date: typeof p.date === 'string' ? p.date : null,
-        width: p.w,
-        height: p.h,
-        distanceM: Math.round(d * 10) / 10,
-        directionDeg: d < 0.5 ? null : Math.round(bearingDeg(lat, lon, p.lat, p.lon)),
-        thumbUrl: new URL(`${p.id}.thumb.webp`, base).href,
-        imageUrl: new URL(`${p.id}.jpg`, base).href,
-        publisher: m.publisher,
-        license: m.license,
-        licenseUrl: m.licenseUrl,
-        contact: m.contact
-      });
+      results.push(
+        photoResult(p, m, key, {
+          distanceM: Math.round(d * 10) / 10,
+          directionDeg: d < 0.5 ? null : Math.round(bearingDeg(lat, lon, p.lat, p.lon))
+        })
+      );
     }
     const byDistance = (a, b) => a.distanceM - b.distanceM || a.id.localeCompare(b.id);
     results.sort(order === 'newest' ? (a, b) => (b.date ?? '').localeCompare(a.date ?? '') || byDistance(a, b) : byDistance);
     return Number.isInteger(limit) && limit >= 0 ? results.slice(0, limit) : results;
   }
 
-  #loadCell(m, key, signal) {
+  /**
+   * Alle Fotos in einem Rechteck, aus allen geladenen Verzeichnissen zusammen (z. B. für eine Karte „Objekte ohne Foto“).
+   * Lädt jede Zelle, die das Rechteck berührt und laut Manifest Fotos der gesuchten Arten enthält; höchstens
+   * BOUNDS_CONCURRENCY gleichzeitig. Das Rechteck selbst wird nie übertragen, nur feste Zellen.
+   *
+   * Fotos liegen nach Zelle, nicht genau im Rechteck: Die Liste enthält auch Fotos knapp außerhalb (Zellrand).
+   * failedCells nennt die Zellen, deren Index nicht geladen werden konnte (Schlüssel "x/y"); dort ist unbekannt,
+   * ob Fotos liegen. failedPublishers nennt Verzeichnisse, deren Gebiet das Rechteck berührt, deren Manifest aber
+   * fehlt (Fehler oder noch nicht geladen); in deren Gebiet ist gar nichts bekannt. Wer aus der Liste „kein Foto“
+   * ableitet, muss beides ausnehmen.
+   * Vorher loadManifestsFor() für das Rechteck aufrufen.
+   *
+   * @param {BBox} bounds  [west, süd, ost, nord]
+   * @param {{kinds?:string[], maxCells?:number, signal?:AbortSignal}} [options]
+   * @returns {Promise<{photos:object[], cells:string[], failedCells:string[], failedPublishers:{url:string, name:string, bbox:BBox|null}[]}>}
+   * @throws {TooManyCellsError} mehr als maxCells Zellabrufe nötig (vor jedem Abruf)
+   */
+  async photosInBounds(bounds, { kinds = KINDS, maxCells = MAX_BOUNDS_CELLS, signal } = {}) {
+    if (!isBbox(bounds)) throw new Error('Ungültiges Rechteck');
+    for (const k of kinds) if (!KINDS.includes(k)) throw new Error(`Unbekannte Art: ${k}`);
+    signal?.throwIfAborted();
+
+    const jobs = [];
+    for (const m of this.#loadedManifests()) {
+      for (const [key, counts] of m.cells) {
+        if (!kinds.some((k) => counts[k])) continue;
+        const c = cellBounds(parseCellKey(key));
+        if (bboxIntersects([c.west, c.south, c.east, c.north], bounds)) jobs.push({ m, key });
+      }
+    }
+    if (jobs.length > maxCells) throw new TooManyCellsError(jobs.length, maxCells);
+
+    const photos = [];
+    const failed = new Set();
+    let next = 0;
+    const worker = async () => {
+      while (next < jobs.length) {
+        signal?.throwIfAborted();
+        const { m, key } = jobs[next++];
+        let list;
+        try {
+          list = await this.#cellIndex(m, key, signal);
+        } catch (error) {
+          if (signal?.aborted) throw signal.reason ?? error;
+          // Abbruch durch eine andere Abfrage, die dieselbe Zelle angestoßen hatte: einmal selbst laden
+          try {
+            if (error?.name !== 'AbortError') throw error;
+            list = await this.#cellIndex(m, key, signal);
+          } catch (again) {
+            if (signal?.aborted) throw signal.reason ?? again;
+            failed.add(key);
+            continue;
+          }
+        }
+        for (const p of list) if (kinds.includes(p.kind)) photos.push(photoResult(p, m, key));
+      }
+    };
+    await Promise.all(Array.from({ length: Math.min(BOUNDS_CONCURRENCY, jobs.length) }, worker));
+    photos.sort((a, b) => a.id.localeCompare(b.id) || a.publisher.localeCompare(b.publisher));
+    const failedPublishers = this.#relevantPublishers(this.publishers ?? [], bounds)
+      .filter((p) => {
+        const e = this.manifests.get(p.url);
+        return e?.status !== 'ok' && !e?.skipped;
+      })
+      .map((p) => ({ url: p.url, name: p.name, bbox: p.bbox }));
+    return { photos, cells: [...new Set(jobs.map((j) => j.key))].sort(), failedCells: [...failed].sort(), failedPublishers };
+  }
+
+  /** Zellindex aus dem Zwischenspeicher; ein Fehler wird geworfen (und nicht gespeichert). */
+  #cellIndex(m, key, signal) {
     const cacheKey = `${m.baseUrl}${key}`;
     if (!this.cellIndexes.has(cacheKey)) {
       const promise = this.#getJson(new URL(`z${CELL_ZOOM}/${key}/index.json`, m.baseUrl).href, signal)
@@ -237,12 +312,40 @@ export class PhotoReader {
         .catch((error) => {
           this.cellIndexes.delete(cacheKey);
           if (error?.name !== 'AbortError') this.errors.push({ url: m.baseUrl, cell: key, message: error.message });
-          return [];
+          throw error;
         });
       this.cellIndexes.set(cacheKey, promise);
     }
     return this.cellIndexes.get(cacheKey);
   }
+
+  /** Wie #cellIndex, ein Fehler ergibt eine leere Zelle (photosNear: fehlende Zellen stören die Anzeige nicht). */
+  #loadCell(m, key, signal) {
+    return this.#cellIndex(m, key, signal).catch(() => []);
+  }
+}
+
+/** Ein Foto, wie Apps es bekommen (Adressen, Herausgeber, Lizenz); extra z. B. Abstand und Richtung. */
+function photoResult(p, m, key, extra = {}) {
+  const base = new URL(`z${CELL_ZOOM}/${key}/`, m.baseUrl);
+  return {
+    id: p.id,
+    kind: p.kind,
+    lat: p.lat,
+    lon: p.lon,
+    accuracyM: Number.isFinite(p.accuracy) ? p.accuracy : null,
+    photoBearingDeg: Number.isFinite(p.bearing) ? p.bearing : null,
+    date: typeof p.date === 'string' ? p.date : null,
+    width: p.w,
+    height: p.h,
+    ...extra,
+    thumbUrl: new URL(`${p.id}.thumb.webp`, base).href,
+    imageUrl: new URL(`${p.id}.jpg`, base).href,
+    publisher: m.publisher,
+    license: m.license,
+    licenseUrl: m.licenseUrl,
+    contact: m.contact
+  };
 }
 
 /** Richtung in Grad → Himmelsrichtung (deutsch, 8 Sektoren). */
