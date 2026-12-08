@@ -276,13 +276,14 @@ export class PhotoReader {
         const { m, key } = jobs[next++];
         let list;
         try {
-          list = await this.#cellIndex(m, key, signal);
+          // Die Zelle kann schon von einer anderen Abfrage geladen werden (ohne dieses signal): Abbruch selbst beachten
+          list = await untilAborted(this.#cellIndex(m, key, signal), signal);
         } catch (error) {
           if (signal?.aborted) throw signal.reason ?? error;
           // Abbruch durch eine andere Abfrage, die dieselbe Zelle angestoßen hatte: einmal selbst laden
           try {
             if (error?.name !== 'AbortError') throw error;
-            list = await this.#cellIndex(m, key, signal);
+            list = await untilAborted(this.#cellIndex(m, key, signal), signal);
           } catch (again) {
             if (signal?.aborted) throw signal.reason ?? again;
             failed.add(key);
@@ -293,6 +294,7 @@ export class PhotoReader {
       }
     };
     await Promise.all(Array.from({ length: Math.min(BOUNDS_CONCURRENCY, jobs.length) }, worker));
+    signal?.throwIfAborted();
     photos.sort((a, b) => a.id.localeCompare(b.id) || a.publisher.localeCompare(b.publisher));
     const failedPublishers = this.#relevantPublishers(this.publishers ?? [], bounds)
       .filter((p) => {
@@ -323,6 +325,26 @@ export class PhotoReader {
   #loadCell(m, key, signal) {
     return this.#cellIndex(m, key, signal).catch(() => []);
   }
+}
+
+/** Wartet auf promise, wirft aber sofort, sobald signal abbricht (auch wenn promise selbst weiterläuft). */
+function untilAborted(promise, signal) {
+  if (!signal) return promise;
+  if (signal.aborted) return Promise.reject(signal.reason);
+  return new Promise((resolve, reject) => {
+    const onAbort = () => reject(signal.reason);
+    signal.addEventListener('abort', onAbort, { once: true });
+    promise.then(
+      (value) => {
+        signal.removeEventListener('abort', onAbort);
+        resolve(value);
+      },
+      (error) => {
+        signal.removeEventListener('abort', onAbort);
+        reject(error);
+      }
+    );
+  });
 }
 
 /** Ein Foto, wie Apps es bekommen (Adressen, Herausgeber, Lizenz); extra z. B. Abstand und Richtung. */

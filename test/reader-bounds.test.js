@@ -206,6 +206,19 @@ describe('PhotoReader.photosInBounds', () => {
     expect(r.failedCells).toEqual([]);
   });
 
+  it('Abbruch wirkt auch, wenn eine andere Abfrage die Zelle lädt; die andere bekommt ihr Ergebnis', async () => {
+    const dir = directory({ '0,0': [photo('h1', 'fire_hydrant', centerOf(0, 0))] });
+    const bounds = boundsOver(0, 0, 0, 0);
+    const reader = await readerFor(dir, bounds);
+    const other = reader.photosInBounds(bounds); // startet den Abruf, ohne signal
+    const ctrl = new AbortController();
+    const mine = reader.photosInBounds(bounds, { signal: ctrl.signal }); // wartet auf denselben Abruf
+    ctrl.abort();
+    await expect(mine).rejects.toMatchObject({ name: 'AbortError' });
+    expect(ids(await other)).toEqual(['h1']);
+    expect(cellUrls(dir)).toHaveLength(1);
+  });
+
   it('prüft Eingaben', async () => {
     const dir = directory({});
     const reader = await readerFor(dir, boundsOver(0, 0, 0, 0));
