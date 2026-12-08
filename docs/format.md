@@ -114,3 +114,16 @@ const hits = await reader.photosNear({ lat, lon, kind: 'fire_hydrant' });
 - Treffer im Umkreis von 30 m (`radiusM`), nächstes zuerst.
 - Geladen werden die Zellen im Umkreis von 100 m (`fetchRadiusM`, höchstens 150 m), aber nur solche mit Fotos laut Manifest.
 - Die Position wird nie übertragen; Abrufe ohne Cookies und Referrer.
+
+Alle Fotos eines Kartenausschnitts, etwa für eine Karte „Objekte ohne Foto“:
+
+```js
+await reader.loadManifestsFor(bounds);
+const { photos, cells, failedCells, failedPublishers } = await reader.photosInBounds(bounds, { kinds: ['fire_hydrant'], signal });
+```
+
+- Geladen werden alle Zellen, die das Rechteck berühren und laut Manifest Fotos der gesuchten Arten haben, höchstens 6 gleichzeitig. Die Liste kann deshalb Fotos knapp außerhalb des Rechtecks enthalten.
+- `failedCells` nennt Zellen, deren Index nicht geladen werden konnte. Dort ist unbekannt, ob Fotos liegen: Eine App darf Objekte in deren Nähe nicht als „ohne Foto“ zeigen.
+- `failedPublishers` nennt Verzeichnisse, deren Gebiet das Rechteck berührt, deren Manifest aber fehlt (Fehler oder noch nicht geladen). In ihrem Gebiet gilt dasselbe.
+- Mehr als `MAX_BOUNDS_CELLS` (400) Zellabrufe: `TooManyCellsError`, bevor etwas abgerufen wird. Die App bittet dann, näher heranzuzoomen.
+- Ein Abbruch per `signal` wirft `AbortError`. Zellen teilen sich den Zwischenspeicher mit `photosNear`.
