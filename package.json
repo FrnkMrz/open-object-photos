@@ -22,6 +22,7 @@
     "leaflet": "1.9.4",
     "libheif-js": "1.23.7",
     "onnxruntime-node": "^1.31.1",
+    "onnxruntime-web": "1.31.1",
     "sharp": "^0.35.6"
   },
   "devDependencies": {

@@ -7,10 +7,23 @@
  *   examples/test/                    Testverzeichnis aus examples/test-source
  * Zum Schluss bekommen Skript- und Stil-Verweise eine Version (?v=…), siehe asset-version.mjs.
  */
-import { cp, mkdir, rm } from 'node:fs/promises';
+import { cp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { buildDirectory } from '../packages/builder/build.js';
+import { MODELS } from '../packages/scan/models.js';
 import { versionAssets } from './asset-version.mjs';
+
+/** Dateien aus packages/scan, die der Browser braucht (ohne sharp/onnxruntime-node). */
+const MIT_TEXT = `MIT License
+
+Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+`;
+
+const SCAN_BROWSER_FILES = ['browser.js', 'decode.js', 'models.js', 'pipeline.js', 'rules.js', 'suggest.js'];
 
 const root = path.resolve(import.meta.dirname, '..');
 const out = path.join(root, 'dist/site');
@@ -27,14 +40,36 @@ const vendorDir = path.join(out, 'packages/redact/vendor/libheif');
 await mkdir(vendorDir, { recursive: true });
 await cp(path.join(libheifDir, 'libheif-bundle.mjs'), path.join(vendorDir, 'libheif-bundle.mjs'));
 await cp(path.join(libheifDir, 'LICENSE'), path.join(vendorDir, 'LICENSE'));
+// Inhaltsprüfung im Browser (Plan 4.6.2): nur die Teile ohne Node-Abhängigkeiten, dazu onnxruntime-web (MIT)
+const scanOut = path.join(out, 'packages/scan');
+await mkdir(scanOut, { recursive: true });
+for (const f of SCAN_BROWSER_FILES) await cp(path.join(root, 'packages/scan', f), path.join(scanOut, f));
+const ortDir = path.join(root, 'node_modules/onnxruntime-web');
+const ortOut = path.join(scanOut, 'vendor/ort');
+await mkdir(ortOut, { recursive: true });
+for (const f of ['ort.wasm.bundle.min.mjs', 'ort-wasm-simd-threaded.mjs', 'ort-wasm-simd-threaded.wasm']) await cp(path.join(ortDir, 'dist', f), path.join(ortOut, f));
+// Das npm-Paket enthält keine LICENSE-Datei (nur "license": "MIT" in package.json): Hinweis selbst schreiben
+const ortPkg = JSON.parse(await readFile(path.join(ortDir, 'package.json'), 'utf8'));
+await writeFile(
+  path.join(ortOut, 'LICENSE'),
+  `onnxruntime-web ${ortPkg.version} (${ortPkg.license}), Copyright (c) Microsoft Corporation\nhttps://github.com/microsoft/onnxruntime/blob/main/LICENSE\n\n${MIT_TEXT}`
+);
+// Modelldateien (rund 130 MB) kommen nicht ins Repo: --models <ordner> (vorher fetch-models.js) kopiert sie nach models/.
+// Ohne den Schalter fehlen sie, die Seite meldet dann „Automatische Prüfung nicht verfügbar“.
+const modelsArg = process.argv.indexOf('--models');
+if (modelsArg > 0) {
+  const modelsDir = path.resolve(process.argv[modelsArg + 1] ?? '');
+  await mkdir(path.join(out, 'models'), { recursive: true });
+  for (const m of Object.values(MODELS)) await cp(path.join(modelsDir, m.file), path.join(out, 'models', m.file));
+}
 const { photoCount } = await buildDirectory({
   sourceDir: path.join(root, 'examples/test-source'),
   outDir: path.join(out, 'examples/test')
 });
 // Testverzeichnis und fremder Code (libheif) bleiben unverändert
-const vendor = path.join(out, 'packages/redact/vendor') + path.sep;
+const vendors = ['packages/redact/vendor', 'packages/scan/vendor'].map((d) => path.join(out, d) + path.sep);
 const version = await versionAssets(out, {
-  skip: (p) => p === path.join(out, 'examples'),
-  keep: (p) => p.startsWith(vendor)
+  skip: (p) => p === path.join(out, 'examples') || p === path.join(out, 'models'),
+  keep: (p) => vendors.some((v) => p.startsWith(v))
 });
 console.log(`Seite gebaut: ${out} (${photoCount} Testfotos, Version ${version})`);

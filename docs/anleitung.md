@@ -88,6 +88,7 @@ Am **iPhone** vor Ort am besten „Foto aufnehmen“: Fotos aus der Mediathek, d
 3. Position: aus dem Foto (bevorzugt), sonst „Aktuelle Position des Geräts“ direkt am Objekt, sonst von Hand.
    Wählt man auf dem iPhone ein Foto aus der Mediathek, kann iOS den Standort vorher entfernen. Dann Geräteposition vor Ort nehmen.
 4. Schwärzen: Rechtecke über Hausnummern, Kfz-Kennzeichen, Namen, Klingelschilder und Gesichter ziehen. Die Flächen sind deckend schwarz, nicht verwischt.
+   Gesichter, Personen und Kennzeichen, die die automatische Prüfung gefunden hat, sind schon geschwärzt (gelb umrandet, siehe unten).
 5. Checkliste: Die Haken sind vorausgefüllt. Trifft etwas nicht zu (z. B. Kennzeichen noch lesbar), erst schwärzen.
 6. **„Foto einreichen“**.
 
@@ -104,6 +105,8 @@ Originalname sind entfernt. Das Original verlässt das Gerät nie.
 2. Jedes Foto ansehen, bei Bedarf schwärzen, dann unten in der festen Leiste **„Übernehmen und weiter“**.
    Art und Haken sind vorausgefüllt, die Position kommt aus dem Foto. Unbrauchbare Fotos „Überspringen“.
    Mit „Foto aufnehmen“ kommen weitere Fotos hinten in die Liste.
+   Ist die automatische Prüfung eines übernommenen Fotos erst danach fertig und findet etwas Ungeschwärztes, stellt die
+   Seite das Foto wieder auf „offen“ (Hinweis über der Liste): noch einmal öffnen, die Fläche ist dann gesetzt.
 3. Am Ende in der Sammlung **„N Fotos einreichen“**: alle Fotos landen in einem Pull Request (ein Commit, die Fotos
    werden parallel hochgeladen, 25 Fotos dauern so nur wenige Sekunden).
 
@@ -154,7 +157,19 @@ sondern mit `until` beenden (Datum JJJJ-MM-TT, Tag eingeschlossen, UTC):
 
 ### Automatische Inhaltsprüfung
 
-Jeder Pull Request wird zusätzlich automatisch geprüft: anzügliche Bilder, Gesichter, erkennbare Personen und
+**Schon auf der Bearbeiten-Seite:** Gleich nach der Auswahl prüft die Seite jedes Foto im Hintergrund, mit denselben
+Modellen wie der Check im Pull Request (etwa 3 Sekunden je Foto am Mac). Beim ersten Mal lädt sie dafür einmalig rund
+130 MB Prüfmodelle von der Seite selbst, danach liegen sie im Browser. Das Foto verlässt dabei das Gerät nicht.
+- Gefundene Gesichter, Personen und Kennzeichen sind beim Öffnen schon geschwärzt, **gelb umrandet**. Ein Fehlalarm
+  (z. B. ein Schild): die Fläche antippen, dann ist sie weg.
+- **Orange gestrichelt:** unsicher, z. B. Hydrantenkappen, die wie kleine Gesichter aussehen. Selbst ansehen.
+- Ist ein Fund beim Übernehmen nicht geschwärzt, fragt die Seite nach: So würde das Foto bei der Veröffentlichung gesperrt.
+- Ein anzügliches Foto lässt sich nicht übernehmen.
+- Hausnummern, Namen und Klingelschilder erkennt die Prüfung nicht. Die bleiben Handarbeit.
+- Klappt die Prüfung im Browser nicht (alter Browser, Modelle nicht ladbar), steht das über dem Foto; einreichen geht
+  trotzdem, die Sperre ist der Check im Pull Request.
+
+**Im Pull Request:** Jeder Pull Request wird zusätzlich automatisch geprüft: anzügliche Bilder, Gesichter, erkennbare Personen und
 Kfz-Kennzeichen. Das Ergebnis steht im Check „Fotos prüfen“ (Reiter „Checks“, Zusammenfassung).
 
 - **Rot (Sperre):** Das Foto wird nicht veröffentlicht, auch nach dem Merge nicht (die Veröffentlichung prüft noch einmal).
