@@ -5,6 +5,8 @@
 #      Person aus reviewers.json gekommen sein (oder unter die Selbstfreigabe-Ausnahme fallen).
 #   2. Inhaltsprüfung (anzüglich, Gesichter, Personen, Kennzeichen; Plan 4.6). Fehlalarme gibt eine Prüferin
 #      im Pull Request mit einer Bewertung „Erkennung geprüft“ frei, anzügliche Bilder nie.
+#      Fotos ohne Freigabe oder mit Sperre werden ausgelassen, alle übrigen veröffentlicht. Der Lauf bleibt grün,
+#      warnt aber an jedem ausgelassenen Foto; die Zusammenfassung des Laufs listet Datei und Grund.
 #   3. Builder: Metadaten-Regeln, Zellen, Vorschaubilder.
 #   4. Erzwungener Push eines einzigen Commits ohne Vorgänger ins öffentliche Repo: Gelöschte Fotos
 #      sind dort danach wirklich weg (keine Geschichte). Ohne Fotos wird ein leeres Verzeichnis

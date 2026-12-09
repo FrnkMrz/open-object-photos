@@ -12,12 +12,13 @@ import { readScanCache, scanFingerprint, scanKey, writeScanCache } from './cache
  * @param {string} o.sourceDir
  * @param {string} o.modelsDir
  * @param {Set<string>} [o.overrides]  Dateien (photos/…), für die eine Prüferin den Befund als Fehlalarm freigegeben hat
+ * @param {Set<string>} [o.exclude]  Dateien (photos/…), die gar nicht geprüft werden (z. B. ohne Freigabe, werden ohnehin nicht veröffentlicht)
  * @param {string} [o.cachePath]  Scan-Cache (JSON); unveränderte Fotos werden nicht erneut durch die Modelle geschickt
  * @param {(msg:string)=>void} [o.log]
  * @param {(bytes:Uint8Array)=>Promise<{findings:Array, blocked:boolean}>} [o.scan]  nur für Tests: ersetzt Modelle
  * @returns {Promise<{ results: Array<{file:string, blocked:boolean, findings:Array, cached:boolean}>, blocked: Array<{file:string, findings:Array}>, stats:{scanned:number, cached:number} }>}
  */
-export async function scanSource({ sourceDir, modelsDir, overrides = new Set(), cachePath, log = () => {}, scan, fingerprint = scanFingerprint() }) {
+export async function scanSource({ sourceDir, modelsDir, overrides = new Set(), exclude = new Set(), cachePath, log = () => {}, scan, fingerprint = scanFingerprint() }) {
   // Modelle erst laden, wenn wirklich ein Foto neu geprüft werden muss (warmer Cache: gar nicht)
   let scanner = scan;
   const getScanner = async () => {
@@ -33,6 +34,7 @@ export async function scanSource({ sourceDir, modelsDir, overrides = new Set(), 
   const results = [];
   const stats = { scanned: 0, cached: 0 };
   for (const p of found) {
+    if (exclude.has(p.rel)) continue;
     const bytes = new Uint8Array(await readFile(p.file));
     const key = scanKey(bytes, fingerprint);
     let r = cache.get(key);

@@ -174,11 +174,14 @@ export async function listPhotos(sourceDir) {
  * Löschen des letzten Fotos auch veröffentlicht wird. Sonst ist „keine Fotos“ ein Fehler.
  * addedAt: Zeitpunkt des Hinzufügens je Datei (rel → ISO-Zeit, z. B. aus Git); bestimmt bei Dubletten,
  * welches Foto bleibt (das ältere). Ohne Angabe entscheidet der Dateiname.
- * @param {{ sourceDir:string, outDir:string, now?:Date, log?:(msg:string)=>void, allowEmpty?:boolean, addedAt?:Record<string,string> }} options
+ * exclude: Dateien (photos/…), die nicht veröffentlicht werden (z. B. gesperrt oder ohne Freigabe). Sie werden
+ * gar nicht gelesen; da das Ziel neu geschrieben wird, verschwinden sie auch aus einer früheren Veröffentlichung.
+ * @param {{ sourceDir:string, outDir:string, now?:Date, log?:(msg:string)=>void, allowEmpty?:boolean, addedAt?:Record<string,string>,
+ *   exclude?:Set<string> }} options
  * @returns {Promise<{ manifest:object, photoCount:number, cellCount:number, duplicates:ReturnType<typeof findDuplicatePhotos>,
  *   published:Array<{ rel:string, kind:string, lat:number, lon:number, bytes:Uint8Array }> }>}
  */
-export async function buildDirectory({ sourceDir, outDir, now = new Date(), log = () => {}, allowEmpty = false, addedAt = {} }) {
+export async function buildDirectory({ sourceDir, outDir, now = new Date(), log = () => {}, allowEmpty = false, addedAt = {}, exclude = new Set() }) {
   let publisher;
   try {
     publisher = JSON.parse(await readFile(path.join(sourceDir, 'publisher.json'), 'utf8'));
@@ -192,6 +195,7 @@ export async function buildDirectory({ sourceDir, outDir, now = new Date(), log 
 
   const checked = [];
   for (const p of found) {
+    if (exclude.has(p.rel)) continue;
     const bytes = new Uint8Array(await readFile(p.file));
     const result = inspectPhoto(bytes, p.kind);
     if (result.problems.length) {
