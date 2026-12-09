@@ -154,16 +154,22 @@ function onScanChange(item) {
     showScan();
     refreshErrors();
   }
-  // Schon übernommen, bevor die Prüfung fertig war: jetzt nachsehen
-  if (item.status === 'done' && item.rects) {
-    const rb = blocksOf(item, item.rects);
-    if (rb && (rb.nsfw || rb.open.length)) {
-      removeSaved([item.savedName]);
-      Object.assign(item, { status: 'open', bytes: null, note: `${blockText(rb)} Bitte erneut öffnen${rb.nsfw ? ' und überspringen' : ' und schwärzen'}.` });
-      batchNote(`${item.file?.name || 'Ein Foto'}: zurückgestellt. ${item.note}`, 'warn');
-    }
-  }
+  recheckTaken(item);
   if (state.batch) renderBatch();
+}
+
+/**
+ * Übernommenes Foto gegen die Prüfung halten: item.rects sind genau die Flächen, die im gespeicherten JPEG stecken.
+ * Würde der Check etwas sperren, geht das Foto zurück auf „offen“. Läuft nach dem Übernehmen und, falls die Prüfung
+ * erst danach fertig wird, aus onScanChange.
+ */
+function recheckTaken(item) {
+  if (item.status !== 'done' || !item.rects) return;
+  const rb = blocksOf(item, item.rects);
+  if (!rb || !(rb.nsfw || rb.open.length)) return;
+  removeSaved([item.savedName]);
+  Object.assign(item, { status: 'open', bytes: null, note: `${blockText(rb)} Bitte erneut öffnen${rb.nsfw ? ' und überspringen' : ' und schwärzen'}.` });
+  batchNote(`${item.file?.name || 'Ein Foto'}: zurückgestellt. ${item.note}`, 'warn');
 }
 
 /** Vorschläge der Prüfung einmal je Öffnen einsetzen (die Person kann sie danach entfernen). */
@@ -1042,7 +1048,7 @@ function resetResult() {
 }
 
 /** Bereinigtes JPEG aus dem aktuellen Stand. */
-async function renderCurrent() {
+async function renderCurrent(rects) {
   const kind = state.kind;
   const s = state.photo.source;
   const info = {
@@ -1052,7 +1058,7 @@ async function renderCurrent() {
     bearingDeg: state.pos.origin === 'photo' ? s.bearingDeg : null,
     date: s.date
   };
-  const { bytes, width, height } = await renderCleanJpeg(state.photo.bitmap, state.rects, info);
+  const { bytes, width, height } = await renderCleanJpeg(state.photo.bitmap, rects, info);
   return { bytes, width, height, info, kind, name: suggestFileName(kind, info.date, bytes) };
 }
 
@@ -1102,12 +1108,15 @@ $('save').addEventListener('click', async () => {
       return;
     }
   }
+  // Genau diese Flächen gehen ins JPEG. Wird die Prüfung während des Kodierens fertig, setzt applyScan neue Flächen
+  // in state.rects, die im Bild fehlen: darum nie state.rects nach dem Warten verwenden.
+  const takenRects = plainRects(state.rects);
   setBusy(true);
   let next = false;
   let out = null;
   let submitting = false;
   try {
-    out = await renderCurrent();
+    out = await renderCurrent(takenRects);
 
     if (item) {
       // Sammlung: nur übernehmen, eingereicht wird am Ende alles zusammen
@@ -1119,11 +1128,13 @@ $('save').addEventListener('click', async () => {
         savedName: out.name,
         bytes: out.bytes,
         pos: { lat: out.info.lat, lon: out.info.lon },
-        rects: rb?.open.length ? null : plainRects(state.rects),
+        rects: rb?.open.length ? null : takenRects,
         note: item.status === 'duplicate' ? item.note : null
       });
       if (before && before !== out.name) await removeSaved([before]);
       if (!(await saveItem(item))) batchNote('Hinweis: Dieses Foto ließ sich im Browser nicht sichern (Speicher voll oder gesperrt). Bitte bald einreichen.', 'warn');
+      // Prüfung während Kodieren/Sichern fertig geworden: onScanChange sah das Foto noch als „offen“
+      recheckTaken(item);
       next = true;
       return;
     }
