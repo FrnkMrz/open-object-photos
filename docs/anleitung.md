@@ -148,7 +148,9 @@ sondern mit `until` beenden (Datum JJJJ-MM-TT, Tag eingeschlossen, UTC):
   freigegebenen Fotos bleiben öffentlich, neue brauchen eine zweite Person.
 - **Jemand scheidet aus:** `until` an den Eintrag. Seine früheren Freigaben bleiben gültig.
 - **Jemand kommt dazu:** neuer Eintrag, gern mit `since`.
-- Gelöschter Eintrag = alle damit freigegebenen Fotos gelten als nicht freigegeben, „Veröffentlichen“ bricht ab.
+- Gelöschter Eintrag = alle damit freigegebenen Fotos gelten als nicht freigegeben, „Veröffentlichen“ lässt sie aus
+  (sie verschwinden aus dem öffentlichen Verzeichnis). Hat gar kein Foto mehr eine Freigabe, bricht der Lauf ab und
+  ändert nichts: Dann ist meist `reviewers.json` kaputt.
 - Löscht eine Prüferin ihr GitHub-Konto, zählen ihre Freigaben spätestens nach dem Verfall des Freigabe-Caches nicht
   mehr (GitHub zeigt sie als `ghost`). Dann die betroffenen Fotos (Protokoll von „Veröffentlichen“) neu freigeben lassen.
 
@@ -159,6 +161,9 @@ Kfz-Kennzeichen. Das Ergebnis steht im Check „Fotos prüfen“ (Reiter „Chec
 
 - **Rot (Sperre):** Das Foto wird nicht veröffentlicht, auch nach dem Merge nicht (die Veröffentlichung prüft noch einmal).
   Stelle im Foto schwärzen und neu einreichen. Geschwärzte Flächen erkennt die Prüfung nicht mehr.
+  Die übrigen Fotos werden trotzdem veröffentlicht. Der Lauf „Veröffentlichen“ bleibt grün, zeigt aber eine gelbe Warnung
+  an jedem ausgelassenen Foto; die Zusammenfassung des Laufs listet Datei und Befund unter „Nicht veröffentlicht“.
+  War das Foto schon öffentlich (z. B. nach einer strengeren Prüfung), verschwindet es dort beim selben Lauf.
 - **Hinweis:** veröffentlicht wird trotzdem. Die genannte Stelle beim Prüfen genau ansehen. Typisch: Hydrantenkappen mit
   zwei Löchern hält die Erkennung für kleine Gesichter.
 - **Fehlalarm** (kein Gesicht, kein Kennzeichen): Eine Prüferin, nicht die einreichende Person, gibt im Pull Request unter
@@ -234,12 +239,12 @@ betroffene Person verlangt Löschung). Nur von einer Person mit Admin-Rechten, n
 3. Geschichte des Quell-Repos bereinigen, z. B. mit `git filter-repo --invert-paths --path photos/<art>/<datei>.jpg`
    in einem frischen Klon, dann `git push --force --all` (Schutzregel für `main` dafür kurz lockern).
 4. **Folge für die Freigabe-Prüfung:** Alle Commits ab dem ersten Auftauchen der Datei bekommen neue Kennungen. Ihre
-   Fotos lassen sich keinem gemergten Pull Request mehr zuordnen, „Veröffentlichen“ bricht für sie ab (das Protokoll
-   listet sie). Betroffen sind meist alle Fotos, die nach der gelöschten Datei dazukamen oder geändert wurden. Darum
+   Fotos lassen sich keinem gemergten Pull Request mehr zuordnen, „Veröffentlichen“ lässt sie aus (Warnung, die
+   Zusammenfassung listet sie) und nimmt sie aus dem öffentlichen Verzeichnis. Betroffen sind meist alle Fotos, die nach der gelöschten Datei dazukamen oder geändert wurden. Darum
    vorher die betroffenen Fotos über „Meine Fotos“ herunterladen; nach der Bereinigung sie dort löschen und über die
    Bearbeiten-Seite neu einreichen (neue Datei, neuer Pull Request), von einer zweiten Person freigeben und mergen
-   lassen. Den Freigabe-Cache unter „Actions → Caches“ löschen. Bis dahin bleibt das öffentliche Verzeichnis auf dem
-   letzten guten Stand (ohne das entfernte Foto, wenn Schritt 1 schon gelaufen ist).
+   lassen. Den Freigabe-Cache unter „Actions → Caches“ löschen. Bis dahin fehlen diese Fotos im öffentlichen
+   Verzeichnis; die übrigen bleiben.
 5. Beim GitHub-Support die Entfernung der alten Commits aus dem Quell-Repo beantragen („Remove sensitive data“, mit den
    alten Commit-Kennungen): Ohne das sind sie über die genaue Kennung noch eine Weile abrufbar. Alle Klone auf
    Rechnern von Mitgliedern löschen und neu klonen.

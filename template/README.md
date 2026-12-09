@@ -45,8 +45,8 @@ photos/fire_station/*.jpg   Feuerwachen
 - **Maßgeblich ist der Zeitpunkt der Freigabe** (bei Selbstfreigabe: des Merges), nicht der Tag des Laufs. Jeder Lauf
   prüft alle Fotos neu. Darum Einträge **nie löschen**, sondern beenden: Ausnahme vorbei → `until` auf den letzten
   gültigen Tag setzen; Person scheidet aus → `until` an ihren Eintrag. Ihre früheren Freigaben bleiben gültig, neue
-  zählen nicht mehr. Wer einen Eintrag ganz löscht, macht alle damit freigegebenen Fotos ungültig, und
-  „Veröffentlichen“ bricht ab, bis sie neu freigegeben sind.
+  zählen nicht mehr. Wer einen Eintrag ganz löscht, macht alle damit freigegebenen Fotos ungültig:
+  „Veröffentlichen“ lässt sie aus (sie verschwinden aus dem öffentlichen Verzeichnis), bis sie neu freigegeben sind.
 - Löscht jemand sein GitHub-Konto, erscheinen seine Bewertungen als `ghost` und zählen nicht mehr. Der Freigabe-Cache
   (siehe unten) hält die einmal geprüften Fakten fest, solange er nicht verfällt (GitHub löscht Caches nach 7 Tagen
   ohne Lauf). Sicher ist: betroffene Fotos von einer aktiven Prüferin neu freigeben lassen.
