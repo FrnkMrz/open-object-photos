@@ -26,7 +26,14 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run test:ci
-      - run: npm run build:site
+      # Modelle der Inhaltsprüfung für die Upload-Seite (Prüfung im Browser): feste Fassung und Prüfsumme aus
+      # packages/scan/models.js; der Cache-Schlüssel hängt an dieser Datei
+      - uses: actions/cache@v4
+        with:
+          path: .models
+          key: scan-models-${{ hashFiles('packages/scan/models.js') }}
+      - run: node packages/scan/fetch-models.js .models
+      - run: npm run build:site -- --models .models
       - uses: actions/upload-pages-artifact@v3
         with:
           path: dist/site

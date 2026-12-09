@@ -64,6 +64,8 @@
         <p class="hint">iPhone: In Safari öffnen. In der Mediathek unten „Mit Standort“ stehen lassen, sonst fehlt die Position im Foto. Fehlt sie trotzdem, am Objekt „Aktuelle Position des Geräts“ nutzen.</p>
         <p class="hint">„Mehrere Fotos“: in der Mediathek alle Fotos antippen, dann oben rechts bestätigen. Die Seite sortiert doppelte Fotos aus.
           Danach je Foto kurz ansehen, bei Bedarf schwärzen und unten „Übernehmen und weiter“ tippen. Am Ende reichst du alle zusammen mit einem Knopf ein.</p>
+        <p class="hint">Gleich nach der Auswahl prüft die Seite jedes Foto auf Gesichter, Personen, Kfz-Kennzeichen und anzügliche Inhalte, im Hintergrund und nur in diesem Browser.
+          Funde sind beim Öffnen schon geschwärzt. Beim ersten Mal lädt die Seite dafür einmalig die Prüfmodelle (rund 130 MB).</p>
         <p class="hint">Je Objekt nimmt die Seite höchstens 3 Fotos an (Feuerwache: 5), veröffentlichte Fotos zählen mit.</p>
         <p class="hint">Tipp: 3 bis 8 m vom Objekt entfernt stehen, Objekt und Umgebung (Bordstein, Laterne, Schild) ins Bild.</p>
       </section>
@@ -95,6 +97,7 @@
             Mit Finger oder Maus Rechtecke ziehen über <strong>Hausnummern, Kfz-Kennzeichen, Namen, Klingelschilder und Personen</strong>.
             Die Flächen werden deckend schwarz. Das Hydrantenschild darf lesbar bleiben.
           </p>
+          <p id="scan-status" class="status" role="status"></p>
           <div class="canvas-wrap"><canvas id="canvas" aria-label="Foto, Schwärzflächen mit Maus oder Finger ziehen"></canvas></div>
           <div class="row">
             <span id="rect-count" class="status"></span>

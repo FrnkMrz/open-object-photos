@@ -28,7 +28,9 @@ import {
 } from '../packages/redact/browser.js';
 import { parseToken, submitPhotos } from '../packages/redact/github.js';
 import { PhotoReader } from '../packages/reader/index.js';
+import { countText, coverage, hintBoxes, MIN_COVER, remainingBlocks, suggestRects } from '../packages/scan/suggest.js';
 import { loadSaved, removeSaved, saveItem } from './saved.js';
+import { createScanQueue } from './scan-queue.js';
 
 const $ = (id) => document.getElementById(id);
 // Auswahlfelder: Kamera, ein Foto (wie bisher, ohne Mehrfachauswahl: der iOS-Dialog bleibt der einfache) und mehrere Fotos
@@ -50,6 +52,8 @@ const state = {
   token: null,
   busy: false, // während Bereinigen/Einreichen: keine Navigation, kein neues Foto
   loadSeq: 0, // zählt Ladevorgänge; ein überholter Ladevorgang verwirft sein Ergebnis
+  hints: [], // unsichere Befunde der Prüfung (nur umrandet, nicht geschwärzt), Originalkoordinaten
+  scanApplied: false, // Vorschläge der Prüfung für das offene Foto schon eingesetzt (nur einmal je Öffnen)
   // Sammelmodus: null oder { items: [{ file, fromCamera, status: 'open'|'done'|'sent'|'skipped'|'duplicate', kind, savedName, bytes, pr,
   //   sha, fingerprint, hasGps, pos, note, name? }], index }. Wiederhergestellte Fotos (saved.js) haben file: null und name.
   batch: null
@@ -109,6 +113,106 @@ async function fileKeys(file) {
     /* ohne sichere Verbindung kein crypto.subtle: dann nur der Fingerabdruck */
   }
   return { sha, fingerprint: sourceFingerprint(info), hasGps: info.hasGps };
+}
+
+// --- Automatische Prüfung (Plan 4.6.2, Stufe 2) ------------------------------------
+// Gleich nach der Auswahl läuft jedes Foto im Hintergrund durch dieselben Modelle wie der Check im Pull Request.
+// Funde (Gesicht, Person, Kennzeichen) sind beim Öffnen schon als Schwärzflächen gesetzt; ein anzügliches Foto lässt
+// sich nicht übernehmen. Wer vor dem Ende der Prüfung übernimmt, bekommt das Foto zurück, falls noch etwas offen ist.
+
+let modelLoad = null; // { loaded, total } solange die Modelle laden
+const scanQueue = createScanQueue({
+  onChange: (item) => onScanChange(item),
+  onLoad: (p) => {
+    modelLoad = p.loaded < p.total ? p : null;
+    if (currentItem()?.scan?.status === 'running') showScan();
+  }
+});
+
+/** Eintrag des offenen Fotos (Sammlung) oder das Einzelfoto. */
+function currentItem() {
+  return state.batch ? (state.batch.items[state.batch.index] ?? null) : state.singleKeys;
+}
+
+/** Rechtecke ohne Zusatzfelder (für Speicherung am Eintrag). */
+const plainRects = (rects) => rects.map(({ x, y, w, h }) => ({ x, y, w, h }));
+
+/** Was der Check im Pull Request am übernommenen Stand noch sperren würde (null: keine Prüfung vorhanden). */
+function blocksOf(item, rects) {
+  if (item?.scan?.status !== 'done') return null;
+  return remainingBlocks(item.scan.result, rects, item.scan.scale);
+}
+
+function blockText(rb) {
+  if (rb.nsfw) return 'Die automatische Prüfung hält dieses Foto für anzüglich. So ein Foto kann nicht eingereicht werden.';
+  return `Die automatische Prüfung hat ${countText(rb.open)} gefunden, das nicht geschwärzt ist.`;
+}
+
+function onScanChange(item) {
+  if (item === currentItem() && state.photo) {
+    applyScan();
+    showScan();
+    refreshErrors();
+  }
+  // Schon übernommen, bevor die Prüfung fertig war: jetzt nachsehen
+  if (item.status === 'done' && item.rects) {
+    const rb = blocksOf(item, item.rects);
+    if (rb && (rb.nsfw || rb.open.length)) {
+      removeSaved([item.savedName]);
+      Object.assign(item, { status: 'open', bytes: null, note: `${blockText(rb)} Bitte erneut öffnen${rb.nsfw ? ' und überspringen' : ' und schwärzen'}.` });
+      batchNote(`${item.file?.name || 'Ein Foto'}: zurückgestellt. ${item.note}`, 'warn');
+    }
+  }
+  if (state.batch) renderBatch();
+}
+
+/** Vorschläge der Prüfung einmal je Öffnen einsetzen (die Person kann sie danach entfernen). */
+function applyScan() {
+  const it = currentItem();
+  if (state.scanApplied || it?.scan?.status !== 'done' || !state.photo) return;
+  state.scanApplied = true;
+  const { result, scale } = it.scan;
+  state.rects = [...suggestRects(result.findings, scale, state.photo.width, state.photo.height), ...state.rects];
+  // Hinweise, die ohnehin in einer geschwärzten Fläche liegen, nur ablenken
+  state.hints = hintBoxes(result.findings, scale).filter((h) => coverage(h, state.rects) < MIN_COVER);
+  draw();
+}
+
+function showScan() {
+  const el = $('scan-status');
+  const it = currentItem();
+  const sc = it?.scan;
+  el.className = 'status';
+  if (!sc) {
+    el.textContent = '';
+    return;
+  }
+  if (sc.status === 'queued' || sc.status === 'running') {
+    el.classList.add('loading');
+    el.textContent = modelLoad
+      ? `Automatische Prüfung: Prüfmodelle werden geladen (einmalig, ${Math.round(modelLoad.loaded / 1e6)} von ${Math.round(modelLoad.total / 1e6)} MB) …`
+      : 'Automatische Prüfung (Gesichter, Personen, Kennzeichen, anzügliche Inhalte) läuft im Hintergrund …';
+    return;
+  }
+  if (sc.status === 'off') {
+    el.textContent = `Automatische Prüfung nicht verfügbar (${sc.error}). Selbst genau ansehen; beim Einreichen prüft GitHub trotzdem.`;
+    return;
+  }
+  const f = sc.result.findings;
+  const nsfw = f.some((x) => x.type === 'nsfw' && x.level === 'block');
+  const found = f.filter((x) => x.level === 'block' && x.type !== 'nsfw');
+  const open = remainingBlocks(sc.result, state.rects, sc.scale).open;
+  const parts = [];
+  if (nsfw) parts.push(blockText({ nsfw: true }));
+  if (found.length && open.length) {
+    parts.push(`${countText(found)} gefunden, davon ${countText(open)} nicht geschwärzt: so würde das Foto bei der Veröffentlichung gesperrt.`);
+  } else if (found.length) {
+    parts.push(`${countText(found)} gefunden und vorsorglich geschwärzt (gelb umrandet). Passt eine Fläche nicht: antippen entfernt sie.`);
+  }
+  if (state.hints.length) parts.push(`Orange gestrichelt: unsicher (${countText(state.hints)}), bitte selbst ansehen.`);
+  if (!parts.length) parts.push('Nichts gefunden. Hausnummern, Namen und Schilder erkennt sie nicht: bitte trotzdem selbst ansehen.');
+  el.classList.add(nsfw || found.length || state.hints.length ? 'warn' : 'ok');
+  el.textContent = `Automatische Prüfung: ${parts.join(' ')}`;
 }
 
 // Veröffentlichte Fotos am Objekt zählen (nur im eigenen Verzeichnis): öffentliche Registry neben dieser Seite, Verzeichnisse auf GitHub Pages
@@ -373,6 +477,8 @@ async function onFile(file, fromCamera) {
   );
   state.photo = loaded;
   state.rects = [];
+  state.hints = [];
+  state.scanApplied = false;
   // Haken vorausgefüllt (wer etwas sieht, nimmt den Haken heraus und schwärzt). Die Rechtebestätigung bleibt, wie
   // die Person sie in dieser Sitzung gesetzt hat (nie von selbst an).
   state.checklist = Object.fromEntries(CHECKLIST_DE.map((c) => [c.id, c.confirm ? state.checklist[c.id] === true : true]));
@@ -390,6 +496,11 @@ async function onFile(file, fromCamera) {
   if (s.hasGps) usePosition({ lat: s.lat, lon: s.lon, accuracyM: s.accuracyM, origin: 'photo' });
   else if (fromCamera) await useDevicePosition();
   else showPosition();
+  const cur = currentItem();
+  if (cur && !cur.scan) scanQueue.add(cur); // z. B. als doppelt aussortiert und trotzdem geöffnet
+  if (cur?.scan?.status === 'queued') scanQueue.prioritize(cur);
+  applyScan();
+  showScan();
   draw();
   refreshErrors();
   renderBatch();
@@ -436,13 +547,16 @@ async function onFiles(files, fromCamera) {
     // Einzelfoto: doppelt nur als Hinweis, einreichen bleibt möglich
     const note = fresh[0].note ?? null;
     state.singleKeys = fresh[0];
+    scanQueue.add(fresh[0]);
     await onFile(fresh[0].file, fromCamera);
     state.dupNote = note;
     if (note) fileStatus(note, 'warn');
     return;
   }
   if (!state.batch) state.batch = { items: [], index: 0 };
+  state.singleKeys = null;
   state.batch.items.push(...fresh);
+  for (const it of fresh) if (it.status === 'open') scanQueue.add(it);
   const noGps = fresh.filter((it) => it.status === 'open' && !it.hasGps).length;
   fileStatus('');
   batchNote(
@@ -474,6 +588,21 @@ function nextOpen() {
 
 const STATUS_DE = { open: 'offen', done: 'bereit', sent: 'eingereicht', skipped: 'übersprungen', duplicate: 'doppelt' };
 
+/** Kurzer Prüfstand in der Liste der Sammlung. */
+function scanLabel(it) {
+  if (it.status === 'sent' || it.status === 'skipped' || it.status === 'duplicate') return '';
+  const s = it.scan?.status;
+  if (s === 'queued') return ' · Prüfung wartet';
+  if (s === 'running') return ' · wird geprüft';
+  if (s !== 'done') return '';
+  const f = it.scan.result.findings.filter((x) => x.level === 'block');
+  if (!f.length) return ' · geprüft';
+  const text = countText(f.map((x) => ({ type: x.type === 'nsfw' ? 'anzüglich' : x.type })));
+  // Übernommen und alles geschwärzt (oder bewusst trotzdem übernommen: rects null, dann bleibt der Befund stehen)
+  const rb = it.status === 'done' && it.rects ? blocksOf(it, it.rects) : null;
+  return rb && !rb.nsfw && !rb.open.length ? ` · geprüft, ${text} geschwärzt` : ` · Prüfung: ${text}`;
+}
+
 function renderBatch() {
   const b = state.batch;
   $('batch').hidden = !b;
@@ -491,7 +620,7 @@ function renderBatch() {
       const li = document.createElement('li');
       if (i === b.index) li.setAttribute('aria-current', 'true');
       const btn = Object.assign(document.createElement('button'), { type: 'button', className: `secondary ${it.status}` });
-      btn.textContent = `${it.file?.name || it.name || 'Foto'} – ${STATUS_DE[it.status]}${it.kind && (it.status === 'done' || it.status === 'sent') ? ` (${KIND_LABELS_DE[it.kind]})` : ''}`;
+      btn.textContent = `${it.file?.name || it.name || 'Foto'} – ${STATUS_DE[it.status]}${it.kind && (it.status === 'done' || it.status === 'sent') ? ` (${KIND_LABELS_DE[it.kind]})` : ''}${scanLabel(it)}`;
       if (it.note) btn.title = it.note;
       btn.disabled = state.busy || it.status === 'sent' || !it.file; // wiederhergestellt: nur noch einreichen
       btn.addEventListener('click', () => openItem(i));
@@ -519,7 +648,16 @@ function renderQuickbar() {
   if (!show) return;
   const sum = summarizeBatch(b.items);
   const info = $('quick-info');
-  const warn = state.limitMsg ? 'Höchstzahl am Objekt erreicht' : !state.pos ? 'keine Position' : state.dupNote ? 'doppelt' : null;
+  const sc = currentItem()?.scan?.status;
+  const warn = state.limitMsg
+    ? 'Höchstzahl am Objekt erreicht'
+    : !state.pos
+      ? 'keine Position'
+      : state.dupNote
+        ? 'doppelt'
+        : sc === 'queued' || sc === 'running'
+          ? 'Prüfung läuft'
+          : null;
   const kindLabel = KIND_LABELS_DE[state.kind] ?? 'Art wählen';
   info.replaceChildren(
     `Foto ${b.index + 1} von ${sum.total} · `,
@@ -567,6 +705,7 @@ $('batch-clear').addEventListener('click', () => {
   const { done } = summarizeBatch(state.batch.items);
   if (!confirm(done ? `Sammlung leeren? ${done} bereite(s) Foto(s) sind noch nicht eingereicht und gehen verloren.` : 'Sammlung leeren?')) return;
   removeSaved(state.batch.items.filter((it) => it.status === 'done').map((it) => it.savedName));
+  scanQueue.clear();
   state.batch = null;
   batchNote('');
   state.photo?.bitmap.close?.();
@@ -588,6 +727,26 @@ function setBatchResult(...nodes) {
 $('submit-all').addEventListener('click', async () => {
   if (state.busy) return;
   const status = $('submit-status');
+  // Erst einreichen, wenn die automatische Prüfung aller bereiten Fotos fertig ist (zurückgestellte fallen heraus)
+  const pending = state.batch.items.filter((it) => it.status === 'done' && it.scanDone && (it.scan.status === 'queued' || it.scan.status === 'running'));
+  if (pending.length) {
+    setBusy(true);
+    status.className = 'status loading';
+    status.textContent = `Warte auf die automatische Prüfung (${pending.length} ${pending.length === 1 ? 'Foto' : 'Fotos'}) …`;
+    try {
+      for (const it of pending) scanQueue.prioritize(it);
+      await Promise.all(pending.map((it) => it.scanDone));
+    } finally {
+      setBusy(false);
+    }
+    const back = pending.filter((it) => it.status !== 'done').length;
+    if (back) {
+      status.className = 'status warn';
+      status.textContent = `Nicht eingereicht: ${back} ${back === 1 ? 'Foto wurde' : 'Fotos wurden'} von der Prüfung zurückgestellt (siehe Liste). Bitte bearbeiten oder überspringen, dann erneut einreichen.`;
+      return;
+    }
+    status.textContent = '';
+  }
   const ready = state.batch.items.filter((it) => it.status === 'done');
   const files = ready.map((it) => ({ kind: it.kind, name: it.savedName, bytes: it.bytes }));
   if (!accessReady(status)) {
@@ -770,6 +929,14 @@ function draw() {
   ctx.drawImage(ph.bitmap, 0, 0, canvas.width, canvas.height);
   ctx.fillStyle = '#000';
   for (const r of state.rects) ctx.fillRect(r.x * scale, r.y * scale, r.w * scale, r.h * scale);
+  ctx.save();
+  ctx.lineWidth = Math.max(2, 3 * scale);
+  ctx.strokeStyle = '#facc15';
+  for (const r of state.rects.filter((x) => x.auto)) ctx.strokeRect(r.x * scale, r.y * scale, r.w * scale, r.h * scale);
+  ctx.strokeStyle = '#f97316';
+  ctx.setLineDash([8, 6]);
+  for (const r of state.hints) ctx.strokeRect(r.x * scale, r.y * scale, r.w * scale, r.h * scale);
+  ctx.restore();
   if (state.drag?.rect) {
     const r = state.drag.rect;
     ctx.save();
@@ -809,9 +976,18 @@ function endDrag() {
   if (state.drag.rect) {
     state.rects.push(state.drag.rect);
     resetResult();
+  } else {
+    // Antippen ohne Ziehen: vorgeschlagene Fläche der Prüfung an dieser Stelle entfernen (Fehlalarm)
+    const { x, y } = state.drag.start;
+    const i = state.rects.findLastIndex((r) => r.auto && x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h);
+    if (i >= 0) {
+      state.rects.splice(i, 1);
+      resetResult();
+    }
   }
   state.drag = null;
   draw();
+  showScan();
 }
 canvas.addEventListener('pointerup', endDrag);
 canvas.addEventListener('pointercancel', () => {
@@ -823,12 +999,14 @@ $('undo').addEventListener('click', () => {
   state.rects.pop();
   resetResult();
   draw();
+  showScan();
 });
 $('clear').addEventListener('click', () => {
   if (state.rects.length && !confirm('Alle Schwärzflächen entfernen?')) return;
   state.rects = [];
   resetResult();
   draw();
+  showScan();
 });
 
 let resizeTimer;
@@ -841,7 +1019,9 @@ window.addEventListener('resize', () => {
 
 function currentErrors() {
   const errors = validateBeforeSave({ kind: state.kind, lat: state.pos?.lat, lon: state.pos?.lon, checklist: state.checklist });
-  return state.limitMsg ? [...errors, state.limitMsg] : errors;
+  if (state.limitMsg) errors.push(state.limitMsg);
+  if (blocksOf(currentItem(), state.rects)?.nsfw) errors.push(blockText({ nsfw: true }));
+  return errors;
 }
 
 function refreshErrors(show = false) {
@@ -896,6 +1076,32 @@ $('save').addEventListener('click', async () => {
   const status = $('save-status');
   // Eintrag der Sammlung vor dem Warten festhalten (die Navigation ist zwar gesperrt, aber sicher ist sicher)
   const item = state.batch ? state.batch.items[state.batch.index] : null;
+  const scanned = currentItem();
+  // Einzelfoto geht sofort als Pull Request raus: vorher die Prüfung abwarten (Sammlung: läuft im Hintergrund weiter)
+  if (!item && scanned?.scanDone && (scanned.scan.status === 'queued' || scanned.scan.status === 'running')) {
+    setBusy(true);
+    status.className = 'status loading';
+    status.textContent = 'Warte auf die automatische Prüfung …';
+    scanQueue.prioritize(scanned);
+    try {
+      await scanned.scanDone;
+    } finally {
+      setBusy(false);
+      status.textContent = '';
+    }
+    if (refreshErrors(true).length) return;
+  }
+  const rb = blocksOf(scanned, state.rects);
+  if (rb?.open.length) {
+    const ok = confirm(
+      `${blockText(rb)}\n\nSo wird das Foto bei der Veröffentlichung gesperrt, außer eine Prüferin gibt es als Fehlalarm frei.\n\n` +
+        '„Abbrechen“: zurück zum Schwärzen. „OK“: trotzdem übernehmen.'
+    );
+    if (!ok) {
+      $('canvas').scrollIntoView({ behavior: 'smooth', block: 'center' });
+      return;
+    }
+  }
   setBusy(true);
   let next = false;
   let out = null;
@@ -906,7 +1112,16 @@ $('save').addEventListener('click', async () => {
     if (item) {
       // Sammlung: nur übernehmen, eingereicht wird am Ende alles zusammen
       const before = item.status === 'done' ? item.savedName : null;
-      Object.assign(item, { status: 'done', kind: out.kind, savedName: out.name, bytes: out.bytes, pos: { lat: out.info.lat, lon: out.info.lon } });
+      // rects + note: Ist die Prüfung noch nicht fertig, sieht onScanChange damit später nach (und stellt ggf. zurück)
+      Object.assign(item, {
+        status: 'done',
+        kind: out.kind,
+        savedName: out.name,
+        bytes: out.bytes,
+        pos: { lat: out.info.lat, lon: out.info.lon },
+        rects: rb?.open.length ? null : plainRects(state.rects),
+        note: item.status === 'duplicate' ? item.note : null
+      });
       if (before && before !== out.name) await removeSaved([before]);
       if (!(await saveItem(item))) batchNote('Hinweis: Dieses Foto ließ sich im Browser nicht sichern (Speicher voll oder gesperrt). Bitte bald einreichen.', 'warn');
       next = true;
