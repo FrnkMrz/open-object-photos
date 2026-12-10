@@ -2,12 +2,14 @@
 /**
  * Inhaltsprüfung im Check eines Pull Requests: anzüglich, Gesichter, Personen, Kennzeichen (Plan 4.6).
  *
- * Aufruf: node packages/scan/cli.js <quellordner> --models <ordner> [--scan-cache <datei>]
+ * Aufruf: node packages/scan/cli.js <quellordner> --models <ordner> [--scan-cache <datei>] [--report-json <datei>]
+ * --report-json: Ergebnis je Foto für den Kommentar im Pull Request (pr-comment.js). In GitHub Actions stehen gesperrte
+ * Fotos außerdem als Fehler-Markierung an der Datei (Reiter „Files changed“ und Liste der Checks).
  * Exit 1, wenn ein Foto gesperrt ist. Befunde stehen im Protokoll und (in GitHub Actions) in der Zusammenfassung.
  * Fehlalarme gibt eine Prüferin im Pull Request frei (Prüfvermerk „Erkennung geprüft“); das wertet erst die
  * Veröffentlichung aus. Bei anzüglichen Bildern gibt es keine Ausnahme.
  */
-import { appendFile } from 'node:fs/promises';
+import { appendFile, writeFile } from 'node:fs/promises';
 import { formatReport, scanSource } from './run.js';
 
 const args = process.argv.slice(2);
@@ -17,6 +19,7 @@ const opt = (name) => {
 };
 const modelsDir = opt('models');
 const cachePath = opt('scan-cache');
+const reportPath = opt('report-json');
 const sourceDir = args.find((a, k) => !a.startsWith('--') && !args[k - 1]?.startsWith('--'));
 if (!sourceDir || !modelsDir) {
   console.error('Aufruf: scan <quellordner> --models <ordner>');
@@ -27,6 +30,16 @@ try {
   const { results, blocked } = await scanSource({ sourceDir, modelsDir, cachePath, log: (m) => console.log(m) });
   const report = formatReport(results);
   console.log(report);
+  if (reportPath) await writeFile(reportPath, JSON.stringify({ results }));
+  if (process.env.GITHUB_ACTIONS) {
+    // Markierung an der Datei: Wert in einer Zeile, Sonderzeichen nach den Regeln von GitHub kodiert
+    const enc = (s) => String(s).replace(/%/g, '%25').replace(/\r/g, '%0D').replace(/\n/g, '%0A');
+    const prop = (s) => enc(s).replace(/:/g, '%3A').replace(/,/g, '%2C');
+    for (const r of blocked) {
+      const why = r.findings.filter((f) => f.level === 'block').map((f) => f.text).join('; ');
+      console.log(`::error file=${prop(r.file)},title=${prop('Foto gesperrt')}::${enc(why)}`);
+    }
+  }
   if (process.env.GITHUB_STEP_SUMMARY) {
     await appendFile(
       process.env.GITHUB_STEP_SUMMARY,

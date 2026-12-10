@@ -9,6 +9,7 @@ on:
 
 permissions:
   contents: read
+  pull-requests: write # Ergebnis je Foto als Kommentar im Pull Request (letzter Schritt)
 
 jobs:
   check:
@@ -38,9 +39,9 @@ jobs:
         working-directory: tool
       - name: Builder-Prüfung
         if: steps.count.outputs.n != '0'
-        run: node tool/packages/builder/cli.js source "$RUNNER_TEMP/out"
+        run: node tool/packages/builder/cli.js source "$RUNNER_TEMP/out" --report-json "$RUNNER_TEMP/builder.json"
       - name: Modelle der Inhaltsprüfung aus dem Cache
-        if: steps.count.outputs.n != '0'
+        if: ${{ !cancelled() && steps.count.outputs.n != '0' }}
         uses: actions/cache@v4
         with:
           path: ${{ runner.temp }}/models
@@ -48,14 +49,27 @@ jobs:
       # Ergebnisse der Inhaltsprüfung je Fotoinhalt + Modell- + Regelstand: unveränderte Fotos (auch die schon auf
       # main veröffentlichten) laufen nicht erneut durch die Modelle. Modelle lädt die Prüfung nur bei Bedarf.
       - name: Scan-Cache
-        if: steps.count.outputs.n != '0'
+        if: ${{ !cancelled() && steps.count.outputs.n != '0' }}
         uses: actions/cache@v4
         with:
           path: ${{ runner.temp }}/oop-cache
           key: oop-cache-check-${{ github.run_id }}
           restore-keys: oop-cache-
+      # Läuft auch, wenn die Builder-Prüfung ein Problem fand: so stehen alle Befunde auf einmal im Kommentar
       - name: Inhaltsprüfung
-        if: steps.count.outputs.n != '0'
+        if: ${{ !cancelled() && steps.count.outputs.n != '0' && hashFiles('tool/node_modules/onnxruntime-node/package.json') != '' }}
         run: |
           mkdir -p "$RUNNER_TEMP/oop-cache"
-          node tool/packages/scan/cli.js source --models "$RUNNER_TEMP/models" --scan-cache "$RUNNER_TEMP/oop-cache/scan-cache.json"
+          node tool/packages/scan/cli.js source --models "$RUNNER_TEMP/models" --scan-cache "$RUNNER_TEMP/oop-cache/scan-cache.json" --report-json "$RUNNER_TEMP/scan.json"
+      # Ergebnis je Foto als Kommentar im Pull Request (einer, bei jedem Lauf aktualisiert), auch wenn ein Schritt
+      # vorher scheiterte: dann steht dort, was nicht lief
+      - name: Ergebnis in den Pull Request
+        if: ${{ !cancelled() && github.event_name == 'pull_request' && steps.count.outputs.n != '0' && hashFiles('tool/packages/scan/pr-comment.js') != '' }}
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          git -C source diff --name-only --diff-filter=AMR "$BASE_SHA" "$HEAD_SHA" -- photos > "$RUNNER_TEMP/changed.txt" || true
+          node tool/packages/scan/pr-comment.js --changed "$RUNNER_TEMP/changed.txt" --builder "$RUNNER_TEMP/builder.json" --scan "$RUNNER_TEMP/scan.json"
