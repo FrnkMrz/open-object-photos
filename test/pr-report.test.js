@@ -75,6 +75,28 @@ describe('Kommentar im Pull Request', () => {
     expect(body).toContain('`photos/fire_hydrant/old.jpg`: Kennzeichen (84 %');
   });
 
+  it('Builder gescheitert ohne Foto-Bezug (z. B. publisher.json fehlt): nicht grün', () => {
+    const { body, failed } = formatPrComment({
+      changed: [C],
+      builder: { ok: false, message: 'publisher.json fehlt oder ist kein gültiges JSON', problems: [] },
+      scan: { results: [{ file: C, blocked: false, findings: [] }] }
+    });
+    expect(failed).toBe(true);
+    expect(body).not.toContain('in Ordnung.**');
+    expect(body).toContain('**Builder:** publisher.json fehlt');
+  });
+
+  it('Datei-Problem an einem älteren Foto wird genannt', () => {
+    const { body, failed } = formatPrComment({
+      changed: [C],
+      builder: { ok: false, message: '1 Problem(e)', problems: [`${OLD}: Bild zu klein (360×480, mindestens 640 px)`] },
+      scan: { results: [{ file: C, blocked: false, findings: [] }] }
+    });
+    expect(failed).toBe(true);
+    expect(body).toContain('**Probleme an Fotos, die schon im Repo liegen**');
+    expect(body).toContain('`photos/fire_hydrant/old.jpg`: Bild zu klein');
+  });
+
   it('Pipe im Grund zerbricht die Tabelle nicht', () => {
     const { body } = formatPrComment({
       changed: [A],

@@ -10,6 +10,7 @@
  * Veröffentlichung aus. Bei anzüglichen Bildern gibt es keine Ausnahme.
  */
 import { appendFile, writeFile } from 'node:fs/promises';
+import { annotationMessage, annotationProp } from '../builder/report.js';
 import { formatReport, scanSource } from './run.js';
 
 const args = process.argv.slice(2);
@@ -32,12 +33,12 @@ try {
   console.log(report);
   if (reportPath) await writeFile(reportPath, JSON.stringify({ results }));
   if (process.env.GITHUB_ACTIONS) {
-    // Markierung an der Datei: Wert in einer Zeile, Sonderzeichen nach den Regeln von GitHub kodiert
-    const enc = (s) => String(s).replace(/%/g, '%25').replace(/\r/g, '%0D').replace(/\n/g, '%0A');
-    const prop = (s) => enc(s).replace(/:/g, '%3A').replace(/,/g, '%2C');
+    // Markierung an der Datei. Pfad wie im Repo (photos/…), nicht wie im Arbeitsordner der Action (source/photos/…):
+    // GitHub ordnet die Markierung über den Repo-Pfad der Datei im Pull Request zu, wie bei den Warnungen der
+    // Veröffentlichung (builder/report.js, publish/run.js).
     for (const r of blocked) {
       const why = r.findings.filter((f) => f.level === 'block').map((f) => f.text).join('; ');
-      console.log(`::error file=${prop(r.file)},title=${prop('Foto gesperrt')}::${enc(why)}`);
+      console.log(`::error file=${annotationProp(r.file)},title=Foto gesperrt::${annotationMessage(why)}`);
     }
   }
   if (process.env.GITHUB_STEP_SUMMARY) {

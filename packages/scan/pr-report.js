@@ -67,9 +67,13 @@ export function formatPrComment({ changed, builder, scan, link = null, runUrl = 
   // Gesperrte Fotos, die schon im Repo liegen (nicht aus diesem Pull Request): sie lassen den Check ebenfalls scheitern
   const older = (scan?.results ?? []).filter((r) => r.blocked && !changed.includes(r.file));
 
+  // Datei-Probleme an Fotos, die nicht aus diesem Pull Request stammen (lassen den Check ebenfalls scheitern)
+  const olderFiles = [...byFile].filter(([rel]) => !changed.includes(rel));
+  const builderFailed = Boolean(builder && !builder.ok);
+
   const n = changed.length;
   const incomplete = !builder || !scan;
-  const failed = bad > 0 || older.length > 0 || general.length > 0 || incomplete;
+  const failed = bad > 0 || older.length > 0 || general.length > 0 || olderFiles.length > 0 || builderFailed || incomplete;
   let head;
   if (incomplete && !bad) head = '⏸ **Die Prüfung lief nicht vollständig.** Das liegt nicht an den Fotos, sondern am Lauf selbst (z. B. Netz). Lauf neu starten: „Re-run jobs“.';
   else if (bad) head = `❌ **${bad} von ${n} ${n === 1 ? 'Foto' : 'Fotos'} gesperrt.** Diese werden nicht veröffentlicht.`;
@@ -79,7 +83,12 @@ export function formatPrComment({ changed, builder, scan, link = null, runUrl = 
   const parts = [REPORT_MARKER, '### Fotos prüfen', '', head, ''];
   if (rows.length) parts.push('| Foto | Ergebnis | Grund |', '|---|---|---|', ...rows, '');
   if (general.length) parts.push('**Probleme im Quell-Repo:**', ...general.map((g) => `- ${g}`), '');
-  if (builder && !builder.ok && builder.message && !general.length && !byFile.size) parts.push(`**Builder:** ${builder.message}`, '');
+  if (builderFailed && !general.length && !byFile.size) parts.push(`**Builder:** ${builder.message || 'Prüfung gescheitert (siehe Protokoll)'}`, '');
+  if (olderFiles.length) {
+    parts.push('**Probleme an Fotos, die schon im Repo liegen** (nicht aus diesem Pull Request):');
+    for (const [rel, list] of olderFiles) parts.push(`- \`${rel}\`: ${list.join('; ')}`);
+    parts.push('');
+  }
   if (older.length) {
     parts.push('**Schon im Repo und gesperrt** (nicht aus diesem Pull Request):');
     for (const r of older) parts.push(`- \`${r.file}\`: ${r.findings.filter((f) => f.level === 'block').map((f) => f.text).join('; ')}`);
