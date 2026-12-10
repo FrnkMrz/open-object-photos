@@ -89,6 +89,10 @@ describe('Geometrie der Schwärzflächen', () => {
 describe('Speichern', () => {
   it('verlangt Art, Position und vollständige Checkliste', () => {
     expect(validateBeforeSave({ kind: 'fire_hydrant', lat: 49.45, lon: 11.07, checklist: allChecked })).toEqual([]);
+    expect(validateBeforeSave({ kind: 'fire_hydrant', lat: 49.45, lon: 11.07, checklist: allChecked, width: 640, height: 480 })).toEqual([]);
+    expect(validateBeforeSave({ kind: 'fire_hydrant', lat: 49.45, lon: 11.07, checklist: allChecked, width: 360, height: 480 })).toEqual([
+      'Foto zu klein (360×480 px, mindestens 640 px an der langen Seite). Bitte das Original statt einer verkleinerten Kopie wählen.'
+    ]);
     const e = validateBeforeSave({ kind: 'x', lat: null, lon: null, checklist: { persons: true } });
     expect(e).toHaveLength(4);
     expect(e[2]).toMatch(/3 offen/); // Rechtebestätigung zählt extra

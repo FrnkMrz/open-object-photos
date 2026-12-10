@@ -1030,7 +1030,14 @@ window.addEventListener('resize', () => {
 // --- Einreichen ----------------------------------------------------------------
 
 function currentErrors() {
-  const errors = validateBeforeSave({ kind: state.kind, lat: state.pos?.lat, lon: state.pos?.lon, checklist: state.checklist });
+  const errors = validateBeforeSave({
+    kind: state.kind,
+    lat: state.pos?.lat,
+    lon: state.pos?.lon,
+    checklist: state.checklist,
+    width: state.photo?.width,
+    height: state.photo?.height
+  });
   if (state.limitMsg) errors.push(state.limitMsg);
   if (blocksOf(currentItem(), state.rects)?.nsfw) errors.push(blockText({ nsfw: true }));
   return errors;

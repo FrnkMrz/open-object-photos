@@ -142,6 +142,20 @@ describe('runPublish', () => {
     expect(md).toContain('Erkennung geprüft');
   });
 
+  it('zu kleines Foto wird ausgelassen, die anderen erscheinen (10.12.: ein Defi-Foto 360×480 hielt alles auf)', async () => {
+    await addPhoto('photos/defibrillator/small.jpg', await gpsJpeg({ lat: 49.4542, lon: 11.0778 }, [360, 480], { r: 90, g: 90, b: 90 }));
+    const summary = path.join(dir, 'summary.md');
+    const r = await publish({
+      approved: ['photos/fire_hydrant/ok.jpg', 'photos/defibrillator/small.jpg'],
+      env: { GITHUB_ACTIONS: 'true', GITHUB_STEP_SUMMARY: summary }
+    });
+    expect(r.exitCode).toBe(0);
+    expect(r.photoCount).toBe(1);
+    expect(r.skipped.find((s) => s.file === 'photos/defibrillator/small.jpg')).toMatchObject({ cause: 'file' });
+    expect(r.lines.some((l) => l.startsWith('::warning file=photos/defibrillator/small.jpg,title=Nicht veröffentlicht::Datei: Bild zu klein'))).toBe(true);
+    expect(await readFile(summary, 'utf8')).toContain('mindestens 640 px');
+  });
+
   it('ein früher veröffentlichtes Foto verschwindet, sobald es gesperrt ist', async () => {
     const approved = ['photos/fire_hydrant/ok.jpg', 'photos/fire_hydrant/plate.jpg', 'photos/fire_hydrant/pushed.jpg'];
     const first = await publish({ approved });
