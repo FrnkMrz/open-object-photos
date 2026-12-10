@@ -238,7 +238,7 @@ export function renderIndexPage(manifest, cells, { uploadUrl, places, mapAssets 
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="${assets ? "default-src 'none'; script-src 'self'; img-src 'self' https://tile.openstreetmap.org data:; style-src 'self' 'unsafe-inline'" : "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'"}">
+<meta http-equiv="Content-Security-Policy" content="base-uri 'none'; form-action 'none'; ${assets ? "default-src 'none'; script-src 'self'; img-src 'self' https://tile.openstreetmap.org data:; style-src 'self' 'unsafe-inline'" : "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'"}">
 <meta name="referrer" content="no-referrer">
 <title>${esc(manifest.publisher)}: Objektfotos</title>
 <style>

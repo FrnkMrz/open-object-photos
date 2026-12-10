@@ -3,6 +3,7 @@
 // + Pull Request im Quell-Repo, siehe github.js). Außerdem lesend die öffentliche Registry und die Fotoverzeichnisse
 // auf GitHub Pages, um veröffentlichte Fotos am Objekt zu zählen (Höchstzahl je Objekt).
 // Das Original verlässt den Browser nie.
+import { REPO_KEY, TOKEN_KEY, readLogin, writeAccess } from '../access-storage.js';
 import {
   CHECKLIST_DE,
   countAtObject,
@@ -68,8 +69,6 @@ const state = {
 // --- GitHub-Zugang ---------------------------------------------------------------
 
 // Quell-Repo: aus ?repo=konto/repo (Link der Wehr), sonst zuletzt verwendet. Kein Geheimnis, nur ein Name.
-const REPO_KEY = 'oop-upload-repo';
-const TOKEN_KEY = 'oop-github-token';
 const store = {
   get: (k) => {
     try {
@@ -244,10 +243,13 @@ async function publishedAt({ lat, lon, kind }) {
 
 const repoFromLink = parseRepo(new URLSearchParams(location.search).get('repo') ?? '');
 // Repo aus dem Link gleich merken: Wer die Seite später ohne ?repo öffnet (Lesezeichen, Home-Bildschirm), hat es trotzdem
-if (repoFromLink) store.set(REPO_KEY, repoFromLink);
-$('repo').value = repoFromLink ?? parseRepo(store.get(REPO_KEY) ?? '') ?? '';
+if (repoFromLink) {
+  writeAccess(REPO_KEY, repoFromLink, 'sessionStorage');
+  store.set(REPO_KEY, repoFromLink);
+}
+$('repo').value = repoFromLink ?? parseRepo(readLogin(REPO_KEY) ?? '') ?? '';
 if (parseRepo($('repo').value)) $('manage-link').href = `../manage/?repo=${encodeURIComponent(parseRepo($('repo').value))}`;
-state.token = parseToken(store.get(TOKEN_KEY) ?? '');
+state.token = parseToken(readLogin(TOKEN_KEY) ?? '');
 
 const currentRepo = () => parseRepo($('repo').value);
 
@@ -335,6 +337,8 @@ $('access-save').addEventListener('click', () => {
   if (!state.token) return showAccess('Bitte den Token einfügen.', 'warn');
   $('token').value = '';
   store.set(REPO_KEY, repo);
+  writeAccess(REPO_KEY, repo, 'sessionStorage');
+  writeAccess(TOKEN_KEY, state.token, 'sessionStorage');
   store.set(TOKEN_KEY, $('remember').checked ? state.token : null);
   showAccess();
   $('access-forget').focus();
@@ -342,6 +346,7 @@ $('access-save').addEventListener('click', () => {
 $('access-forget').addEventListener('click', () => {
   state.token = null;
   store.set(TOKEN_KEY, null);
+  writeAccess(TOKEN_KEY, null, 'sessionStorage');
   $('token').value = '';
   showAccess('Token verworfen. Zum Einreichen neu einrichten.', 'ok');
   $('token').focus();

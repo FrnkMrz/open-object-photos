@@ -15,22 +15,23 @@ jobs:
   check:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           path: source
+          persist-credentials: false
           fetch-depth: 0 # Geschichte: bei doppelten Fotos gilt das neuere als Dublette
       - name: Fotos vorhanden?
         id: count
         run: echo "n=$(find source/photos -type f -iname '*.jp*g' | wc -l)" >> "$GITHUB_OUTPUT"
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         if: steps.count.outputs.n != '0'
         with:
           repository: FrnkMrz/open-object-photos
-          # Aufbauphase: Werkzeug vom aktuellen Stand (main). Später auf eine feste Version pinnen
-          # (siehe docs/anleitung.md, „Werkzeug-Version“). In check.yml und publish.yml gleich halten.
-          ref: main
+          # In check.yml und publish.yml gemeinsam aktualisieren.
+          ref: e06a406aa9ec21a0e462991aa844f2810983f8a8
           path: tool
-      - uses: actions/setup-node@v4
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         if: steps.count.outputs.n != '0'
         with:
           node-version: 22
@@ -42,7 +43,7 @@ jobs:
         run: node tool/packages/builder/cli.js source "$RUNNER_TEMP/out" --report-json "$RUNNER_TEMP/builder.json"
       - name: Modelle der Inhaltsprüfung aus dem Cache
         if: ${{ !cancelled() && steps.count.outputs.n != '0' }}
-        uses: actions/cache@v4
+        uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
         with:
           path: ${{ runner.temp }}/models
           key: oop-models-${{ hashFiles('tool/packages/scan/models.js') }}
@@ -50,7 +51,7 @@ jobs:
       # main veröffentlichten) laufen nicht erneut durch die Modelle. Modelle lädt die Prüfung nur bei Bedarf.
       - name: Scan-Cache
         if: ${{ !cancelled() && steps.count.outputs.n != '0' }}
-        uses: actions/cache@v4
+        uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
         with:
           path: ${{ runner.temp }}/oop-cache
           key: oop-cache-check-${{ github.run_id }}

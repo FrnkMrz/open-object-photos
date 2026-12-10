@@ -128,6 +128,10 @@ describe('runPublish', () => {
     expect(jpegs).toHaveLength(1);
     expect(isPublished(jpegs, 'photos/fire_hydrant/ok.jpg')).toBe(true);
     const manifest = JSON.parse(await readFile(path.join(out, 'manifest.json'), 'utf8'));
+    const license = await readFile(path.join(out, 'LICENSE'), 'utf8');
+    expect(license).toContain('CC0 1.0');
+    expect(license).toContain('BSD-2-Clause');
+    expect(license).toContain('ODbL 1.0');
     expect(Object.values(manifest.cells).reduce((n, c) => n + c.fire_hydrant, 0)).toBe(1);
 
     // Warnung an der Datei im Protokoll

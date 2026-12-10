@@ -36,11 +36,12 @@ describe('Registry und Vorlagen', () => {
     expect(bboxIntersects(test.bbox, [11.07, 49.45, 11.09, 49.46])).toBe(true);
   });
 
-  it('Rollhofen ist eingetragen, kein Test, Gebiet überall (Fotos auch außerhalb von Rollhofen)', async () => {
+  it('lädt das Rollhofener Verzeichnis im veröffentlichten Gebiet und spart den Abruf anderswo', async () => {
     const registry = await json('../registry/publishers.json');
     const r = registry.publishers.find((p) => p.url === 'https://ff-rollhofen.github.io/fotos/');
     expect(r.test).toBeUndefined();
-    expect(r.bbox).toEqual([-180, -90, 180, 90]);
+    expect(bboxIntersects(r.bbox, [11.039669, 49.429, 11.360794, 49.574])).toBe(true);
+    expect(bboxIntersects(r.bbox, [13.3, 52.4, 13.5, 52.6])).toBe(false);
     expect(r.sourceRepo).toBe('ff-rollhofen/fotos-quelle');
   });
 });

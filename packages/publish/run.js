@@ -186,6 +186,14 @@ export async function runPublish({
     const skipped = collectSkipped({ rejected, blocked, invalid });
     reportDuplicates(duplicates, { env, write: out });
     await writeFile(path.join(outDir, '.nojekyll'), '');
+    if (manifest.license === 'CC0-1.0') {
+      await writeFile(path.join(outDir, 'LICENSE'),
+        'Die veröffentlichten Fotos und ihre Vorschaubilder stehen unter CC0 1.0 Universal.\n' +
+        'Rechtstext: https://creativecommons.org/publicdomain/zero/1.0/legalcode\n\n' +
+        'Leaflet unter vendor/leaflet-1.9.4/ verwendet seine eigene BSD-2-Clause-Lizenz.\n' +
+        'Ortsnamen in places.json stammen aus OpenStreetMap (© OpenStreetMap-Mitwirkende, ODbL 1.0).\n' +
+        'https://www.openstreetmap.org/copyright\n');
+    }
     let places = null;
     try {
       places = await buildPlaces({ published, previous: previousPlaces, fetch, log: out });

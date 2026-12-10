@@ -25,7 +25,7 @@ für das Quell-Repo gilt und nur Dateien hinzufügen und Pull Requests anlegen d
 4. **Permissions:** Prüfen, dass bei „Contents“ und „Pull requests“ jeweils „Read and write“ steht.
 5. „Generate token“, den Token (beginnt mit `github_pat_`) kopieren. GitHub zeigt ihn nur einmal.
 6. In der verwendeten App einfügen. Steht unter „Quell-Repo“ nur grauer Beispieltext, das Repo eintippen
-   (z. B. `ff-rollhofen/fotos-quelle`). „Auf diesem Gerät merken“ lassen, „Übernehmen“.
+   (z. B. `ff-rollhofen/fotos-quelle`). „Übernehmen“ wählen. „Auf diesem Gerät merken“ nur auf einem eigenen Gerät aktivieren. Sonst bleibt der Zugriff im aktuellen Tab und steht dort auch unter „Meine Fotos“ zur Verfügung.
 
 Gut zu wissen:
  - Der Token geht nur an GitHub. Wer ihn hat, kann im Quell-Repo Fotos vorschlagen, aber nichts veröffentlichen:
@@ -229,13 +229,9 @@ Das spätere Foto danach wie unter „Foto löschen“ aus dem Quell-Repo entfer
 
 ## Werkzeug-Version
 
-Die Workflows `check.yml` und `publish.yml` im Quell-Repo laden das Werkzeug von `FrnkMrz/open-object-photos`. In der
-Aufbauphase vom aktuellen Stand (`ref: main`): Jede Änderung dort wirkt beim nächsten Lauf aller Wehren, auch im Lauf
-„Veröffentlichen“, der den Deploy-Schlüssel (`FOTOS_DEPLOY_KEY`) sieht.
-
-Später, wenn sich das Werkzeug kaum noch ändert, wird es fest gepinnt: in **beiden** Workflows `ref: main` durch eine
-Commit-Kennung (40 Zeichen) ersetzen, per Pull Request im Quell-Repo. Eine neue Version übernimmt die Wehr dann
-bewusst auf dieselbe Weise; scheitert „Veröffentlichen“ danach, den Pull Request rückgängig machen („Revert“).
+Die Workflows `check.yml` und `publish.yml` laden das Werkzeug von `FrnkMrz/open-object-photos` über dieselbe feste
+Commit-Kennung (40 Zeichen). Eine neue Version wird bewusst per Pull Request im Quell-Repo in beiden Workflows
+übernommen. Scheitert „Veröffentlichen“ danach, lässt sich die Änderung mit „Revert“ zurücknehmen.
 
 ## Ungeschwärzte Altstände im Quell-Repo (Datenschutz)
 
@@ -291,7 +287,7 @@ Impressum und Datenschutzerklärung, wenn sie in `publisher.json` stehen:
   Meist genügen die Seiten der eigenen Webseite.
 - Nur vollständige `https://`-Adressen; `http://`, `javascript:` und Ähnliches lehnt der Lauf „Veröffentlichen“ ab.
 - Die Datenschutzerklärung sollte das Fotoverzeichnis kurz erwähnen: Hosting über **GitHub Pages** (GitHub Inc., USA;
-  GitHub speichert beim Abruf technische Daten wie die IP-Adresse), welche Daten die Fotos enthalten (Position, Datum,
+  GitHub speichert beim Abruf technische Daten wie die IP-Adresse), Kartenkacheln von `tile.openstreetmap.org` in den Fotodetails, welche Daten die Fotos enthalten (Position, Datum,
   keine Personen), Lizenz und der **Melde- und Löschweg** (Kontaktadresse aus `publisher.json`, Löschung über das
   Quell-Repo, siehe „Foto löschen“).
 
