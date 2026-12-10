@@ -82,7 +82,7 @@ Am **Mac** geht das in jedem Browser (Safari, Chrome, Edge, Firefox), auch mit H
 Am **iPhone** vor Ort am besten „Foto aufnehmen“: Fotos aus der Mediathek, die nur in iCloud liegen
 (Einstellung „iPhone-Speicher optimieren“), muss iOS erst herunterladen, und das bleibt bei schwachem Netz hängen.
 
-1. „Foto aufnehmen“ oder „Foto aus Mediathek“.
+1. Am iPhone „Foto aufnehmen“ oder „Foto aus Mediathek“. Am Computer gibt es nur **„Fotos wählen“** (eins oder mehrere).
 2. Art: Hydrant ist bei jedem Foto vorgewählt, sonst Ansaugpunkt, Zisterne, Defibrillator oder Feuerwache wählen. Die Wahl gilt nur für dieses Foto.
    Vor dem Einreichen nennt der Knopf die Arten, z. B. „25 Fotos einreichen (24 × Hydrant, 1 × Feuerwache)“.
 3. Position: aus dem Foto (bevorzugt), sonst „Aktuelle Position des Geräts“ direkt am Objekt, sonst von Hand.
@@ -98,7 +98,7 @@ Originalname sind entfernt. Das Original verlässt das Gerät nie.
 
 ## 3. Viele Fotos auf einmal (Sammlung)
 
-1. „Mehrere Fotos“ und alle Fotos auf einmal wählen (iPhone: in der Mediathek mehrere antippen, dann oben rechts bestätigen).
+1. „Mehrere Fotos“ (am Computer: „Fotos wählen“) und alle Fotos auf einmal wählen. iPhone: in der Mediathek mehrere antippen, dann oben rechts bestätigen. Mac: im Finder mit gedrückter ⌘-Taste anklicken, mit ⇧ einen Bereich, ⌘A alle im Ordner (Windows: Strg statt ⌘).
    Die Seite prüft alle Fotos kurz und sortiert **doppelte** aus: dieselbe Datei zweimal, dasselbe Foto in anderer Form
    (gleiche Aufnahmezeit und Position, z. B. HEIC und JPEG-Kopie) und Fotos, die auf diesem Gerät schon eingereicht wurden.
    Oben erscheint die Liste „Sammlung“ mit dem Stand jedes Fotos. Ein aussortiertes Foto lässt sich dort trotzdem öffnen.
