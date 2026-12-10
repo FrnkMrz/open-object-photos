@@ -56,13 +56,19 @@
         <h2 id="h-file">1. Foto wählen</h2>
         <p class="hint">Nur vom Gehweg oder der Straße aus fotografieren, nicht in Fenster, Carports oder Gärten hinein.</p>
         <div class="row">
-          <label class="button">Foto aufnehmen<input id="camera" type="file" accept="image/*" capture="environment" /></label>
-          <label class="button secondary">Foto aus Mediathek<input id="file" type="file" accept="image/*" /></label>
-          <label class="button secondary">Mehrere Fotos<input id="files" type="file" multiple accept="image/*" /></label>
+          <!-- Am Computer (html.desktop, upload.js) nur der Knopf mit Mehrfachauswahl: Kamera und Einzelauswahl öffnen dort
+               auch den Datei-Dialog, aber nur für ein Foto. Die Einzelauswahl bleibt fürs iPhone (einfacher iOS-Dialog). -->
+          <label class="button phone-only">Foto aufnehmen<input id="camera" type="file" accept="image/*" capture="environment" /></label>
+          <label class="button secondary phone-only">Foto aus Mediathek<input id="file" type="file" accept="image/*" /></label>
+          <label class="button secondary" id="files-label"><span class="phone-only">Mehrere Fotos</span><span class="desktop-only">Fotos wählen</span><input id="files" type="file" multiple accept="image/*" /></label>
         </div>
         <p id="file-status" class="status" role="status"></p>
-        <p class="hint">iPhone: In Safari öffnen. In der Mediathek unten „Mit Standort“ stehen lassen, sonst fehlt die Position im Foto. Fehlt sie trotzdem, am Objekt „Aktuelle Position des Geräts“ nutzen.</p>
-        <p class="hint">„Mehrere Fotos“: in der Mediathek alle Fotos antippen, dann oben rechts bestätigen. Die Seite sortiert doppelte Fotos aus.
+        <p class="hint desktop-only">Im Auswahlfenster mehrere Fotos mit gedrückter <kbd>⌘</kbd>-Taste anklicken (Windows: <kbd>Strg</kbd>),
+          mit <kbd>⇧</kbd> einen ganzen Bereich, <kbd>⌘</kbd>+<kbd>A</kbd> wählt alle im Ordner. Ein einzelnes Foto geht genauso.
+          Die Seite sortiert doppelte Fotos aus. Danach je Foto kurz ansehen, bei Bedarf schwärzen und unten „Übernehmen und weiter“.
+          Am Ende reichst du alle zusammen mit einem Knopf ein.</p>
+        <p class="hint phone-only">iPhone: In Safari öffnen. In der Mediathek unten „Mit Standort“ stehen lassen, sonst fehlt die Position im Foto. Fehlt sie trotzdem, am Objekt „Aktuelle Position des Geräts“ nutzen.</p>
+        <p class="hint phone-only">„Mehrere Fotos“: in der Mediathek alle Fotos antippen, dann oben rechts bestätigen. Die Seite sortiert doppelte Fotos aus.
           Danach je Foto kurz ansehen, bei Bedarf schwärzen und unten „Übernehmen und weiter“ tippen. Am Ende reichst du alle zusammen mit einem Knopf ein.</p>
         <p class="hint">Gleich nach der Auswahl prüft die Seite jedes Foto auf Gesichter, Personen, Kfz-Kennzeichen und anzügliche Inhalte, im Hintergrund und nur in diesem Browser.
           Funde sind beim Öffnen schon geschwärzt. Beim ersten Mal lädt die Seite dafür einmalig die Prüfmodelle (rund 130 MB).</p>

@@ -36,6 +36,12 @@ const $ = (id) => document.getElementById(id);
 // Auswahlfelder: Kamera, ein Foto (wie bisher, ohne Mehrfachauswahl: der iOS-Dialog bleibt der einfache) und mehrere Fotos
 const PICKERS = ['camera', 'file', 'files'];
 
+// Computer: Maus als Hauptzeiger und kein Touch (iPad mit Tastatur hat Touch und bleibt bei den drei Knöpfen).
+// Dort zeigt die Seite nur „Fotos wählen“ mit Mehrfachauswahl; die anderen Knöpfe öffneten auch den Finder, aber nur für ein Foto.
+const isDesktop = matchMedia('(hover: hover) and (pointer: fine)').matches && !(navigator.maxTouchPoints > 0);
+document.documentElement.classList.toggle('desktop', isDesktop);
+if (isDesktop) $('files-label').classList.remove('secondary');
+
 const state = {
   photo: null, // { bitmap, width, height, source }
   kind: 'fire_hydrant', // jedes neue Foto startet mit Hydrant (nie die Art des vorigen Fotos übernehmen)
