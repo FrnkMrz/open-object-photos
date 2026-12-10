@@ -5,7 +5,7 @@
  * Ergebnis ist immer ein JPEG, das checkPhotoMetadata() besteht: nur GPS-Position, Genauigkeit,
  * Blickrichtung, Datum (ohne Uhrzeit) und Ausrichtung = 1. Alles andere aus dem Original fällt weg.
  */
-import { DEFAULT_MATCH_RADIUS_M, KINDS, MAX_PHOTOS_PER_OBJECT } from '../core/constants.js';
+import { DEFAULT_MATCH_RADIUS_M, KINDS, MAX_PHOTOS_PER_OBJECT, MIN_LONG_EDGE_PX } from '../core/constants.js';
 import { distanceM, isValidLatLon } from '../core/geo.js';
 import { isHeif, readHeifMetadata } from '../core/heif.js';
 import { buildExifSegment, checkPhotoMetadata, parseJpeg, readJpegMetadata, rewriteJpeg } from '../core/jpeg-exif.js';
@@ -136,10 +136,14 @@ export function scaleRects(rects, scale) {
 
 /**
  * Prüft die Angaben vor dem Speichern. Liefert eine Liste deutscher Fehlermeldungen (leer = ok).
- * @param {{kind?:string, lat?:number|null, lon?:number|null, checklist?:Record<string,boolean>}} s
+ * width/height: Größe des Fotos; zu kleine Fotos lehnt die Veröffentlichung ab (MIN_LONG_EDGE_PX), darum schon hier.
+ * @param {{kind?:string, lat?:number|null, lon?:number|null, checklist?:Record<string,boolean>, width?:number, height?:number}} s
  */
-export function validateBeforeSave({ kind, lat, lon, checklist = {} }) {
+export function validateBeforeSave({ kind, lat, lon, checklist = {}, width, height }) {
   const errors = [];
+  if (width && height && Math.max(width, height) < MIN_LONG_EDGE_PX) {
+    errors.push(`Foto zu klein (${width}×${height} px, mindestens ${MIN_LONG_EDGE_PX} px an der langen Seite). Bitte das Original statt einer verkleinerten Kopie wählen.`);
+  }
   if (!KINDS.includes(kind)) errors.push('Bitte die Art wählen.');
   if (!isValidLatLon(lat, lon) || (lat === 0 && lon === 0)) errors.push('Position fehlt: aus dem Foto, vom Gerät oder von Hand eintragen.');
   const missing = CHECKLIST_DE.filter((c) => !c.confirm && !checklist[c.id]);

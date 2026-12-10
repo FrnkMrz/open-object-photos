@@ -179,6 +179,9 @@ Kfz-Kennzeichen. Das Ergebnis steht im Check „Fotos prüfen“ (Reiter „Chec
   Die übrigen Fotos werden trotzdem veröffentlicht. Der Lauf „Veröffentlichen“ bleibt grün, zeigt aber eine gelbe Warnung
   an jedem ausgelassenen Foto; die Zusammenfassung des Laufs listet Datei und Befund unter „Nicht veröffentlicht“.
   War das Foto schon öffentlich (z. B. nach einer strengeren Prüfung), verschwindet es dort beim selben Lauf.
+- **Datei-Problem** (z. B. Foto kleiner als 640 px an der langen Seite, keine GPS-Position): Der Check im Pull Request
+  wird rot. Wird trotzdem gemergt, lässt die Veröffentlichung nur dieses Foto aus, die übrigen erscheinen. Die
+  Upload-Seite lehnt zu kleine Fotos schon beim Übernehmen ab.
 - **Hinweis:** veröffentlicht wird trotzdem. Die genannte Stelle beim Prüfen genau ansehen. Typisch: Hydrantenkappen mit
   zwei Löchern hält die Erkennung für kleine Gesichter.
 - **Fehlalarm** (kein Gesicht, kein Kennzeichen): Eine Prüferin, nicht die einreichende Person, gibt im Pull Request unter

@@ -177,11 +177,13 @@ export async function listPhotos(sourceDir) {
  * exclude: Dateien (photos/…), die nicht veröffentlicht werden (z. B. gesperrt oder ohne Freigabe). Sie werden
  * gar nicht gelesen; da das Ziel neu geschrieben wird, verschwinden sie auch aus einer früheren Veröffentlichung.
  * @param {{ sourceDir:string, outDir:string, now?:Date, log?:(msg:string)=>void, allowEmpty?:boolean, addedAt?:Record<string,string>,
- *   exclude?:Set<string> }} options
+ * skipInvalid: Fotos mit eigenem Problem (z. B. zu klein, kein GPS) auslassen statt abzubrechen; sie stehen in
+ *   `invalid`. Probleme ohne Foto-Bezug (publisher.json, Ordner) brechen weiter ab.
+ *   exclude?:Set<string>, skipInvalid?:boolean }} options
  * @returns {Promise<{ manifest:object, photoCount:number, cellCount:number, duplicates:ReturnType<typeof findDuplicatePhotos>,
  *   published:Array<{ rel:string, kind:string, lat:number, lon:number, bytes:Uint8Array }> }>}
  */
-export async function buildDirectory({ sourceDir, outDir, now = new Date(), log = () => {}, allowEmpty = false, addedAt = {}, exclude = new Set() }) {
+export async function buildDirectory({ sourceDir, outDir, now = new Date(), log = () => {}, allowEmpty = false, addedAt = {}, exclude = new Set(), skipInvalid = false }) {
   let publisher;
   try {
     publisher = JSON.parse(await readFile(path.join(sourceDir, 'publisher.json'), 'utf8'));
@@ -194,12 +196,14 @@ export async function buildDirectory({ sourceDir, outDir, now = new Date(), log 
   problems.push(...listProblems);
 
   const checked = [];
+  const invalid = [];
   for (const p of found) {
     if (exclude.has(p.rel)) continue;
     const bytes = new Uint8Array(await readFile(p.file));
     const result = inspectPhoto(bytes, p.kind);
     if (result.problems.length) {
-      problems.push(...result.problems.map((msg) => `${p.rel}: ${msg}`));
+      if (skipInvalid) invalid.push({ rel: p.rel, problems: result.problems });
+      else problems.push(...result.problems.map((msg) => `${p.rel}: ${msg}`));
       continue;
     }
     checked.push({ ...result.entry, rel: p.rel, file: p.file, bytes, hash: await differenceHash(bytes), addedAt: addedAt[p.rel] ?? null });
@@ -269,5 +273,5 @@ export async function buildDirectory({ sourceDir, outDir, now = new Date(), log 
   };
   await writeFile(path.join(outDir, 'manifest.json'), JSON.stringify(manifest, null, 2) + '\n');
 
-  return { manifest, photoCount: entries.length, cellCount: cells.size, duplicates, published };
+  return { manifest, photoCount: entries.length, cellCount: cells.size, duplicates, published, invalid };
 }

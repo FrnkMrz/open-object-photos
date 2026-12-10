@@ -4,11 +4,13 @@
  * Befunde zu einzelnen Fotos halten die Veröffentlichung nicht mehr auf (Entscheidung 09.12.2026):
  *   - Foto ohne nachweisbare Freigabe → ausgelassen
  *   - Foto, das die Inhaltsprüfung sperrt (ohne Prüfvermerk „Erkennung geprüft“, anzüglich immer) → ausgelassen
+ *   - Foto mit eigenem Datei-Problem (zu klein, kein GPS, …) → ausgelassen (seit 10.12.2026; vorher hielt ein
+ *     einziges zu kleines Foto die ganze Veröffentlichung auf)
  * Alle übrigen Fotos werden gebaut und veröffentlicht. Ausgelassene Fotos stehen als Warnung an der Datei im
  * Protokoll und in der Zusammenfassung des Laufs; der Lauf bleibt grün (Exit 0). Weil das Ziel jedes Mal neu
  * geschrieben wird, verschwindet ein früher veröffentlichtes Foto, das jetzt ausgelassen wird.
  *
- * Weiter Abbruch (Exit 1, nichts veröffentlicht): unsauberer Quellordner oder Foto mit Metadaten-Fehler (BuildError),
+ * Weiter Abbruch (Exit 1, nichts veröffentlicht): unsauberer Quellordner oder publisher.json fehlerhaft (BuildError),
  * GitHub-API-Fehler (ApprovalError), unlesbares reviewers.json, fehlende Modelle, und wenn KEIN Foto eine Freigabe hat
  * (deutet auf ein kaputtes reviewers.json hin; sonst würde das öffentliche Verzeichnis geleert).
  */
@@ -27,10 +29,12 @@ import { buildPlaces, loadPreviousPlaces } from './places.js';
 /**
  * Ausgelassene Fotos aus Freigabe- und Inhaltsprüfung zusammenführen.
  * @param {{ rejected?:Array<{file:string, pr?:number, reason:string}>, blocked?:Array<{file:string, findings:Array<{level:string, text:string}>}> }} o
- * @returns {Array<{file:string, cause:'approval'|'scan', reason:string}>} nach Datei sortiert
+ * @param {Array<{rel:string, problems:string[]}>} [o.invalid]  Fotos mit Datei-Problem (Builder)
+ * @returns {Array<{file:string, cause:'approval'|'scan'|'file', reason:string}>} nach Datei sortiert
  */
-export function collectSkipped({ rejected = [], blocked = [] }) {
+export function collectSkipped({ rejected = [], blocked = [], invalid = [] }) {
   const out = [];
+  for (const i of invalid) out.push({ file: i.rel, cause: 'file', reason: `Datei: ${i.problems.join('; ')}` });
   for (const r of rejected) {
     out.push({ file: r.file, cause: 'approval', reason: `Keine Freigabe${r.pr ? ` (PR #${r.pr})` : ''}: ${r.reason}` });
   }
@@ -52,6 +56,9 @@ export function skippedSummary(skipped, { published }) {
     help.push(
       '- **Inhaltsprüfung:** Foto schwärzen und neu einreichen. Ist es ein Fehlalarm (kein Gesicht, kein Kennzeichen), gibt eine Prüferin es im Pull Request mit einer Bewertung **Erkennung geprüft** frei. Bei anzüglichen Bildern gibt es keine Ausnahme.'
     );
+  }
+  if (skipped.some((s) => s.cause === 'file')) {
+    help.push('- **Datei:** Foto in ausreichender Größe (mindestens 640 px an der langen Seite) und mit GPS-Position neu einreichen.');
   }
   if (skipped.some((s) => s.cause === 'approval')) {
     help.push('- **Freigabe:** Das Foto muss über einen Pull Request mit Freigabe einer zweiten Person aus `reviewers.json` kommen.');
@@ -161,14 +168,22 @@ export async function runPublish({
       out('::warning::Inhaltsprüfung nicht eingerichtet (--models fehlt), Fotos nur auf Freigabe und Metadaten geprüft.');
     }
 
-    const skipped = collectSkipped({ rejected, blocked });
-    const exclude = new Set(skipped.map((s) => s.file));
+    const exclude = new Set(collectSkipped({ rejected, blocked }).map((s) => s.file));
 
     // Wann kam jedes Foto ins Repo? Bei Dubletten bleibt das ältere veröffentlicht.
     const addedAt = addedAtFromGit(sourceDir, found.map((p) => p.rel));
     // Vor dem Bauen lesen: Ortsnamen der letzten Veröffentlichung als Cache
     const previousPlaces = publicRepo ? await loadPreviousPlaces({ publicRepo, fetch, log: out }) : {};
-    const { manifest, photoCount, cellCount, duplicates, published } = await buildDirectory({ sourceDir, outDir, log: out, allowEmpty: true, addedAt, exclude });
+    const { manifest, photoCount, cellCount, duplicates, published, invalid } = await buildDirectory({
+      sourceDir,
+      outDir,
+      log: out,
+      allowEmpty: true,
+      addedAt,
+      exclude,
+      skipInvalid: true
+    });
+    const skipped = collectSkipped({ rejected, blocked, invalid });
     reportDuplicates(duplicates, { env, write: out });
     await writeFile(path.join(outDir, '.nojekyll'), '');
     let places = null;
