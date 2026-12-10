@@ -28,7 +28,7 @@ jobs:
         with:
           repository: FrnkMrz/open-object-photos
           # In check.yml und publish.yml gemeinsam aktualisieren.
-          ref: e06a406aa9ec21a0e462991aa844f2810983f8a8
+          ref: 13c0fe7eb8e5266d8897390a8b2fe768fbe55230
           path: tool
           persist-credentials: false
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
