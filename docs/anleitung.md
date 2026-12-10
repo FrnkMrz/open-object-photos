@@ -172,7 +172,11 @@ Modellen wie der Check im Pull Request (etwa 3 Sekunden je Foto am Mac). Beim er
   trotzdem, die Sperre ist der Check im Pull Request.
 
 **Im Pull Request:** Jeder Pull Request wird zusätzlich automatisch geprüft: anzügliche Bilder, Gesichter, erkennbare Personen und
-Kfz-Kennzeichen. Das Ergebnis steht im Check „Fotos prüfen“ (Reiter „Checks“, Zusammenfassung).
+Kfz-Kennzeichen. Das Ergebnis steht **als Kommentar direkt im Pull Request**: eine Tabelle mit jedem eingereichten
+Foto, Ergebnis (in Ordnung, Hinweis, gesperrt) und Grund, z. B. „Sperre: Kennzeichen (84 %, bei x=282 y=198)“ oder
+„Datei: GPS-Position fehlt“. Der Kommentar wird bei jedem neuen Lauf aktualisiert. Scheitert der Lauf selbst (z. B. Netz
+beim Installieren), steht dort „Die Prüfung lief nicht vollständig“: dann liegt es nicht an den Fotos, „Re-run jobs“.
+Gesperrte Fotos sind zusätzlich im Reiter „Files changed“ an der Datei markiert.
 
 - **Rot (Sperre):** Das Foto wird nicht veröffentlicht, auch nach dem Merge nicht (die Veröffentlichung prüft noch einmal).
   Stelle im Foto schwärzen und neu einreichen. Geschwärzte Flächen erkennt die Prüfung nicht mehr.
