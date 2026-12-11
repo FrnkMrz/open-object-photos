@@ -11,7 +11,7 @@
  */
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
-import { KIND_LABELS_DE } from '../redact/core.js';
+import { KIND_LABELS_DE, OSM_TAGS as OSM_TAG } from '../redact/core.js';
 import { firstPath, groupByDate, groupByPlace, groupBySameObject } from '../redact/grouping.js';
 
 const esc = (s) =>
@@ -101,15 +101,6 @@ function mapPopup(id, title, pts, big) {
     `<p class="mapact"><a href="${esc(big)}">Große Karte öffnen</a> <button type="button" popovertarget="${id}" popovertargetaction="hide">Schließen</button></p></div>\n`
   );
 }
-
-/** OSM-Merkmal je Fotoart: damit sucht die Seite das Objekt selbst (roter Punkt) in OpenStreetMap. */
-const OSM_TAG = Object.freeze({
-  fire_hydrant: ['emergency', 'fire_hydrant'],
-  suction_point: ['emergency', 'suction_point'],
-  water_tank: ['emergency', 'water_tank'],
-  defibrillator: ['emergency', 'defibrillator'],
-  fire_station: ['amenity', 'fire_station']
-});
 
 /** Rand um die 100-m-Zelle in Grad (ca. 30 m): ein Objekt knapp neben der Zelle wird noch gefunden. */
 const CELL_PAD_DEG = 0.0003;
@@ -263,7 +254,7 @@ export function renderIndexPage(manifest, cells, { uploadUrl, places, mapAssets 
                 `<span class="photopos" aria-live="polite"></span><button type="button" data-step="1" aria-label="Nächstes Foto">Nächstes ›</button></p>`
               : '') +
             (side ? `<div class="phwrap">${img}${side}</div>` : img) +
-            `<p class="mapact"><span>${side ? `<a href="${esc(map)}">Große Karte</a>` : link}${fix ? ` · <a href="${esc(fix)}" target="_blank" rel="noopener">Position korrigieren</a>` : ''} · <a href="${esc(base)}.jpg" target="_blank" rel="noopener">Original in neuem Tab</a></span> ` +
+            `<p class="mapact"><span>${side ? `<a href="${esc(map)}">Große Karte</a>` : link}${fix ? ` · <a href="${esc(fix)}" target="_blank" rel="noopener"${side ? ' data-move' : ''}>Position korrigieren</a>` : ''} · <a href="${esc(base)}.jpg" target="_blank" rel="noopener">Original in neuem Tab</a></span> ` +
             `<button type="button" popovertarget="${id}" popovertargetaction="hide">Schließen</button></p></div>\n`
         );
       }
@@ -358,6 +349,17 @@ details.g>ul{margin:.25rem 0 .75rem}
 .phwrap{display:flex;gap:1rem;align-items:flex-start}
 .phwrap>img{flex:1 1 0;min-width:0}
 .phside{flex:0 0 min(420px,42%)}
+.xhair{cursor:grab}
+.xhair::before,.xhair::after{content:'';position:absolute;background:#2563eb;box-shadow:0 0 0 1.5px #fff}
+.xhair::before{left:21px;top:0;width:2px;height:44px}
+.xhair::after{top:21px;left:0;height:2px;width:44px}
+.xhair span{position:absolute;left:14px;top:14px;width:12px;height:12px;border:2px solid #2563eb;border-radius:50%;box-shadow:0 0 0 1.5px #fff}
+.movebar{margin:.5rem 0;padding:.5rem .75rem;border:1px solid #93c5fd;border-radius:6px;background:#eff6ff}
+.movebar p{margin:.25rem 0}
+.movebar .row{display:flex;gap:.5rem;flex-wrap:wrap}
+.movebar button{font:inherit;padding:.35rem .8rem;border:1px solid #94a3b8;border-radius:6px;background:#fff;cursor:pointer}
+.movebar button.go{background:#1d4ed8;border-color:#1d4ed8;color:#fff}
+.movebar button:disabled{opacity:.45;cursor:default}
 .phmap{width:100%;height:min(420px,calc(100vh - 16rem))}
 .phlegend{margin:.4rem 0 0}
 .dot{display:inline-block;width:.8em;height:.8em;border-radius:50%;border:2px solid #fff;box-shadow:0 0 0 1px #64748b;vertical-align:-.1em}

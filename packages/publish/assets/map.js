@@ -62,7 +62,7 @@
       attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>-Mitwirkende'
     }).addTo(map);
     map.attributionControl.setPrefix('<a href="https://leafletjs.com">Leaflet</a>');
-    for (const p of pts) L.circleMarker(p, { radius: 7, color: '#fff', weight: 3, fillColor: '#2563eb', fillOpacity: 1 }).addTo(map);
+    el._cam = pts.map((p) => L.circleMarker(p, { radius: 7, color: '#fff', weight: 3, fillColor: '#2563eb', fillOpacity: 1 }).addTo(map));
     if (pts.length === 1) map.setView(pts[0], 18);
     else map.fitBounds(pts, { maxZoom: 18, padding: [30, 30] });
     showObjects(L, map, el);
@@ -109,11 +109,89 @@
     try {
       const found = await fetchObjects(bbox, tag);
       if (!el._map) return; // Karte inzwischen entfernt
-      for (const p of found) L.circleMarker(p, { radius: 7, color: '#fff', weight: 3, fillColor: '#dc2626', fillOpacity: 1 }).addTo(map);
+      // nicht anklickbar: Ein Tipp auf die Karte soll beim Korrigieren das Fadenkreuz setzen, auch neben dem Hydranten
+      for (const p of found) L.circleMarker(p, { radius: 7, color: '#fff', weight: 3, fillColor: '#dc2626', fillOpacity: 1, interactive: false }).addTo(map);
     } catch {
       /* ohne roten Punkt weiter: die Karte mit dem Aufnahmeort ist trotzdem nützlich */
     }
   }
+
+  // --- Position korrigieren direkt in der Karte -------------------------------
+  // Ein Klick auf „Position korrigieren“ schaltet die Karte neben dem Foto um: Aus dem blauen Punkt wird ein
+  // Fadenkreuz, das man zieht (oder man tippt auf die Karte, dann springt es dorthin). Die roten Objektpunkte
+  // bleiben stehen, der alte Aufnahmeort als grauer Ring. „Übernehmen“ öffnet „Meine Fotos“ (Seite des Werkzeugs,
+  // dort liegt das Token) mit der neuen Position im Link (&to=breite,länge); dort nur noch speichern.
+  // Diese Seite selbst speichert nichts und kennt kein Token. Ohne Skript oder ohne Karte führt der Link wie bisher
+  // direkt zu „Meine Fotos“.
+  const MOVE_HINT = 'Fadenkreuz auf den richtigen Aufnahmeort ziehen oder auf die Karte tippen. Rote Punkte: Objekte laut OpenStreetMap.';
+
+  function enterMove(pop, link) {
+    const el = pop.querySelector('.lmap');
+    const map = el?._map;
+    const L = window.L;
+    const start = el?._cam?.[0]?.getLatLng();
+    if (!map || !L || !start || el._move) return false;
+    for (const c of el._cam) map.removeLayer(c);
+    const ring = L.circleMarker(start, { radius: 7, color: '#6b7280', weight: 2, fill: false, interactive: false }).addTo(map);
+    const cross = L.marker(start, {
+      draggable: true,
+      keyboard: false,
+      title: 'Neuer Aufnahmeort',
+      icon: L.divIcon({ className: 'xhair', html: '<span></span>', iconSize: [44, 44], iconAnchor: [22, 22] })
+    }).addTo(map);
+    const pos = Object.assign(document.createElement('p'), { className: 'movepos' });
+    pos.setAttribute('aria-live', 'polite');
+    const go = Object.assign(document.createElement('button'), { type: 'button', className: 'go', textContent: 'Übernehmen und speichern …', disabled: true });
+    const stop = Object.assign(document.createElement('button'), { type: 'button', textContent: 'Abbrechen' });
+    const row = Object.assign(document.createElement('div'), { className: 'row' });
+    row.append(go, stop);
+    const bar = Object.assign(document.createElement('div'), { className: 'movebar' });
+    bar.append(Object.assign(document.createElement('p'), { textContent: MOVE_HINT }), pos, row);
+    el.after(bar);
+
+    const changed = () => {
+      const p = cross.getLatLng();
+      const d = map.distance(start, p);
+      go.disabled = d < 0.5; // unter 0,5 m: nichts zu ändern
+      pos.textContent = go.disabled ? '' : `Neue Position ${Math.round(d)} m vom bisherigen Punkt.`;
+    };
+    const onClick = (e) => {
+      cross.setLatLng(e.latlng);
+      changed();
+    };
+    cross.on('drag dragend', changed);
+    map.on('click', onClick);
+    map.setView(start, Math.max(map.getZoom(), 19));
+
+    el._move = () => {
+      map.off('click', onClick);
+      map.removeLayer(cross);
+      map.removeLayer(ring);
+      for (const c of el._cam) c.addTo(map);
+      bar.remove();
+      el._move = null;
+    };
+    stop.addEventListener('click', () => {
+      el._move?.();
+      link.focus();
+    });
+    go.addEventListener('click', () => {
+      const p = cross.getLatLng();
+      const url = new URL(link.href);
+      url.searchParams.set('to', `${p.lat.toFixed(7)},${p.lng.toFixed(7)}`);
+      window.open(url.href, '_blank', 'noopener');
+      el._move?.();
+    });
+    stop.focus();
+    return true;
+  }
+
+  document.addEventListener('click', (e) => {
+    const link = e.target.closest?.('a[data-move]');
+    if (!link || e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
+    const pop = link.closest('.photopop');
+    if (pop && enterMove(pop, link)) e.preventDefault();
+  });
 
   // --- Blättern im Fotofenster -------------------------------------------------
   // Reihenfolge wie in der gerade gezeigten Liste: gewählte Ansicht und Art-Filter (per CSS ausgeblendete Fotos
@@ -211,6 +289,8 @@
   document.addEventListener(
     'toggle',
     (e) => {
+      // Fenster zu (auch beim Blättern): eine laufende Korrektur verwerfen
+      if (e.newState === 'closed') e.target.querySelector?.('.lmap')?._move?.();
       if (e.newState !== 'open') return;
       if (e.target.classList?.contains('mappop')) show(e.target);
       else if (e.target.classList?.contains('photopop')) {

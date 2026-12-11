@@ -1,8 +1,10 @@
 // Dialog „Position korrigieren“ der Seite „Meine Fotos“.
 //
-// Zeigt eine kleine Karte mit einem blauen Punkt am bisherigen Aufnahmeort. Den Punkt kann man mit der Maus oder
-// dem Finger ziehen (oder man tippt auf die Karte, dann springt er dorthin). „Speichern“ gibt die neue Position
-// an die aufrufende Seite zurück; sie legt dann den Pull Request an (siehe movePhoto in packages/redact/manage.js).
+// Zeigt eine kleine Karte mit einem Fadenkreuz am Aufnahmeort. Das Fadenkreuz kann man mit der Maus oder dem
+// Finger ziehen (oder man tippt auf die Karte, dann springt es dorthin). Der alte Punkt bleibt als grauer Ring
+// sichtbar, die Objekte aus OpenStreetMap (z. B. Hydranten) als rote Punkte aus den PMTiles der OpenFireMap-Pipeline
+// (objects.js, beim Bauen der Seite gebündelt). „Speichern“ gibt die neue Position an die aufrufende Seite zurück;
+// sie legt dann den Pull Request an (siehe movePhoto in packages/redact/manage.js).
 //
 // Leaflet (Kartenbibliothek) liegt selbst gehostet unter vendor/leaflet/ und wird erst beim ersten Öffnen geladen.
 // Erst dann ruft der Browser Kacheln von tile.openstreetmap.org ab.
@@ -29,6 +31,23 @@ function loadLeaflet() {
   return loading;
 }
 
+/** Ist die Karte noch im Dokument (Dialog offen)? */
+const mapBoxConnected = (map) => map.getContainer().isConnected;
+
+/** Rote Punkte für die Objekte im Suchfeld; schlägt das Laden fehl, bleibt die Karte ohne sie. */
+async function showObjects(L, map, objects) {
+  if (!objects?.tag || !objects?.bbox) return;
+  try {
+    const { loadObjects } = await import('./objects.js');
+    const found = await loadObjects(objects.bbox, objects.tag);
+    if (!mapBoxConnected(map)) return; // Dialog inzwischen zu
+    // nicht anklickbar: ein Tipp neben oder auf den Hydranten setzt das Fadenkreuz
+    for (const p of found) L.circleMarker(p, { radius: 7, color: '#fff', weight: 3, fillColor: '#dc2626', fillOpacity: 1, interactive: false }).addTo(map);
+  } catch {
+    /* ohne rote Punkte weiter */
+  }
+}
+
 /** Kleiner Hilfsbau für Elemente, damit der Rest lesbar bleibt. */
 function el(tag, props = {}, ...children) {
   const node = Object.assign(document.createElement(tag), props);
@@ -38,15 +57,20 @@ function el(tag, props = {}, ...children) {
 
 /**
  * Öffnet den Dialog.
- * @param {{ lat:number, lon:number, title:string, onSave:(pos:{lat:number,lon:number})=>Promise<void> }} o
+ * @param {{ lat:number, lon:number, title:string, target?:{lat:number,lon:number}|null,
+ *   objects?:{ tag:[string,string], bbox:number[] }|null, onSave:(pos:{lat:number,lon:number})=>Promise<void> }} o
+ *   target: schon gewählte neue Position (aus der Fotoseite), das Fadenkreuz steht dann dort.
+ *   objects: OSM-Merkmal und Suchfeld für die roten Objektpunkte.
  *   onSave darf einen Fehler werfen; der Dialog bleibt dann offen und zeigt die Meldung.
  */
-export async function openMoveDialog({ lat, lon, title, onSave }) {
+export async function openMoveDialog({ lat, lon, title, target = null, objects = null, onSave }) {
   const L = await loadLeaflet();
 
   // --- Dialog aufbauen ---------------------------------------------------------
   const mapBox = el('div', { className: 'move-map' });
-  const info = el('p', { className: 'hint' }, 'Blauen Punkt auf den richtigen Aufnahmeort ziehen. Oder auf die Karte tippen.');
+  const info = el('p', { className: 'hint' }, target
+    ? 'Neue Position von der Fotoseite übernommen. Bei Bedarf das Fadenkreuz noch verschieben, dann speichern.'
+    : 'Fadenkreuz auf den richtigen Aufnahmeort ziehen oder auf die Karte tippen. Grauer Ring: bisheriger Punkt, rote Punkte: Objekte laut OpenStreetMap.');
   const msg = el('p', { className: 'status', role: 'status' });
   const save = el('button', { type: 'button', textContent: 'Position speichern', disabled: true });
   const cancel = el('button', { type: 'button', className: 'secondary', textContent: 'Abbrechen' });
@@ -63,10 +87,17 @@ export async function openMoveDialog({ lat, lon, title, onSave }) {
     referrerPolicy: 'strict-origin-when-cross-origin',
     attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>-Mitwirkende'
   }).addTo(map);
-  // Ein Marker (ziehbar) statt eines Kreises. Als Symbol dient ein Div, das manage.css blau zeichnet (kein Bild nötig).
-  const marker = L.marker(start, { draggable: true, icon: L.divIcon({ className: 'move-dot', iconSize: [22, 22] }) }).addTo(map);
   // Die alte Position bleibt als grauer Ring sichtbar, damit man die Verschiebung sieht.
-  L.circleMarker(start, { radius: 7, color: '#6b7280', weight: 2, fill: false }).addTo(map);
+  L.circleMarker(start, { radius: 7, color: '#6b7280', weight: 2, fill: false, interactive: false }).addTo(map);
+  // Ziehbares Fadenkreuz; manage.css zeichnet es aus einem Div (kein Bild nötig). Die Mitte bleibt frei,
+  // damit man sieht, was darunter liegt.
+  const marker = L.marker(target ? [target.lat, target.lon] : start, {
+    draggable: true,
+    keyboard: false,
+    title: 'Neuer Aufnahmeort',
+    icon: L.divIcon({ className: 'move-cross', html: '<span></span>', iconSize: [44, 44], iconAnchor: [22, 22] })
+  }).addTo(map);
+  showObjects(L, map, objects);
 
   const changed = () => {
     const p = marker.getLatLng();
@@ -79,8 +110,12 @@ export async function openMoveDialog({ lat, lon, title, onSave }) {
     marker.setLatLng(e.latlng);
     changed();
   });
+  changed(); // mit übernommener Position gleich speicherbar
   // Die Karte hat beim Öffnen noch keine Größe: nach dem Zeichnen neu messen
-  requestAnimationFrame(() => map.invalidateSize());
+  requestAnimationFrame(() => {
+    map.invalidateSize();
+    if (target) map.fitBounds([start, [target.lat, target.lon]], { maxZoom: 19, padding: [40, 40] });
+  });
 
   // --- Schließen und Speichern -------------------------------------------------
   const close = () => {
