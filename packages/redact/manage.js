@@ -14,8 +14,9 @@
  * übrig, wird der Pull Request geschlossen und sein Zweig gelöscht.
  * Reine Logik ohne DOM; fetch wird übergeben (testbar).
  */
-import { KINDS, parseRepo } from './core.js';
-import { githubApi, parseToken, SubmitError } from './github.js';
+import { extractSourceInfo, finalizeJpeg, KINDS, parseRepo, suggestFileName } from './core.js';
+import { isValidLatLon } from '../core/geo.js';
+import { bytesToBase64, githubApi, parseToken, SubmitError } from './github.js';
 
 const PHOTO_RE = /^photos\/([a-z_]+)\/([A-Za-z0-9_-]+\.jpe?g)$/i;
 /** Präfix der Zweige von Lösch-Pull-Requests. */
@@ -251,4 +252,88 @@ export async function withdrawPhotos({ token, repo, pr, paths, fetch, sleep }) {
   }
   const r = await removeOnBranch(c, info.head.ref, deleted);
   return { deleted: r.deleted, missing: [...missing, ...r.missing], closed: false };
+}
+
+/** Präfix der Zweige von Positions-Pull-Requests. */
+export const MOVE_BRANCH_PREFIX = 'position/';
+
+/** Name des Zweigs für einen Positions-Pull-Request, z. B. position/20261211-151530-3fa2. */
+export function moveBranchName(now = new Date(), rand = Math.random) {
+  return deleteBranchName(now, rand).replace(DELETE_BRANCH_PREFIX, MOVE_BRANCH_PREFIX);
+}
+
+/**
+ * Korrigiert die Aufnahmeposition eines veröffentlichten Fotos.
+ *
+ * Die Position steckt im GPS-Feld des JPEG. Darum geht es so:
+ *  1. Das Foto aus dem Hauptzweig laden.
+ *  2. Alte Werte (Blickrichtung, Genauigkeit, Datum) auslesen und das EXIF-Segment mit der neuen Position neu schreiben.
+ *     Die Bildpunkte bleiben unverändert (kein erneutes Komprimieren).
+ *  3. Weil sich die Datei ändert, ändert sich auch ihr Name (der enthält eine Prüfsumme) und ihre Kennung.
+ *     Der Commit löscht darum die alte Datei und legt die neue an.
+ *  4. Der Commit kommt in einen Pull Request (Zweig position/…). Er wird NICHT automatisch gemergt:
+ *     Eine geänderte Datei braucht wie jedes neue Foto die Freigabe einer zweiten Person.
+ * @param {{ token:string, repo:string, path:string, lat:number, lon:number, fetch?:typeof fetch, sleep?:Function, now?:Date }} o
+ * @returns {Promise<{ pr:number, prUrl:string, oldPath:string, newPath:string }>}
+ */
+export async function movePhoto({ token, repo, path, lat, lon, fetch, sleep = (ms) => new Promise((r) => setTimeout(r, ms)), now = new Date() }) {
+  checkPaths([path]);
+  if (!isValidLatLon(lat, lon)) throw new SubmitError('Ungültige Position.');
+  const { api, apiRetry, get } = client({ token, repo, fetch, sleep });
+  const base = await defaultBranch(get);
+  const h = await head(get, base);
+  const entry = h.entries.find((e) => e.type === 'blob' && e.path === path);
+  if (!entry) throw new SubmitError('Dieses Foto liegt nicht (mehr) im Hauptzweig.');
+
+  // 1. Foto laden
+  const raw = (await get(`/git/blobs/${entry.sha}`, 'Foto laden', { raw: true })).data;
+  const bytes = new Uint8Array(raw);
+  // 2. Alte Werte lesen, GPS neu schreiben. finalizeJpeg setzt nur die erlaubten Felder und prüft das Ergebnis.
+  const old = extractSourceInfo(bytes);
+  if (!old.hasGps) throw new SubmitError('Das Foto hat keine lesbare Position.');
+  const moved = finalizeJpeg(bytes, { lat, lon, accuracyM: old.accuracyM, bearingDeg: old.bearingDeg, date: old.date });
+  // 3. Neuer Name aus Art, Datum und Prüfsumme der neuen Datei
+  const kind = PHOTO_RE.exec(path)[1];
+  const newPath = `photos/${kind}/${suggestFileName(kind, old.date, moved)}`;
+  if (h.entries.some((e) => e.path === newPath)) throw new SubmitError('Ein Foto mit dieser Position gibt es schon.');
+
+  const blob = await apiRetry('POST', '/git/blobs', { content: bytesToBase64(moved), encoding: 'base64' }, 'Foto hochladen');
+  if (!blob.ok) throw blob.fail();
+  const tree = await apiRetry(
+    'POST',
+    '/git/trees',
+    {
+      base_tree: h.treeSha,
+      tree: [
+        { path, mode: '100644', type: 'blob', sha: null },
+        { path: newPath, mode: '100644', type: 'blob', sha: blob.data.sha }
+      ]
+    },
+    'Dateiliste anlegen'
+  );
+  if (!tree.ok) throw tree.fail();
+  const commit = await apiRetry('POST', '/git/commits', { message: `Move ${path}\n\n-> ${newPath}`, tree: tree.data.sha, parents: [h.sha] }, 'Commit anlegen');
+  if (!commit.ok) throw commit.fail();
+  const branch = moveBranchName(now);
+  const ref = await api('POST', '/git/refs', { ref: `refs/heads/${branch}`, sha: commit.data.sha }, 'Zweig anlegen');
+  if (!ref.ok) throw ref.fail();
+  const pull = await api(
+    'POST',
+    '/pulls',
+    {
+      title: 'Position korrigieren: 1 Foto',
+      head: branch,
+      base,
+      body:
+        'Positionskorrektur über die Seite „Meine Fotos“ von open-object-photos.\n\n' +
+        `- alt: \`${path}\`\n- neu: \`${newPath}\`\n\nDie Bildpunkte sind gleich geblieben, nur die GPS-Position ist neu. ` +
+        'Wie jedes geänderte Foto braucht es die Freigabe einer zweiten Person.'
+    },
+    'Pull Request anlegen'
+  );
+  if (!pull.ok) {
+    await api('DELETE', `/git/refs/heads/${encodeURIComponent(branch)}`, null, 'Zweig aufräumen');
+    throw pull.fail();
+  }
+  return { pr: pull.data.number, prUrl: pull.data.html_url, oldPath: path, newPath };
 }

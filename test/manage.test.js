@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { deleteBranchName, deletePhotos, listPhotos, MERGE_RETRY_DELAYS_MS, photoBytes, photosFromTree, withdrawPhotos } from '../packages/redact/manage.js';
+import { deleteBranchName, deletePhotos, listPhotos, MERGE_RETRY_DELAYS_MS, moveBranchName, movePhoto, photoBytes, photosFromTree, withdrawPhotos } from '../packages/redact/manage.js';
+import { readJpegMetadata } from '../packages/core/jpeg-exif.js';
+import { gpsJpeg } from './helpers.js';
 
 const TOKEN = 'github_pat_' + 'A'.repeat(40);
 const REPO = 'ff-rollhofen/fotos-quelle';
@@ -233,5 +235,63 @@ describe('withdrawPhotos', () => {
     const fetch = fakeGitHub({ prs: [PR(12, 'x', 'someone/fork')], prFiles: { 12: [P2] } });
     await expect(withdrawPhotos({ token: TOKEN, repo: REPO, fetch, pr: 12, paths: [P2] })).rejects.toThrow(/nicht aus dem Quell-Repo/);
     expect(fetch.calls.some((c) => c.method !== 'GET')).toBe(false);
+  });
+});
+
+describe('movePhoto (Position korrigieren)', () => {
+  /** Falsche API wie oben, nur liefert sie ein echtes JPEG mit GPS und nimmt neue Blobs an. */
+  async function setup() {
+    const original = await gpsJpeg({ lat: 49.429, lon: 11.039669, bearingDeg: 209.5, date: '2026-12-06' });
+    const inner = fakeGitHub();
+    const fetch = async (url, init = {}) => {
+      const path = url.replace(`https://api.github.com/repos/${REPO}`, '');
+      const reply = (status, data) => ({ status, ok: status < 300, json: async () => data, arrayBuffer: async () => data });
+      if ((init.method ?? 'GET') === 'GET' && path.startsWith('/git/blobs/')) {
+        fetch.calls.push({ method: 'GET', path });
+        return reply(200, original.buffer.slice(original.byteOffset, original.byteOffset + original.byteLength));
+      }
+      if (init.method === 'POST' && path === '/git/blobs') {
+        fetch.calls.push({ method: 'POST', path, body: JSON.parse(init.body) });
+        return reply(201, { sha: 'd'.repeat(40) });
+      }
+      const r = await inner(url, init);
+      fetch.calls.push(...inner.calls.splice(0));
+      return r;
+    };
+    fetch.calls = [];
+    return fetch;
+  }
+
+  it('schreibt die neue Position ins JPEG, tauscht die Datei und legt einen Pull Request an (ohne Merge)', async () => {
+    const fetch = await setup();
+    const r = await movePhoto({ token: TOKEN, repo: REPO, path: `photos/fire_hydrant/${H}`, lat: 49.4301, lon: 11.04, fetch, now: new Date('2026-12-11T15:00:00Z') });
+    expect(r.pr).toBe(21);
+    expect(r.oldPath).toBe(`photos/fire_hydrant/${H}`);
+    expect(r.newPath).toMatch(/^photos\/fire_hydrant\/fire_hydrant-2026-12-06-[0-9a-f]{8}\.jpg$/);
+    // Der hochgeladene Blob trägt die neue Position, aber Blickrichtung und Datum der alten Datei
+    const blob = fetch.calls.find((c) => c.path === '/git/blobs' && c.method === 'POST');
+    const meta = readJpegMetadata(Uint8Array.from(Buffer.from(blob.body.content, 'base64')));
+    expect(meta.lat).toBeCloseTo(49.4301, 5);
+    expect(meta.lon).toBeCloseTo(11.04, 5);
+    expect(meta.bearingDeg).toBeCloseTo(209.5, 0);
+    // Alte Datei fällt weg, neue kommt hinzu
+    const tree = fetch.calls.find((c) => c.path === '/git/trees' && c.method === 'POST');
+    expect(tree.body.tree).toEqual([
+      { path: `photos/fire_hydrant/${H}`, mode: '100644', type: 'blob', sha: null },
+      { path: r.newPath, mode: '100644', type: 'blob', sha: 'd'.repeat(40) }
+    ]);
+    // Eigener Zweig, kein Merge (zweite Person muss freigeben)
+    expect(fetch.calls.find((c) => c.path === '/git/refs' && c.method === 'POST').body.ref).toMatch(/^refs\/heads\/position\/20261211-150000-/);
+    expect(fetch.calls.some((c) => c.method === 'PUT')).toBe(false);
+  });
+
+  it('lehnt unbekannte Pfade und ungültige Positionen ab', async () => {
+    const fetch = await setup();
+    await expect(movePhoto({ token: TOKEN, repo: REPO, path: 'photos/fire_hydrant/nix.jpg', lat: 49, lon: 11, fetch })).rejects.toThrow(/nicht \(mehr\)/);
+    await expect(movePhoto({ token: TOKEN, repo: REPO, path: `photos/fire_hydrant/${H}`, lat: 99, lon: 11, fetch })).rejects.toThrow(/Position/);
+  });
+
+  it('Zweigname beginnt mit position/', () => {
+    expect(moveBranchName(new Date('2026-12-11T15:00:00Z'), () => 0)).toBe('position/20261211-150000-0000');
   });
 });

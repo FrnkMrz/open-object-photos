@@ -34,6 +34,13 @@ await cp(path.join(root, 'site'), out, { recursive: true });
 for (const dir of ['packages/core', 'packages/reader', 'packages/redact', 'schema', 'registry']) {
   await cp(path.join(root, dir), path.join(out, dir), { recursive: true });
 }
+// Leaflet (BSD-2-Clause) für die Karte „Position korrigieren“ auf der Seite „Meine Fotos“ (selbst gehostet, kein CDN)
+const leafletDist = path.join(root, 'node_modules/leaflet/dist');
+const leafletOut = path.join(out, 'manage/vendor/leaflet');
+await mkdir(leafletOut, { recursive: true });
+for (const f of ['leaflet.js', 'leaflet.css']) await cp(path.join(leafletDist, f), path.join(leafletOut, f));
+await cp(path.join(leafletDist, 'images'), path.join(leafletOut, 'images'), { recursive: true });
+await cp(path.join(root, 'node_modules/leaflet/LICENSE'), path.join(leafletOut, 'LICENSE'));
 // HEIC-Decoder (libheif, LGPL-3.0) als eigene Datei mit Lizenz; lädt die Bearbeiten-Seite nur bei Bedarf (heic-decode.js)
 const libheifDir = path.join(root, 'node_modules/libheif-js/libheif-wasm');
 const vendorDir = path.join(out, 'packages/redact/vendor/libheif');
@@ -67,7 +74,7 @@ const { photoCount } = await buildDirectory({
   outDir: path.join(out, 'examples/test')
 });
 // Testverzeichnis und fremder Code (libheif) bleiben unverändert
-const vendors = ['packages/redact/vendor', 'packages/scan/vendor'].map((d) => path.join(out, d) + path.sep);
+const vendors = ['packages/redact/vendor', 'packages/scan/vendor', 'manage/vendor'].map((d) => path.join(out, d) + path.sep);
 const version = await versionAssets(out, {
   skip: (p) => p === path.join(out, 'examples') || p === path.join(out, 'models'),
   keep: (p) => vendors.some((v) => p.startsWith(v))
