@@ -3,6 +3,9 @@
 .card.selected { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent); }
 .card label { display: flex; flex-direction: column; cursor: pointer; flex: 1; }
 .card .thumb { aspect-ratio: 4 / 3; background: #8882; display: flex; align-items: center; justify-content: center; font-size: 0.8rem; opacity: 0.9; }
+/* Das Bild ist ein Knopf (öffnet die Großansicht), keine Auswahl */
+.card button.thumb { width: 100%; padding: 0; border: 0; border-radius: 0; color: inherit; cursor: zoom-in; opacity: 1; }
+.card button.thumb:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .card img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .card .meta { padding: 0.4rem 0.5rem; font-size: 0.85rem; display: flex; gap: 0.4rem; align-items: start; }
 .card .meta input { width: 1.15rem; height: 1.15rem; margin: 0.1rem 0 0; flex: none; }
@@ -36,10 +39,27 @@ body.has-delbar main { padding-bottom: 6rem; }
 .row-label { font-size: 0.85rem; opacity: 0.8; align-self: center; min-width: 3.6rem; }
 #views, #filters { align-items: center; }
 
-/* Dialog „Position korrigieren“ */
-.move-dialog { width: min(40rem, 94vw); border: 1px solid #8886; border-radius: 0.5rem; padding: 1rem; }
-.move-dialog::backdrop { background: #0006; }
-.move-map { height: min(55vh, 26rem); border-radius: 0.4rem; }
+/* Großansicht: Foto groß, Karte daneben (schmal: darunter) */
+.viewer { width: min(72rem, 96vw); max-height: 96vh; border: 1px solid #8886; border-radius: 0.5rem; padding: 0.75rem 1rem 1rem; }
+.viewer::backdrop { background: #0f172acc; }
+.viewer h2 { margin: 0; font-size: 1.1rem; }
+.viewer-head, .viewer-nav { display: flex; justify-content: space-between; align-items: center; gap: 1rem; margin-bottom: 0.5rem; }
+.viewer-nav button { padding: 0.3rem 0.8rem; }
+.viewer-pos { font-size: 0.85rem; opacity: 0.8; }
+.viewer-wrap { display: flex; gap: 1rem; align-items: flex-start; }
+.viewer-photo { flex: 1 1 0; min-width: 0; display: flex; justify-content: center; touch-action: pan-y pinch-zoom; }
+.viewer-photo img { display: block; max-width: 100%; max-height: calc(96vh - 9rem); border-radius: 0.3rem; }
+.viewer-side { flex: 0 0 min(26rem, 42%); }
+.viewer-map { height: min(55vh, 24rem); border-radius: 0.4rem; }
+.viewer-map[hidden] { display: none; }
+.viewer-legend { margin: 0.4rem 0; }
+.viewer-bar { display: flex; flex-wrap: wrap; gap: 0.5rem 1rem; align-items: center; }
+.viewer-bar .hint { margin: 0.25rem 0; flex-basis: 100%; }
+.viewer-bar .row { margin: 0; }
+.dot { display: inline-block; width: 0.7rem; height: 0.7rem; border-radius: 50%; border: 2px solid #fff; box-shadow: 0 0 0 1px #0004; vertical-align: -0.1em; }
+.dot-cam { background: #2563eb; }
+.dot-obj { background: #dc2626; }
+@media (max-width: 48rem) { .viewer-wrap { flex-direction: column; } .viewer-side { flex-basis: auto; width: 100%; } }
 /* Das ziehbare Fadenkreuz: zwei blaue Striche mit weißem Saum und ein Ring, die Mitte bleibt frei */
 .move-cross { cursor: grab; }
 .move-cross::before, .move-cross::after { content: ''; position: absolute; background: #2563eb; box-shadow: 0 0 0 1.5px #fff; }

@@ -221,17 +221,17 @@ Die Fotos gehen dabei an niemanden sonst. Sie ersetzt die zweite Person nicht: M
 
 Liegt der blaue Aufnahmepunkt falsch (z. B. auf der Wiese statt an der Straße):
 
-1. Auf der Seite **„Meine Fotos“** unter dem Foto **„Position korrigieren“** wählen (nur für veröffentlichte Fotos).
-2. Im Dialog das Fadenkreuz ziehen oder auf die richtige Stelle der Karte tippen. Der graue Ring zeigt die alte Position, rote Punkte die Objekte aus OpenStreetMap (z. B. Hydranten).
+1. Auf der Seite **„Meine Fotos“** aufs Foto tippen (Großansicht: Foto groß, Karte daneben, Blättern mit den Knöpfen, Pfeiltasten oder Wischen) und dort **„Position korrigieren“** wählen, oder gleich den Knopf unter dem Foto (nur für veröffentlichte Fotos). Zum Löschen auswählen geht nur noch über das Kästchen.
+2. In der Karte das Fadenkreuz ziehen oder auf die richtige Stelle der Karte tippen. Der graue Ring zeigt die alte Position, rote Punkte die Objekte aus OpenStreetMap (z. B. Hydranten).
 3. **„Position speichern“.** Die Seite schreibt die neue GPS-Position ins Foto (Bild, Blickrichtung und Datum bleiben) und legt einen Pull Request im Quell-Repo an (Zweig `position/…`).
 4. Der Pull Request wird **nicht** automatisch gemergt: Wie jedes geänderte Foto braucht er die Freigabe einer zweiten Person. Danach läuft „Veröffentlichen“ und die Karte zeigt den neuen Ort.
 
 Kürzer geht es aus der öffentlichen Fotoseite: Im großen Foto steht neben dem Bild eine Karte (blauer Punkt = Aufnahmeort,
 roter Punkt = das Objekt aus den Kacheln von OpenFireMap). Ein Klick auf **„Position korrigieren“** macht aus dem blauen
 Punkt ein Fadenkreuz; die roten Punkte bleiben stehen. Fadenkreuz ziehen (oder auf die Karte tippen), dann
-**„Übernehmen und speichern …“**: „Meine Fotos“ öffnet sich mit der neuen Position schon eingetragen, dort nur noch
+**„Übernehmen und speichern …“**: „Meine Fotos“ öffnet die Großansicht mit der neuen Position schon eingetragen, dort nur noch
 **„Position speichern“** (dort liegt das Token, die öffentliche Seite speichert selbst nichts). Mehr als 500 m vom alten
-Punkt übernimmt der Dialog nicht. Die roten Punkte setzen voraus, dass die Pipeline die Seite per CORS zulässt
+Punkt übernimmt die Seite nicht. Die roten Punkte setzen voraus, dass die Pipeline die Seite per CORS zulässt
 (`https://ff-rollhofen.github.io` bzw. die Pages-Adresse der Wehr in der R2-CORS-Regel, für „Meine Fotos“ auch
 `https://frnkmrz.github.io`); ohne Freigabe fehlt nur der rote Punkt.
 

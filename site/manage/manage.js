@@ -7,7 +7,7 @@ import { boxAround, KIND_LABELS_DE, KINDS, OSM_TAGS, parseMoveTarget, parseRepo 
 import { parseToken } from '../packages/redact/github.js';
 import { deletePhotos, listPhotos, movePhoto, photoBytes, withdrawPhotos } from '../packages/redact/manage.js';
 import { readJpegMetadata } from '../packages/core/jpeg-exif.js';
-import { openMoveDialog } from './move.js';
+import { openViewer } from './viewer.js';
 import { firstPath, groupByDate, groupByPlace, groupBySameObject } from '../packages/redact/grouping.js';
 
 const $ = (id) => document.getElementById(id);
@@ -43,7 +43,8 @@ const state = {
   selected: new Set(),
   busy: false,
   cards: new Map(),
-  queued: new Set()
+  queued: new Set(),
+  info: new Map() // Pfad → Versprechen mit Bild-Adresse, Position und Kennung (je Foto nur einmal geladen)
 };
 
 function status(text, kind) {
@@ -65,40 +66,54 @@ function pump() {
     });
   }
 }
+/** Bild-Adresse (bleibt für die Großansicht gültig), Position und Kennung eines Fotos; aus vorhandenen Bytes oder neu geladen. */
+function photoInfo(p, bytes = null) {
+  if (!state.info.has(p.path)) {
+    const request = (async () => {
+      const b = bytes ?? (await photoBytes({ token, repo, sha: p.sha }));
+      let meta = null;
+      try {
+        meta = readJpegMetadata(b);
+      } catch {
+        /* ohne Position: keine Karte */
+      }
+      if (!Number.isFinite(meta?.lat) || !Number.isFinite(meta?.lon)) meta = null;
+      const id = p.state === 'published' ? await photoId(b) : null;
+      return { url: URL.createObjectURL(new Blob([b], { type: 'image/jpeg' })), meta, id };
+    })();
+    request.catch(() => state.info.delete(p.path)); // beim nächsten Mal neu versuchen
+    state.info.set(p.path, request);
+  }
+  return state.info.get(p.path);
+}
+
+/** Link zu OpenFireMap: veröffentlichte Fotos öffnen dort gleich das Foto, eingereichte nur die Stelle. */
+function mapLinkOf(meta, id, kind) {
+  if (!meta) return null;
+  const query = id ? `?photo=${kind}.${id}` : '';
+  return { href: `${MAP_URL}${query}#18/${meta.lat.toFixed(6)}/${meta.lon.toFixed(6)}`, text: id ? 'Auf der Karte zeigen' : 'Stelle auf der Karte' };
+}
+
+const canMove = (p) => p.state === 'published' && !p.deletePending;
+
 async function loadPreview(p) {
   const card = state.cards.get(p.path);
   if (!card) return;
   const thumb = card.querySelector('.thumb');
   try {
-    const bytes = await photoBytes({ token, repo, sha: p.sha });
+    const { url, meta, id } = await photoInfo(p);
     const img = document.createElement('img');
-    img.alt = `${KIND_LABELS_DE[p.kind]} ${p.date ?? ''}`.trim();
-    img.src = URL.createObjectURL(new Blob([bytes], { type: 'image/jpeg' }));
-    img.addEventListener('load', () => URL.revokeObjectURL(img.src), { once: true });
+    img.alt = '';
+    img.src = url;
     thumb.replaceChildren(img);
-    let meta = null;
-    try {
-      meta = readJpegMetadata(bytes);
-    } catch {
-      /* ohne Position: kein Kartenlink */
-    }
-    if (Number.isFinite(meta?.lat) && Number.isFinite(meta?.lon)) {
-      // Veröffentlichte Fotos: OpenFireMap öffnet gleich das Foto (Kennung = Anfang der SHA-256 der Datei, wie im Verzeichnis).
-      // Eingereichte sind noch nicht im Verzeichnis: dann nur die Stelle auf der Karte.
-      const id = p.state === 'published' ? await photoId(bytes) : null;
-      const query = id ? `?photo=${p.kind}.${id}` : '';
-      const a = Object.assign(document.createElement('a'), {
-        href: `${MAP_URL}${query}#18/${meta.lat.toFixed(6)}/${meta.lon.toFixed(6)}`,
-        target: '_blank',
-        rel: 'noopener noreferrer',
-        textContent: id ? 'Auf der Karte zeigen' : 'Stelle auf der Karte'
-      });
+    const link = mapLinkOf(meta, id, p.kind);
+    if (link) {
       const mapBox = card.querySelector('.map');
-      mapBox.replaceChildren(a);
-      // Nur veröffentlichte Fotos: Position korrigieren (ein Pull Request, der eine zweite Person freigibt)
-      if (p.state === 'published' && !p.deletePending) {
+      mapBox.replaceChildren(Object.assign(document.createElement('a'), { href: link.href, target: '_blank', rel: 'noopener noreferrer', textContent: link.text }));
+      // Nur veröffentlichte Fotos: Position korrigieren (ein Pull Request, den eine zweite Person freigibt)
+      if (canMove(p)) {
         const btn = Object.assign(document.createElement('button'), { type: 'button', className: 'secondary move-btn', textContent: 'Position korrigieren' });
-        btn.addEventListener('click', () => startMove(p, meta));
+        btn.addEventListener('click', () => showPhoto(p, { edit: true }));
         mapBox.append(btn);
       }
     }
@@ -116,22 +131,40 @@ async function photoId(bytes) {
   }
 }
 
-/** Öffnet den Dialog zum Verschieben des Aufnahmepunkts und legt beim Speichern den Pull Request an. */
-async function startMove(p, meta, target = null) {
+/** Fotos in der Reihenfolge der gerade gezeigten Liste (aufgeklappte Gruppen), jedes nur einmal: zum Blättern. */
+function visiblePhotos() {
+  const seen = new Set();
+  const out = [];
+  for (const li of $('grid').querySelectorAll('.card')) {
+    const p = state.photos.find((x) => x.path === li.dataset.path);
+    if (p && !seen.has(p.path)) {
+      seen.add(p.path);
+      out.push(p);
+    }
+  }
+  return out;
+}
+
+/**
+ * Großansicht: Foto groß, Karte daneben, Blättern. Mit edit gleich das Fadenkreuz zum Korrigieren, mit target an
+ * der schon gewählten neuen Position (aus der Fotoseite). Speichern legt den Pull Request an.
+ */
+async function showPhoto(p, { edit = false, target = null } = {}) {
+  let items = visiblePhotos();
+  let index = items.findIndex((x) => x.path === p.path);
+  if (index < 0) [items, index] = [[p], 0];
   try {
-    await openMoveDialog({
-      lat: meta.lat,
-      lon: meta.lon,
-      title: `${KIND_LABELS_DE[p.kind]} ${p.date ?? ''}`.trim(),
+    await openViewer({
+      items,
+      index,
+      edit,
       target,
-      objects: OSM_TAGS[p.kind] ? { tag: OSM_TAGS[p.kind], bbox: boxAround(meta.lat, meta.lon) } : null,
-      onSave: async ({ lat, lon }) => {
-        const r = await movePhoto({ token, repo, path: p.path, lat, lon });
-        const link = Object.assign(document.createElement('a'), { href: r.prUrl, target: '_blank', rel: 'noopener noreferrer', textContent: `Pull Request #${r.pr}` });
-        // Die neue Position gilt erst nach der Freigabe durch eine zweite Person und der nächsten Veröffentlichung.
-        status('', 'ok');
-        $('status').append('Neue Position gespeichert als ', link, '. Sie gilt, sobald eine zweite Person freigibt und die Veröffentlichung gelaufen ist.');
-      }
+      info: (x) => photoInfo(x),
+      title: (x) => `${KIND_LABELS_DE[x.kind]} ${x.date ? x.date.split('-').reverse().join('.') : ''}`.trim(),
+      mapLink: (x, d) => mapLinkOf(d.meta, d.id, x.kind),
+      canMove,
+      objects: (x, meta) => (OSM_TAGS[x.kind] ? { tag: OSM_TAGS[x.kind], bbox: boxAround(meta.lat, meta.lon) } : null),
+      onSave: (x, pos) => movePhoto({ token, repo, path: x.path, lat: pos.lat, lon: pos.lon })
     });
   } catch (e) {
     status(e.message, 'warn');
@@ -203,7 +236,10 @@ function card(p) {
   const li = Object.assign(document.createElement('li'), { className: 'card' });
   li.dataset.path = p.path;
   const label = document.createElement('label');
-  const thumb = Object.assign(document.createElement('div'), { className: 'thumb', textContent: 'Lädt …' });
+  // Klick aufs Bild öffnet die Großansicht; ausgewählt (zum Löschen) wird nur über das Kästchen darunter
+  const thumb = Object.assign(document.createElement('button'), { type: 'button', className: 'thumb', textContent: 'Lädt …' });
+  thumb.setAttribute('aria-label', `Foto groß anzeigen: ${KIND_LABELS_DE[p.kind]}${p.date ? ` ${p.date}` : ''}`);
+  thumb.addEventListener('click', () => showPhoto(p));
   const meta = Object.assign(document.createElement('div'), { className: 'meta' });
   const box = Object.assign(document.createElement('input'), { type: 'checkbox' });
   box.addEventListener('change', () => {
@@ -225,8 +261,8 @@ function card(p) {
   }
   if (p.deletePending) markDeletePending(li, text, box, p.deletePending);
   meta.append(box, text);
-  label.append(thumb, meta);
-  li.append(label, Object.assign(document.createElement('div'), { className: 'map' }));
+  label.append(meta);
+  li.append(thumb, label, Object.assign(document.createElement('div'), { className: 'map' }));
   return li;
 }
 
@@ -375,7 +411,7 @@ async function load() {
  * Hier im Quell-Repo heißen die Dateien aber anders (Art, Datum, Kurzprüfsumme), die Kennung kennt nur das
  * Verzeichnis. Darum werden die veröffentlichten Fotos derselben Art und desselben Tages geladen (meist wenige)
  * und das passende erkannt: an der Kennung (SHA-256 der Datei), sonst an der Position, wenn sie eindeutig ist. Dann öffnet sich
- * gleich der Dialog zum Verschieben des Punkts. Hat man das Fadenkreuz schon auf der Fotoseite gesetzt, steht die neue
+ * gleich die Großansicht mit dem Fadenkreuz zum Verschieben des Punkts. Hat man das Fadenkreuz schon auf der Fotoseite gesetzt, steht die neue
  * Position als &to=breite,länge im Link; der Dialog übernimmt sie (höchstens MAX_MOVE_TARGET_M vom alten Punkt).
  */
 async function openRequestedMove() {
@@ -399,7 +435,8 @@ async function openRequestedMove() {
       if (!Number.isFinite(meta?.lat) || !Number.isFinite(meta?.lon)) continue;
       if ((await photoId(bytes)) === want[2]) {
         status('', '');
-        return startMove(p, meta, parseMoveTarget(q.get('to'), meta));
+        photoInfo(p, bytes); // schon geladen: die Großansicht braucht es nicht noch einmal
+        return showPhoto(p, { edit: true, target: parseMoveTarget(q.get('to'), meta) });
       }
       if (Math.abs(meta.lat - lat) < 2e-5 && Math.abs(meta.lon - lon) < 2e-5) byPos.push({ p, meta }); // ca. 2 m
     } catch {
@@ -409,7 +446,7 @@ async function openRequestedMove() {
   // Ohne Treffer an der Kennung nur dann über die Position, wenn sie eindeutig ist
   if (byPos.length === 1) {
     status('', '');
-    return startMove(byPos[0].p, byPos[0].meta, parseMoveTarget(q.get('to'), byPos[0].meta));
+    return showPhoto(byPos[0].p, { edit: true, target: parseMoveTarget(q.get('to'), byPos[0].meta) });
   }
   if (byPos.length > 1) {
     return status(`An dieser Stelle liegen ${byPos.length} Fotos derselben Art vom selben Tag. Bitte das richtige unten in der Liste wählen und dort „Position korrigieren“.`, 'warn');
