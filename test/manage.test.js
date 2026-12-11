@@ -240,9 +240,9 @@ describe('withdrawPhotos', () => {
 
 describe('movePhoto (Position korrigieren)', () => {
   /** Falsche API wie oben, nur liefert sie ein echtes JPEG mit GPS und nimmt neue Blobs an. */
-  async function setup() {
+  async function setup(opts) {
     const original = await gpsJpeg({ lat: 49.429, lon: 11.039669, bearingDeg: 209.5, date: '2026-12-06' });
-    const inner = fakeGitHub();
+    const inner = fakeGitHub(opts);
     const fetch = async (url, init = {}) => {
       const path = url.replace(`https://api.github.com/repos/${REPO}`, '');
       const reply = (status, data) => ({ status, ok: status < 300, json: async () => data, arrayBuffer: async () => data });
@@ -289,6 +289,28 @@ describe('movePhoto (Position korrigieren)', () => {
     const fetch = await setup();
     await expect(movePhoto({ token: TOKEN, repo: REPO, path: 'photos/fire_hydrant/nix.jpg', lat: 49, lon: 11, fetch })).rejects.toThrow(/nicht \(mehr\)/);
     await expect(movePhoto({ token: TOKEN, repo: REPO, path: `photos/fire_hydrant/${H}`, lat: 99, lon: 11, fetch })).rejects.toThrow(/Position/);
+  });
+
+  it('verschiebt nicht ein zweites Mal, solange eine Korrektur oder Löschung des Fotos offen ist (sonst zwei Kopien)', async () => {
+    const path = `photos/fire_hydrant/${H}`;
+    for (const ref of ['position/20261211-160000-aaaa', 'loeschen/20261211-160000-bbbb']) {
+      const opts = { prs: [{ number: 30, html_url: 'u30', head: { ref, repo: { full_name: REPO } } }], removed: { 30: [path] } };
+      const fetch = await setup(opts);
+      await expect(movePhoto({ token: TOKEN, repo: REPO, path, lat: 49.4301, lon: 11.04, fetch })).rejects.toThrow(/wartet schon.*#30/);
+      expect(fetch.calls.some((c) => c.method === 'POST')).toBe(false);
+    }
+    const list = await listPhotos({
+      token: TOKEN,
+      repo: REPO,
+      fetch: fakeGitHub({ prs: [{ number: 30, html_url: 'u30', head: { ref: 'position/x', repo: { full_name: REPO } } }], removed: { 30: [path] } })
+    });
+    expect(list.photos.find((p) => p.path === path).movePending).toEqual({ pr: 30, prUrl: 'u30' });
+  });
+
+  it('neue Position gibt einen neuen Dateinamen (Prüfsumme über die ganze Datei)', async () => {
+    const fetch = await setup();
+    const r = await movePhoto({ token: TOKEN, repo: REPO, path: `photos/fire_hydrant/${H}`, lat: 49.42901, lon: 11.039669, fetch });
+    expect(r.newPath).not.toBe(r.oldPath);
   });
 
   it('Zweigname beginnt mit position/', () => {

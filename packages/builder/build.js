@@ -30,7 +30,7 @@ import {
 } from '../core/constants.js';
 import { cellKey, cellOf } from '../core/geo.js';
 import { checkPhotoMetadata } from '../core/jpeg-exif.js';
-import { differenceHash, findDuplicatePhotos } from './duplicates.js';
+import { differenceHash, findDuplicatePhotos, imageDataHash } from './duplicates.js';
 
 export class BuildError extends Error {
   constructor(message, problems = []) {
@@ -206,7 +206,7 @@ export async function buildDirectory({ sourceDir, outDir, now = new Date(), log 
       else problems.push(...result.problems.map((msg) => `${p.rel}: ${msg}`));
       continue;
     }
-    checked.push({ ...result.entry, rel: p.rel, file: p.file, bytes, hash: await differenceHash(bytes), addedAt: addedAt[p.rel] ?? null });
+    checked.push({ ...result.entry, rel: p.rel, file: p.file, bytes, hash: await differenceHash(bytes), imageData: imageDataHash(bytes), addedAt: addedAt[p.rel] ?? null });
   }
 
   if (problems.length) throw new BuildError(`${problems.length} Problem(e), nichts veröffentlicht`, problems);
@@ -220,7 +220,7 @@ export async function buildDirectory({ sourceDir, outDir, now = new Date(), log 
   const kept = checked.filter((e) => !skip.has(e.rel));
   // Für places.json: Quellpfad, Bytes und Position jedes veröffentlichten Fotos (Bytes = veröffentlichte Datei)
   const published = kept.map((e) => ({ rel: e.rel, kind: e.kind, lat: e.lat, lon: e.lon, bytes: e.bytes }));
-  const entries = kept.map(({ rel, hash, addedAt: _a, ...e }) => e);
+  const entries = kept.map(({ rel, hash, imageData: _i, addedAt: _a, ...e }) => e);
   if (!entries.length && !allowEmpty) throw new BuildError('Keine Fotos gefunden');
 
   // Ziel vollständig neu schreiben: gelöschte Fotos verschwinden.

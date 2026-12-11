@@ -94,7 +94,8 @@ function mapLinkOf(meta, id, kind) {
   return { href: `${MAP_URL}${query}#18/${meta.lat.toFixed(6)}/${meta.lon.toFixed(6)}`, text: id ? 'Auf der Karte zeigen' : 'Stelle auf der Karte' };
 }
 
-const canMove = (p) => p.state === 'published' && !p.deletePending;
+// Nicht verschiebbar, solange schon eine Löschung oder Korrektur auf Freigabe wartet (sonst zwei Kopien nach dem Mergen)
+const canMove = (p) => p.state === 'published' && !p.deletePending && !p.movePending;
 
 async function loadPreview(p) {
   const card = state.cards.get(p.path);
@@ -154,7 +155,13 @@ async function showPhoto(p, { edit = false, target = null } = {}) {
       mapLink: (x, d) => mapLinkOf(d.meta, d.id, x.kind),
       canMove,
       objects: (x, meta) => (OSM_TAGS[x.kind] ? { tag: OSM_TAGS[x.kind], bbox: boxAround(meta.lat, meta.lon) } : null),
-      onSave: (x, pos) => movePhoto({ token, repo, path: x.path, lat: pos.lat, lon: pos.lon })
+      onSave: async (x, pos) => {
+        const r = await movePhoto({ token, repo, path: x.path, lat: pos.lat, lon: pos.lon });
+        x.movePending = { pr: r.pr, prUrl: r.prUrl }; // vor dem Zurückkehren: die Großansicht blendet „Position korrigieren“ dann aus
+        const li = state.cards.get(x.path);
+        if (li) addBadge(li.querySelector('.text') ?? li, 'Positionskorrektur wartet auf Freigabe · ', x.movePending);
+        return r;
+      }
     });
   } catch (e) {
     status(e.message, 'warn');
@@ -238,7 +245,7 @@ function card(p) {
     li.classList.toggle('selected', box.checked);
     renderDelbar();
   });
-  const text = document.createElement('span');
+  const text = Object.assign(document.createElement('span'), { className: 'text' });
   // Wie in der Galerie: kurze Zeile unter dem Bild, das Kästchen davor wählt zum Löschen aus
   text.append(`${KIND_LABELS_DE[p.kind]} · ${p.date ? p.date.split('-').reverse().join('.') : 'ohne Datum'}`);
   if (p.state === 'pending') {
@@ -251,10 +258,18 @@ function card(p) {
     text.append(badge);
   }
   if (p.deletePending) markDeletePending(li, text, box, p.deletePending);
+  if (p.movePending) addBadge(text, 'Positionskorrektur wartet auf Freigabe · ', p.movePending);
   meta.append(box, text);
   label.append(meta);
   li.append(thumb, label);
   return li;
+}
+
+/** Hinweis mit Link auf den wartenden Pull Request. */
+function addBadge(text, label, { pr, prUrl }) {
+  const badge = Object.assign(document.createElement('span'), { className: 'badge' });
+  badge.append(label, Object.assign(document.createElement('a'), { href: prUrl, target: '_blank', rel: 'noopener noreferrer', textContent: `PR #${pr}` }));
+  text.append(badge);
 }
 
 /** Foto mit offenem Lösch-Pull-Request: Hinweis + Link, nicht noch einmal auswählbar. */

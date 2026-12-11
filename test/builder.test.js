@@ -262,3 +262,32 @@ describe('Meldung doppelter Fotos', () => {
     expect(plain).toHaveLength(2);
   });
 });
+
+describe('Verschobene Kopien (Positionskorrektur)', () => {
+  it('gleiche Bilddaten an anderer Position: die zuletzt hinzugefügte Korrektur bleibt, ältere Positionen sind doppelt', async () => {
+    const { findDuplicatePhotos, imageDataHash } = await import('../packages/builder/duplicates.js');
+    const { finalizeJpeg } = await import('../packages/redact/core.js');
+    const at = { lat: 49.542264, lon: 11.339486, bearingDeg: 33.3, accuracyM: 5.2, date: '2026-12-11' };
+    const orig = await gpsJpeg(at, [320, 240], { r: 200, g: 30, b: 30 });
+    const moved1 = finalizeJpeg(orig, { ...at, lat: at.lat + 0.00005 });
+    const moved2 = finalizeJpeg(orig, { ...at, lat: at.lat + 0.00007 });
+    expect(imageDataHash(moved1)).toBe(imageDataHash(orig));
+    const entry = (rel, bytes, lat, addedAt) => ({ rel, id: rel, kind: 'fire_hydrant', lat, lon: at.lon, date: at.date, hash: new Uint8Array(256), imageData: imageDataHash(bytes), addedAt });
+    const d = findDuplicatePhotos([
+      entry('a.jpg', orig, at.lat, '2026-12-11T15:00:00Z'),
+      entry('b.jpg', moved1, at.lat + 0.00005, '2026-12-11T16:00:00Z'),
+      entry('c.jpg', moved2, at.lat + 0.00007, '2026-12-11T17:00:00Z')
+    ]);
+    expect(d.map((x) => `${x.rel}>${x.of}:${x.reason}`).sort()).toEqual(['a.jpg>c.jpg:moved', 'b.jpg>c.jpg:moved']);
+    // anderes Bild an derselben Stelle: nicht doppelt
+    const other = await gpsJpeg(at, [320, 240], { r: 30, g: 30, b: 200 });
+    expect(findDuplicatePhotos([entry('a.jpg', orig, at.lat, '1'), entry('x.jpg', other, at.lat + 0.00005, '2')])).toEqual([]);
+  });
+
+  it('Meldung nennt die korrigierte Datei', async () => {
+    const { duplicateMessage } = await import('../packages/builder/report.js');
+    expect(duplicateMessage({ rel: 'a.jpg', of: 'c.jpg', reason: 'moved' })).toBe(
+      'Doppelt: alte Position desselben Fotos, korrigiert in c.jpg. Wird nicht veröffentlicht, bitte im Quell-Repo löschen.'
+    );
+  });
+});
