@@ -19,10 +19,14 @@
     "build:site": "node scripts/build-site.mjs"
   },
   "dependencies": {
+    "@mapbox/vector-tile": "^3.0.0",
+    "esbuild": "^0.28.2",
     "leaflet": "1.9.4",
     "libheif-js": "1.23.7",
     "onnxruntime-node": "^1.31.1",
     "onnxruntime-web": "1.31.1",
+    "pbf": "^5.2.1",
+    "pmtiles": "^4.5.0",
     "sharp": "^0.35.6"
   },
   "devDependencies": {

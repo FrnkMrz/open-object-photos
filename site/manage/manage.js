@@ -5,8 +5,9 @@
 import { REPO_KEY, TOKEN_KEY, readLogin } from '../access-storage.js';
 import { KIND_LABELS_DE, KINDS, parseRepo } from '../packages/redact/core.js';
 import { parseToken } from '../packages/redact/github.js';
-import { deletePhotos, listPhotos, photoBytes, withdrawPhotos } from '../packages/redact/manage.js';
+import { deletePhotos, listPhotos, movePhoto, photoBytes, withdrawPhotos } from '../packages/redact/manage.js';
 import { readJpegMetadata } from '../packages/core/jpeg-exif.js';
+import { openMoveDialog } from './move.js';
 import { firstPath, groupByDate, groupByPlace, groupBySameObject } from '../packages/redact/grouping.js';
 
 const $ = (id) => document.getElementById(id);
@@ -92,7 +93,14 @@ async function loadPreview(p) {
         rel: 'noopener noreferrer',
         textContent: id ? 'Auf der Karte zeigen' : 'Stelle auf der Karte'
       });
-      card.querySelector('.map').replaceChildren(a);
+      const mapBox = card.querySelector('.map');
+      mapBox.replaceChildren(a);
+      // Nur veröffentlichte Fotos: Position korrigieren (ein Pull Request, der eine zweite Person freigibt)
+      if (p.state === 'published' && !p.deletePending) {
+        const btn = Object.assign(document.createElement('button'), { type: 'button', className: 'secondary move-btn', textContent: 'Position korrigieren' });
+        btn.addEventListener('click', () => startMove(p, meta));
+        mapBox.append(btn);
+      }
     }
   } catch (e) {
     thumb.textContent = `Vorschau nicht geladen: ${e.message}`;
@@ -105,6 +113,26 @@ async function photoId(bytes) {
     return [...h.slice(0, 8)].map((b) => b.toString(16).padStart(2, '0')).join('');
   } catch {
     return null; // ohne sichere Verbindung kein crypto.subtle
+  }
+}
+
+/** Öffnet den Dialog zum Verschieben des Aufnahmepunkts und legt beim Speichern den Pull Request an. */
+async function startMove(p, meta) {
+  try {
+    await openMoveDialog({
+      lat: meta.lat,
+      lon: meta.lon,
+      title: `${KIND_LABELS_DE[p.kind]} ${p.date ?? ''}`.trim(),
+      onSave: async ({ lat, lon }) => {
+        const r = await movePhoto({ token, repo, path: p.path, lat, lon });
+        const link = Object.assign(document.createElement('a'), { href: r.prUrl, target: '_blank', rel: 'noopener noreferrer', textContent: `Pull Request #${r.pr}` });
+        // Die neue Position gilt erst nach der Freigabe durch eine zweite Person und der nächsten Veröffentlichung.
+        status('', 'ok');
+        $('status').append('Neue Position gespeichert als ', link, '. Sie gilt, sobald eine zweite Person freigibt und die Veröffentlichung gelaufen ist.');
+      }
+    });
+  } catch (e) {
+    status(e.message, 'warn');
   }
 }
 
@@ -333,9 +361,57 @@ async function load() {
     renderGrid();
     renderDelbar();
     status(r.photos.length ? '' : 'Im Quell-Repo liegen noch keine Fotos.', r.photos.length ? '' : 'ok');
+    openRequestedMove();
   } catch (e) {
     status(e.message, 'warn');
   }
+}
+
+/**
+ * Kommt man aus der öffentlichen Fotoseite („Position korrigieren“), steht im Link, welches Foto gemeint ist:
+ * ?move=<art>.<kennung>&date=JJJJ-MM-TT&lat=…&lon=…
+ * Hier im Quell-Repo heißen die Dateien aber anders (Art, Datum, Kurzprüfsumme), die Kennung kennt nur das
+ * Verzeichnis. Darum werden die veröffentlichten Fotos derselben Art und desselben Tages geladen (meist wenige)
+ * und das passende erkannt: an der Kennung (SHA-256 der Datei), sonst an der Position, wenn sie eindeutig ist. Dann öffnet sich
+ * gleich der Dialog zum Verschieben des Punkts.
+ */
+async function openRequestedMove() {
+  const q = new URLSearchParams(location.search);
+  const want = /^([a-z_]+)\.([0-9a-f]{16})$/.exec(q.get('move') ?? '');
+  if (!want || !KINDS.includes(want[1])) return;
+  const date = /^\d{4}-\d{2}-\d{2}$/.test(q.get('date') ?? '') ? q.get('date') : null;
+  const lat = Number(q.get('lat'));
+  const lon = Number(q.get('lon'));
+  const candidates = state.photos.filter((p) => p.state === 'published' && p.kind === want[1] && (!date || p.date === date));
+  if (!candidates.length) return status('Das Foto aus dem Link liegt nicht (mehr) im Quell-Repo.', 'warn');
+  status(`Suche das Foto (${candidates.length} Kandidaten) …`, 'loading');
+  // Die Kennung hat Vorrang vor der Position: erst alle Kandidaten auf die Kennung prüfen. Mehrere Fotos derselben Art
+  // vom selben Tag können innerhalb von 2 m liegen; ein früher Treffer nur über die Position würde sonst das falsche
+  // Foto öffnen (und beim Speichern dessen Position ändern).
+  const byPos = [];
+  for (const p of candidates) {
+    try {
+      const bytes = await photoBytes({ token, repo, sha: p.sha });
+      const meta = readJpegMetadata(bytes);
+      if (!Number.isFinite(meta?.lat) || !Number.isFinite(meta?.lon)) continue;
+      if ((await photoId(bytes)) === want[2]) {
+        status('', '');
+        return startMove(p, meta);
+      }
+      if (Math.abs(meta.lat - lat) < 2e-5 && Math.abs(meta.lon - lon) < 2e-5) byPos.push({ p, meta }); // ca. 2 m
+    } catch {
+      /* dieses Foto überspringen, das nächste prüfen */
+    }
+  }
+  // Ohne Treffer an der Kennung nur dann über die Position, wenn sie eindeutig ist
+  if (byPos.length === 1) {
+    status('', '');
+    return startMove(byPos[0].p, byPos[0].meta);
+  }
+  if (byPos.length > 1) {
+    return status(`An dieser Stelle liegen ${byPos.length} Fotos derselben Art vom selben Tag. Bitte das richtige unten in der Liste wählen und dort „Position korrigieren“.`, 'warn');
+  }
+  status('Das Foto aus dem Link wurde im Quell-Repo nicht gefunden (vielleicht inzwischen verschoben oder gelöscht).', 'warn');
 }
 
 $('select-none').addEventListener('click', () => {

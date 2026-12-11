@@ -83,7 +83,7 @@ function groupingInput(photos, places) {
 
 /** Pfade der Kartendateien (writeMapAssets): nur relative, harmlose Pfade. */
 function validMapAssets(m) {
-  return m && /^map\.js\?v=[0-9a-f]{6,64}$/.test(m.script ?? '') && /^vendor\/leaflet-\d+\.\d+\.\d+\/$/.test(m.leaflet ?? '') ? m : null;
+  return m && /^map\.js\?v=[0-9a-f]{6,64}$/.test(m.script ?? '') && /^vendor\/leaflet-\d+\.\d+\.\d+\/$/.test(m.leaflet ?? '') && (m.objects === undefined || /^objects\.js\?v=[0-9a-f]{6,64}$/.test(m.objects)) ? m : null;
 }
 
 const coord = (p) => [Number(p.lat.toFixed(6)), Number(p.lon.toFixed(6))];
@@ -100,6 +100,57 @@ function mapPopup(id, title, pts, big) {
     `<p><small>${one ? 'Blauer Punkt: Aufnahmeort des Fotos' : 'Blaue Punkte: Aufnahmeorte der Fotos'}. Karte verschieben und zoomen möglich; Kartenkacheln kommen von tile.openstreetmap.org.</small></p>` +
     `<p class="mapact"><a href="${esc(big)}">Große Karte öffnen</a> <button type="button" popovertarget="${id}" popovertargetaction="hide">Schließen</button></p></div>\n`
   );
+}
+
+/** OSM-Merkmal je Fotoart: damit sucht die Seite das Objekt selbst (roter Punkt) in OpenStreetMap. */
+const OSM_TAG = Object.freeze({
+  fire_hydrant: ['emergency', 'fire_hydrant'],
+  suction_point: ['emergency', 'suction_point'],
+  water_tank: ['emergency', 'water_tank'],
+  defibrillator: ['emergency', 'defibrillator'],
+  fire_station: ['amenity', 'fire_station']
+});
+
+/** Rand um die 100-m-Zelle in Grad (ca. 30 m): ein Objekt knapp neben der Zelle wird noch gefunden. */
+const CELL_PAD_DEG = 0.0003;
+
+/**
+ * Suchfeld für das Objekt zu einem Foto: die Zelle des Fotos (Kachel der Stufe z) plus kleiner Rand, als "süd,west,nord,ost".
+ * Bewusst die Zelle und nie die genaue Fotoposition: Die Abfrage bei OpenStreetMap verrät nur das 100-m-Feld.
+ * Gibt null zurück, wenn die Zelle nicht wie "x/y" aussieht.
+ */
+export function cellBbox(cell, z) {
+  const m = /^(\d+)\/(\d+)$/.exec(cell ?? '');
+  if (!m || !Number.isInteger(z) || z < 0 || z > 22) return null;
+  const n = 2 ** z;
+  const lon = (x) => (x / n) * 360 - 180;
+  const lat = (y) => (Math.atan(Math.sinh(Math.PI * (1 - (2 * y) / n))) * 180) / Math.PI;
+  const [x, y] = [Number(m[1]), Number(m[2])];
+  const f = (v) => Number(v.toFixed(5));
+  return [f(lat(y + 1) - CELL_PAD_DEG), f(lon(x) - CELL_PAD_DEG), f(lat(y) + CELL_PAD_DEG), f(lon(x + 1) + CELL_PAD_DEG)].join(',');
+}
+
+/**
+ * Link zur Seite „Meine Fotos“ des Werkzeugs, die das Foto gleich zum Verschieben des Aufnahmepunkts öffnet.
+ * Aus der Upload-Adresse abgeleitet (gleiche Seite, gleiches Quell-Repo). Ohne gültige Upload-Adresse: null.
+ * Die Seite erkennt das Foto an Art, Datum und Position (die Kennung allein reicht dort nicht, siehe manage.js).
+ */
+export function positionLink(uploadUrl, p) {
+  if (!/^https:\/\//.test(uploadUrl ?? '') || !hasPos(p)) return null;
+  let u;
+  try {
+    u = new URL(uploadUrl);
+  } catch {
+    return null;
+  }
+  u.pathname = u.pathname.replace(/\/upload\/?$/, '/manage/');
+  if (!u.pathname.endsWith('/manage/')) return null;
+  u.searchParams.delete('back');
+  u.searchParams.set('move', `${p.kind}.${p.id}`);
+  if (p.date) u.searchParams.set('date', p.date);
+  u.searchParams.set('lat', p.lat.toFixed(6));
+  u.searchParams.set('lon', p.lon.toFixed(6));
+  return u.toString();
 }
 
 const hasPos = (p) => Number.isFinite(p?.lat) && Number.isFinite(p?.lon);
@@ -186,6 +237,23 @@ export function renderIndexPage(manifest, cells, { uploadUrl, places, mapAssets 
     if (safeId) {
       const id = `ph-${p.id}`;
       if (!photoPopups.has(id)) {
+        const img = `<img src="${esc(base)}.jpg" alt="${alt}" loading="lazy">`;
+        // Mit Kartendateien steht die Karte gleich neben dem Foto (kein extra Knopf): blauer Punkt = Aufnahmeort,
+        // roter Punkt = das Objekt aus OpenStreetMap (assets/map.js holt es beim Öffnen, nicht verschiebbar).
+        const side =
+          assets && hasPos(p)
+            ? (() => {
+                const tag = OSM_TAG[p.kind];
+                const bbox = tag && assets.objects ? cellBbox(p.cell, z) : null;
+                const attrs = `data-points="${esc(JSON.stringify([coord(p)]))}"` + (bbox ? ` data-osm-tag="${esc(tag.join('='))}" data-bbox="${esc(bbox)}"` : '');
+                return (
+                  `<div class="phside"><div class="lmap phmap" role="region" aria-label="Kartenausschnitt mit dem Aufnahmeort" ${attrs}><p class="lmap-msg">Karte wird geladen …</p></div>` +
+                  `<p class="phlegend"><small><span class="dot dot-cam"></span> Aufnahmeort des Fotos${bbox ? ` · <span class="dot dot-obj"></span> ${esc(KIND_LABELS_DE[p.kind] ?? p.kind)} laut OpenStreetMap` : ''}. ` +
+                  `Karte verschiebbar. Kacheln von tile.openstreetmap.org${bbox ? ', Objekt aus den Kacheln von pipeline.openfiremap.org (geladen wird nur das Feld um das Foto)' : ''}.</small></p></div>`
+                );
+              })()
+            : '';
+        const fix = positionLink(uploadUrl, p);
         photoPopups.set(
           id,
           `<div popover id="${id}" class="photopop"><p><b>${esc(title)}</b></p>` +
@@ -194,8 +262,8 @@ export function renderIndexPage(manifest, cells, { uploadUrl, places, mapAssets 
               ? `<p class="photonav"><button type="button" data-step="-1" aria-label="Vorheriges Foto">‹ Vorheriges</button>` +
                 `<span class="photopos" aria-live="polite"></span><button type="button" data-step="1" aria-label="Nächstes Foto">Nächstes ›</button></p>`
               : '') +
-            `<img src="${esc(base)}.jpg" alt="${alt}" loading="lazy">` +
-            `<p class="mapact"><span>${link} · <a href="${esc(base)}.jpg" target="_blank" rel="noopener">Original in neuem Tab</a></span> ` +
+            (side ? `<div class="phwrap">${img}${side}</div>` : img) +
+            `<p class="mapact"><span>${side ? `<a href="${esc(map)}">Große Karte</a>` : link}${fix ? ` · <a href="${esc(fix)}" target="_blank" rel="noopener">Position korrigieren</a>` : ''} · <a href="${esc(base)}.jpg" target="_blank" rel="noopener">Original in neuem Tab</a></span> ` +
             `<button type="button" popovertarget="${id}" popovertargetaction="hide">Schließen</button></p></div>\n`
         );
       }
@@ -238,7 +306,7 @@ export function renderIndexPage(manifest, cells, { uploadUrl, places, mapAssets 
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="base-uri 'none'; form-action 'none'; ${assets ? "default-src 'none'; script-src 'self'; img-src 'self' https://tile.openstreetmap.org data:; style-src 'self' 'unsafe-inline'" : "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'"}">
+<meta http-equiv="Content-Security-Policy" content="base-uri 'none'; form-action 'none'; ${assets ? "default-src 'none'; script-src 'self'; img-src 'self' https://tile.openstreetmap.org data:; connect-src https://pipeline.openfiremap.org; style-src 'self' 'unsafe-inline'" : "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'"}">
 <meta name="referrer" content="no-referrer">
 <title>${esc(manifest.publisher)}: Objektfotos</title>
 <style>
@@ -278,7 +346,7 @@ details.g>ul{margin:.25rem 0 .75rem}
 .mapact{display:flex;justify-content:space-between;align-items:center;gap:1rem}
 .thumb{display:block;padding:0;border:0;background:none;cursor:zoom-in;border-radius:4px}
 .thumb:focus-visible{outline:2px solid #1d4ed8;outline-offset:2px}
-.photopop{border:1px solid #94a3b8;border-radius:8px;padding:1rem;max-width:min(1000px,calc(100vw - 2rem));box-shadow:0 10px 30px #0004}
+.photopop{border:1px solid #94a3b8;border-radius:8px;padding:1rem;max-width:min(1100px,calc(100vw - 2rem));box-shadow:0 10px 30px #0004}
 .photopop::backdrop{background:#0f172acc}
 .photonav{display:none;justify-content:space-between;align-items:center;gap:1rem}
 .js .photonav{display:flex}
@@ -287,6 +355,15 @@ details.g>ul{margin:.25rem 0 .75rem}
 .photopos{color:#475569;font-size:.875rem}
 .photopop img{display:block;max-width:100%;max-height:calc(100vh - 13rem);touch-action:pan-y pinch-zoom;width:auto;height:auto;margin:0 auto;border-radius:4px}
 .photopop p{margin:.5rem 0}
+.phwrap{display:flex;gap:1rem;align-items:flex-start}
+.phwrap>img{flex:1 1 0;min-width:0}
+.phside{flex:0 0 min(420px,42%)}
+.phmap{width:100%;height:min(420px,calc(100vh - 16rem))}
+.phlegend{margin:.4rem 0 0}
+.dot{display:inline-block;width:.8em;height:.8em;border-radius:50%;border:2px solid #fff;box-shadow:0 0 0 1px #64748b;vertical-align:-.1em}
+.dot-cam{background:#2563eb}
+.dot-obj{background:#dc2626}
+@media (max-width:760px){.phwrap{flex-direction:column}.phside{flex:none;width:100%}}
 .mapact button{font:inherit;padding:.35rem .8rem;border:1px solid #94a3b8;border-radius:6px;background:#fff;cursor:pointer}
 </style>
 </head>
@@ -302,7 +379,7 @@ ${/^https:\/\//.test(uploadUrl ?? '') ? `<p class="upload"><a href="${esc(upload
 </dl>
 ${photos.length ? switcher : '<p>Noch keine Fotos veröffentlicht.</p>'}
 ${[...photoPopups.values()].join('')}<footer>${esc(manifest.publisher)} · Gehostet bei GitHub Pages${legal ? ` · ${legal}` : ''}</footer>
-${assets && photos.length ? `<script src="${esc(assets.script)}" data-leaflet="${esc(assets.leaflet)}"></script>\n` : ''}
+${assets && photos.length ? `<script src="${esc(assets.script)}" data-leaflet="${esc(assets.leaflet)}"${assets.objects ? ` data-objects="${esc(assets.objects)}"` : ''}></script>\n` : ''}
 </body>
 </html>
 `;

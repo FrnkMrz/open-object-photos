@@ -217,6 +217,22 @@ Die Fotos gehen dabei an niemanden sonst. Sie ersetzt die zweite Person nicht: M
   Commit-Kennung abrufbar, aber nicht über das Verzeichnis oder eine App.
   Wer das Verzeichnis vorher kopiert hat, behält seine Kopie. Das lässt sich bei öffentlichen Daten nie ganz ausschließen.
 
+## Position eines Fotos korrigieren
+
+Liegt der blaue Aufnahmepunkt falsch (z. B. auf der Wiese statt an der Straße):
+
+1. Auf der Seite **„Meine Fotos“** unter dem Foto **„Position korrigieren“** wählen (nur für veröffentlichte Fotos).
+2. Im Dialog den blauen Punkt ziehen oder auf die richtige Stelle der Karte tippen. Der graue Ring zeigt die alte Position.
+3. **„Position speichern“.** Die Seite schreibt die neue GPS-Position ins Foto (Bild, Blickrichtung und Datum bleiben) und legt einen Pull Request im Quell-Repo an (Zweig `position/…`).
+4. Der Pull Request wird **nicht** automatisch gemergt: Wie jedes geänderte Foto braucht er die Freigabe einer zweiten Person. Danach läuft „Veröffentlichen“ und die Karte zeigt den neuen Ort.
+
+Kürzer geht es aus der öffentlichen Fotoseite: Im großen Foto steht neben dem Bild eine Karte (blauer Punkt = Aufnahmeort,
+roter Punkt = das Objekt aus den Kacheln von OpenFireMap). Der Link **„Position korrigieren“** öffnet „Meine Fotos“ und
+gleich den Dialog für genau dieses Foto. Die roten Punkte setzen voraus, dass die Pipeline die Seite per CORS zulässt
+(`https://ff-rollhofen.github.io` bzw. die Pages-Adresse der Wehr in der R2-CORS-Regel); ohne Freigabe fehlt nur der rote Punkt.
+
+Die Datei bekommt dabei einen neuen Namen und eine neue Kennung (beides hängt am Inhalt). Alte Links auf das Foto laufen darum ins Leere.
+
 ## Doppelte Fotos
 
 Wird dasselbe Foto zweimal eingereicht (z. B. einmal einzeln und einmal in einer Sammlung), erkennt das der Lauf
