@@ -101,22 +101,12 @@ async function loadPreview(p) {
   if (!card) return;
   const thumb = card.querySelector('.thumb');
   try {
-    const { url, meta, id } = await photoInfo(p);
+    const { url } = await photoInfo(p);
     const img = document.createElement('img');
     img.alt = '';
     img.src = url;
     thumb.replaceChildren(img);
-    const link = mapLinkOf(meta, id, p.kind);
-    if (link) {
-      const mapBox = card.querySelector('.map');
-      mapBox.replaceChildren(Object.assign(document.createElement('a'), { href: link.href, target: '_blank', rel: 'noopener noreferrer', textContent: link.text }));
-      // Nur veröffentlichte Fotos: Position korrigieren (ein Pull Request, den eine zweite Person freigibt)
-      if (canMove(p)) {
-        const btn = Object.assign(document.createElement('button'), { type: 'button', className: 'secondary move-btn', textContent: 'Position korrigieren' });
-        btn.addEventListener('click', () => showPhoto(p, { edit: true }));
-        mapBox.append(btn);
-      }
-    }
+    // Karte, „Auf der Karte zeigen“ und „Position korrigieren“ gibt es in der Großansicht (Klick aufs Bild)
   } catch (e) {
     thumb.textContent = `Vorschau nicht geladen: ${e.message}`;
   }
@@ -249,7 +239,8 @@ function card(p) {
     renderDelbar();
   });
   const text = document.createElement('span');
-  text.append(Object.assign(document.createElement('strong'), { textContent: KIND_LABELS_DE[p.kind] }), document.createElement('br'), p.date ? `Aufnahme ${p.date.split('-').reverse().join('.')}` : 'ohne Datum');
+  // Wie in der Galerie: kurze Zeile unter dem Bild, das Kästchen davor wählt zum Löschen aus
+  text.append(`${KIND_LABELS_DE[p.kind]} · ${p.date ? p.date.split('-').reverse().join('.') : 'ohne Datum'}`);
   if (p.state === 'pending') {
     li.classList.add('pending');
     const badge = Object.assign(document.createElement('span'), { className: 'badge' });
@@ -257,12 +248,12 @@ function card(p) {
       'Wartet auf Freigabe · ',
       Object.assign(document.createElement('a'), { href: p.prUrl, target: '_blank', rel: 'noopener noreferrer', textContent: `PR #${p.pr}` })
     );
-    text.append(document.createElement('br'), badge);
+    text.append(badge);
   }
   if (p.deletePending) markDeletePending(li, text, box, p.deletePending);
   meta.append(box, text);
   label.append(meta);
-  li.append(thumb, label, Object.assign(document.createElement('div'), { className: 'map' }));
+  li.append(thumb, label);
   return li;
 }
 
@@ -277,7 +268,7 @@ function markDeletePending(li, text, box, { pr, prUrl }) {
     'Löschung wartet auf Freigabe · ',
     Object.assign(document.createElement('a'), { href: prUrl, target: '_blank', rel: 'noopener noreferrer', textContent: `PR #${pr}` })
   );
-  text.append(document.createElement('br'), badge);
+  text.append(badge);
 }
 
 function cardFor(p) {

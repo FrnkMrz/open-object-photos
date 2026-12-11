@@ -99,6 +99,7 @@ export async function openViewer({ items, index, info, title, mapLink, canMove, 
   let mode = null; // { cross, start } während der Korrektur
   let current = -1;
   let token = 0; // verhindert, dass ein langsam geladenes Foto ein neueres überschreibt
+  let saving = false; // während des Speicherns: nicht blättern und nicht schließen (sonst landet die Antwort beim falschen Foto)
 
   const clearLayers = () => {
     for (const l of layers) map?.removeLayer(l);
@@ -204,10 +205,13 @@ export async function openViewer({ items, index, info, title, mapLink, canMove, 
     save.addEventListener('click', async () => {
       const ll = cross.getLatLng();
       save.disabled = cancel.disabled = true;
+      saving = true;
+      prev.disabled = next.disabled = close.disabled = true;
       msg.className = 'status loading';
       msg.textContent = 'Speichere …';
       try {
         const r = await onSave(p, { lat: ll.lat, lon: ll.lng });
+        if (!dialog.isConnected || items[current] !== p) return; // sollte wegen der Sperre nicht vorkommen
         showNormal(p, data);
         msg.className = 'status ok';
         msg.replaceChildren(
@@ -219,6 +223,11 @@ export async function openViewer({ items, index, info, title, mapLink, canMove, 
         msg.className = 'status warn';
         msg.textContent = e.message || 'Speichern fehlgeschlagen.';
         save.disabled = cancel.disabled = false;
+      } finally {
+        saving = false;
+        prev.disabled = current === 0;
+        next.disabled = current === items.length - 1;
+        close.disabled = false;
       }
     });
   }
@@ -277,7 +286,9 @@ export async function openViewer({ items, index, info, title, mapLink, canMove, 
   }
 
   // --- Bedienung --------------------------------------------------------------
-  const step = (d) => show(current + d);
+  const step = (d) => {
+    if (!saving) show(current + d);
+  };
   prev.addEventListener('click', () => step(-1));
   next.addEventListener('click', () => step(1));
   const shut = () => {
@@ -289,6 +300,7 @@ export async function openViewer({ items, index, info, title, mapLink, canMove, 
   close.addEventListener('click', shut);
   dialog.addEventListener('cancel', (e) => {
     e.preventDefault(); // Escape: erst eine laufende Korrektur abbrechen, dann schließen
+    if (saving) return;
     if (mode) showNormal(items[current], mode.data);
     else shut();
   });

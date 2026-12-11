@@ -221,7 +221,7 @@ Die Fotos gehen dabei an niemanden sonst. Sie ersetzt die zweite Person nicht: M
 
 Liegt der blaue Aufnahmepunkt falsch (z. B. auf der Wiese statt an der Straße):
 
-1. Auf der Seite **„Meine Fotos“** aufs Foto tippen (Großansicht: Foto groß, Karte daneben, Blättern mit den Knöpfen, Pfeiltasten oder Wischen) und dort **„Position korrigieren“** wählen, oder gleich den Knopf unter dem Foto (nur für veröffentlichte Fotos). Zum Löschen auswählen geht nur noch über das Kästchen.
+1. Auf der Seite **„Meine Fotos“** aufs Foto tippen (Großansicht: Foto groß, Karte daneben, Blättern mit den Knöpfen, Pfeiltasten oder Wischen) und dort **„Position korrigieren“** wählen, (nur für veröffentlichte Fotos). Zum Löschen auswählen geht über das Kästchen unter dem Bild.
 2. In der Karte das Fadenkreuz ziehen oder auf die richtige Stelle der Karte tippen. Der graue Ring zeigt die alte Position, rote Punkte die Objekte aus OpenStreetMap (z. B. Hydranten).
 3. **„Position speichern“.** Die Seite schreibt die neue GPS-Position ins Foto (Bild, Blickrichtung und Datum bleiben) und legt einen Pull Request im Quell-Repo an (Zweig `position/…`).
 4. Der Pull Request wird **nicht** automatisch gemergt: Wie jedes geänderte Foto braucht er die Freigabe einer zweiten Person. Danach läuft „Veröffentlichen“ und die Karte zeigt den neuen Ort.
