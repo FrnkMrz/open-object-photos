@@ -1,7 +1,8 @@
 // Seite „Meine Fotos“: Fotos im Quell-Repo ansehen und löschen.
-// Netzabrufe nur zu api.github.com mit dem Token, den die Seite „Foto bearbeiten“ auf diesem Gerät gemerkt hat.
+// Netzabrufe nur zu api.github.com mit dem Token, den die Seite „Foto bearbeiten“ für diesen Tab oder dauerhaft gespeichert hat.
 // Fotos werden nur für die Vorschau geladen und bleiben im Browser.
 // Ortsnamen kommen aus places.json im öffentlichen Verzeichnis (raw.githubusercontent.com, ohne Token).
+import { REPO_KEY, TOKEN_KEY, readLogin } from '../access-storage.js';
 import { KIND_LABELS_DE, KINDS, parseRepo } from '../packages/redact/core.js';
 import { parseToken } from '../packages/redact/github.js';
 import { deletePhotos, listPhotos, movePhoto, photoBytes, withdrawPhotos } from '../packages/redact/manage.js';
@@ -10,8 +11,6 @@ import { openMoveDialog } from './move.js';
 import { firstPath, groupByDate, groupByPlace, groupBySameObject } from '../packages/redact/grouping.js';
 
 const $ = (id) => document.getElementById(id);
-const REPO_KEY = 'oop-upload-repo';
-const TOKEN_KEY = 'oop-github-token';
 const VIEW_KEY = 'oop-manage-view';
 const VIEWS = [
   ['date', 'Nach Datum'],
@@ -30,8 +29,8 @@ const read = (k) => {
   }
 };
 
-const repo = parseRepo(new URLSearchParams(location.search).get('repo') ?? '') ?? parseRepo(read(REPO_KEY) ?? '');
-const token = parseToken(read(TOKEN_KEY) ?? '');
+const repo = parseRepo(new URLSearchParams(location.search).get('repo') ?? '') ?? parseRepo(readLogin(REPO_KEY) ?? '');
+const token = parseToken(readLogin(TOKEN_KEY) ?? '');
 // Öffentliches Verzeichnis: ?public=konto/repo, sonst wie im Veröffentlichen-Job <konto>/fotos
 const publicRepo = parseRepo(new URLSearchParams(location.search).get('public') ?? '') ?? (repo ? `${repo.split('/')[0]}/fotos` : null);
 

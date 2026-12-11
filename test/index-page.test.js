@@ -46,7 +46,9 @@ describe('Startseite des Fotoverzeichnisses', () => {
     expect(renderIndexPage(manifest, [])).toContain('href="mailto:mail@example.org"');
   });
   it('lädt nichts von fremden Hosts (CSP)', () => {
-    expect(renderIndexPage(manifest, [])).toContain("default-src 'none'; img-src 'self'");
+    const html = renderIndexPage(manifest, []);
+    expect(html).toContain("default-src 'none'; img-src 'self'");
+    expect(html).toContain("base-uri 'none'; form-action 'none';");
   });
   it('Link zum Hochladen mit Quell-Repo und Rückweg', () => {
     expect(pagesUrl('ff-rollhofen/fotos')).toBe('https://ff-rollhofen.github.io/fotos/');
@@ -117,6 +119,7 @@ describe('Startseite des Fotoverzeichnisses', () => {
     const mapAssets = { script: 'map.js?v=abcdef123456', leaflet: 'vendor/leaflet-1.9.4/' };
     const html = renderIndexPage(manifest, cells, { mapAssets });
     expect(html).toContain("script-src 'self'; img-src 'self' https://tile.openstreetmap.org data:;");
+    expect(html).toContain("base-uri 'none'; form-action 'none';");
     expect(html).toContain('<script src="map.js?v=abcdef123456" data-leaflet="vendor/leaflet-1.9.4/"></script>');
     // je Foto ein Popup (einmal, obwohl das Foto in mehreren Ansichten steht)
     expect(html.match(/<div popover id="pm-0123456789abcdef"/g)).toHaveLength(1);

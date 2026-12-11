@@ -86,8 +86,8 @@ Lauf alles neu (dauert länger, Ergebnis gleich). Leeren: Reiter „Actions“ �
 
 ### Werkzeug-Version
 
-`check.yml` und `publish.yml` laden das Werkzeug `FrnkMrz/open-object-photos` in der Aufbauphase vom aktuellen
-Stand (`ref: main`). Später lässt es sich auf einen festen Stand pinnen, siehe Anleitung „Werkzeug-Version“.
+`check.yml` und `publish.yml` laden dieselbe feste Commit-Version von `FrnkMrz/open-object-photos`.
+Die Version in beiden Workflows gemeinsam aktualisieren, siehe Anleitung „Werkzeug-Version“.
 
 ## Einrichtung
 

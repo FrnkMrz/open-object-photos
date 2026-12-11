@@ -37,24 +37,25 @@ jobs:
     env:
       PUBLIC_REPO: ${{ vars.PUBLIC_REPO || format('{0}/fotos', github.repository_owner) }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           path: source
+          persist-credentials: false
           fetch-depth: 0 # volle Geschichte: letzter Commit je Foto
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           repository: FrnkMrz/open-object-photos
-          # Aufbauphase: Werkzeug vom aktuellen Stand (main). Später auf eine feste Version pinnen
-          # (siehe docs/anleitung.md, „Werkzeug-Version“). In check.yml und publish.yml gleich halten.
-          ref: main
+          # In check.yml und publish.yml gemeinsam aktualisieren.
+          ref: 13c0fe7eb8e5266d8897390a8b2fe768fbe55230
           path: tool
-      - uses: actions/setup-node@v4
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 22
       - run: npm ci --omit=dev
         working-directory: tool
       - name: Modelle der Inhaltsprüfung aus dem Cache
-        uses: actions/cache@v4
+        uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
         with:
           path: ${{ runner.temp }}/models
           key: oop-models-${{ hashFiles('tool/packages/scan/models.js') }}
@@ -64,7 +65,7 @@ jobs:
       #   scan-cache.json      Ergebnisse der Inhaltsprüfung je Fotoinhalt + Modell- + Regelstand
       # Gespeichert wird nur nach einem erfolgreichen Lauf. Fehlt der Cache, fragt der Lauf GitHub und prüft alles neu.
       - name: Freigabe- und Scan-Cache
-        uses: actions/cache@v4
+        uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
         with:
           path: ${{ runner.temp }}/oop-cache
           key: oop-cache-publish-${{ github.run_id }}
@@ -85,15 +86,17 @@ jobs:
             exit 0
           fi
           install -m 700 -d ~/.ssh
+          umask 077
+          trap 'rm -f ~/.ssh/deploy_key' EXIT
           printf '%s\n' "$DEPLOY_KEY" > ~/.ssh/deploy_key
           chmod 600 ~/.ssh/deploy_key
-          ssh-keyscan -t ed25519 github.com >> ~/.ssh/known_hosts 2>/dev/null
+          # https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/githubs-ssh-key-fingerprints
+          printf '%s\n' 'github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl' > ~/.ssh/oop_known_hosts
           cd "$RUNNER_TEMP/public"
           git init -q -b main
           git -c user.name="open-object-photos" -c user.email="actions@users.noreply.github.com" add -A
           git -c user.name="open-object-photos" -c user.email="actions@users.noreply.github.com" \
             commit -q -m "Fotoverzeichnis, Stand $(date -u +%Y-%m-%dT%H:%MZ)"
-          GIT_SSH_COMMAND="ssh -i ~/.ssh/deploy_key -o IdentitiesOnly=yes" \
+          GIT_SSH_COMMAND="ssh -i ~/.ssh/deploy_key -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=~/.ssh/oop_known_hosts" \
             git push --force "git@github.com:${PUBLIC_REPO}.git" main
-          rm -f ~/.ssh/deploy_key
           echo "Veröffentlicht nach https://github.com/${PUBLIC_REPO}"
