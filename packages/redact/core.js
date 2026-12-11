@@ -175,11 +175,13 @@ export function finalizeJpeg(canvasJpeg, info) {
   return out;
 }
 
-/** Kurzer, nicht umkehrbarer Kennwert für Dateinamen (FNV-1a, 32 Bit). */
+/**
+ * Kurzer, nicht umkehrbarer Kennwert für Dateinamen (FNV-1a, 32 Bit) über ALLE Bytes. Früher nur jedes n-te Byte:
+ * Dann übersah er geänderte GPS-Bytes, ein verschobenes Foto bekam den alten Namen („gibt es schon“, 11.12.2026).
+ */
 function shortHash(bytes) {
   let h = 0x811c9dc5;
-  const step = Math.max(1, Math.floor(bytes.length / 65536));
-  for (let i = 0; i < bytes.length; i += step) {
+  for (let i = 0; i < bytes.length; i++) {
     h ^= bytes[i];
     h = Math.imul(h, 0x01000193) >>> 0;
   }

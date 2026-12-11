@@ -3,6 +3,7 @@
  * (erscheint im Pull Request unter „Files changed“ und in der Zusammenfassung des Laufs).
  */
 export function duplicateMessage(d) {
+  if (d.reason === 'moved') return `Doppelt: alte Position desselben Fotos, korrigiert in ${d.of}. Wird nicht veröffentlicht, bitte im Quell-Repo löschen.`;
   return `Doppelt: ${d.reason === 'same-file' ? 'gleiche Datei' : 'gleiches Foto'} wie ${d.of}. Wird nicht veröffentlicht, bitte im Quell-Repo löschen.`;
 }
 

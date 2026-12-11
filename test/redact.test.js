@@ -135,6 +135,11 @@ describe('Speichern', () => {
     const n = suggestFileName('fire_hydrant', '2027-01-14', new Uint8Array([1, 2, 3]));
     expect(n).toMatch(/^fire_hydrant-2027-01-14-[0-9a-f]{8}\.jpg$/);
     expect(suggestFileName('defibrillator', null, new Uint8Array([1]))).toMatch(/^defibrillator-ohne-datum-/);
+    // Jedes Byte zählt (früher nur jedes n-te: geänderte GPS-Bytes fielen durch, 11.12.2026)
+    const big = new Uint8Array(500000).map((_, k) => k % 251);
+    const changed = big.slice();
+    changed[12345] ^= 1;
+    expect(suggestFileName('fire_hydrant', '2026-12-11', changed)).not.toBe(suggestFileName('fire_hydrant', '2026-12-11', big));
   });
 
   it('Koordinaten von Hand', () => {

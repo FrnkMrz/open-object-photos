@@ -68,32 +68,40 @@ async function pendingPhotos(get, repo) {
   const prs = (await get('/pulls?state=open&per_page=100', 'Offene Pull Requests lesen')).data ?? [];
   const out = [];
   const removals = new Map(); // Pfad → offener Lösch-Pull-Request
+  const moves = new Map(); // Pfad → offene Positionskorrektur
   for (const pr of prs) {
     if (pr?.head?.repo?.full_name?.toLowerCase() !== repo.toLowerCase()) continue; // nur Zweige aus diesem Repo
     const files = (await get(`/pulls/${pr.number}/files?per_page=100`, `Pull Request #${pr.number} lesen`)).data ?? [];
     const entries = files.filter((f) => f.status === 'added').map((f) => ({ path: f.filename, type: 'blob', sha: f.sha }));
     for (const p of photosFromTree(entries)) out.push({ ...p, pr: pr.number, branch: pr.head.ref, prUrl: pr.html_url });
-    if (String(pr.head.ref ?? '').startsWith(DELETE_BRANCH_PREFIX)) {
+    const ref = String(pr.head.ref ?? '');
+    if (ref.startsWith(DELETE_BRANCH_PREFIX)) {
       for (const f of files) if (f.status === 'removed') removals.set(f.filename, { pr: pr.number, prUrl: pr.html_url });
     }
+    // Offene Positionskorrektur: das Foto nicht ein zweites Mal verschieben (jede Korrektur legt eine neue Datei an,
+    // zwei offene Korrekturen hinterließen nach dem Mergen zwei Kopien; Rollhofen 11.12.2026)
+    if (ref.startsWith(MOVE_BRANCH_PREFIX)) {
+      for (const f of files) if (f.status === 'removed') moves.set(f.filename, { pr: pr.number, prUrl: pr.html_url });
+    }
   }
-  return { added: out, removals };
+  return { added: out, removals, moves };
 }
 
 /**
  * Alle Fotos: veröffentlichte (Hauptzweig) und eingereichte (offene Pull Requests), jeweils neueste zuerst.
  * Ein eingereichtes Foto, das schon auf dem Hauptzweig liegt, erscheint nur einmal (als veröffentlicht).
- * @returns {Promise<{ branch:string, head:string, photos:Array<{path,kind,name,sha,size,date,state:'published'|'pending',pr?,branch?,deletePending?:{pr:number,prUrl:string}}> }>}
+ * @returns {Promise<{ branch:string, head:string, photos:Array<{path,kind,name,sha,size,date,state:'published'|'pending',pr?,branch?,deletePending?:{pr:number,prUrl:string},movePending?:{pr:number,prUrl:string}}> }>}
  */
 export async function listPhotos({ token, repo, fetch, sleep }) {
   const { get } = client({ token, repo, fetch, sleep });
   const h = await head(get);
   const published = photosFromTree(h.entries).map((p) => ({ ...p, state: 'published' }));
   const known = new Set(published.map((p) => p.path));
-  const { added, removals } = await pendingPhotos(get, parseRepo(repo));
+  const { added, removals, moves } = await pendingPhotos(get, parseRepo(repo));
   const pending = added.filter((p) => !known.has(p.path)).map((p) => ({ ...p, state: 'pending' }));
   // Veröffentlichte Fotos mit offenem Lösch-Pull-Request markieren (warten auf Freigabe der Löschung)
   for (const p of published) if (removals.has(p.path)) p.deletePending = removals.get(p.path);
+  for (const p of published) if (moves.has(p.path)) p.movePending = moves.get(p.path);
   return { branch: h.branch, head: h.sha, photos: [...pending, ...published] };
 }
 
@@ -284,6 +292,14 @@ export async function movePhoto({ token, repo, path, lat, lon, fetch, sleep = (m
   const h = await head(get, base);
   const entry = h.entries.find((e) => e.type === 'blob' && e.path === path);
   if (!entry) throw new SubmitError('Dieses Foto liegt nicht (mehr) im Hauptzweig.');
+  // Läuft für dieses Foto schon eine Korrektur oder Löschung? Dann keine zweite (sonst zwei Kopien nach dem Mergen).
+  const open = await pendingPhotos(get, parseRepo(repo));
+  const busy = open.moves.get(path) ?? open.removals.get(path);
+  if (busy) {
+    throw new SubmitError(
+      `Für dieses Foto wartet schon eine Änderung auf Freigabe (Pull Request #${busy.pr}). Erst mergen oder schließen, dann erneut korrigieren.`
+    );
+  }
 
   // 1. Foto laden
   const raw = (await get(`/git/blobs/${entry.sha}`, 'Foto laden', { raw: true })).data;
