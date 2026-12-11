@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { pagesUrl, renderIndexPage, uploadLink } from '../packages/publish/index-page.js';
+import { cellBbox, pagesUrl, positionLink, renderIndexPage, uploadLink } from '../packages/publish/index-page.js';
 
 const manifest = {
   publisher: 'FF <Musterdorf>',
@@ -153,5 +153,47 @@ describe('Startseite des Fotoverzeichnisses', () => {
     const html = renderIndexPage(manifest, [{ cell: '1/2', photos: [{ id: 'aa', kind: 'fire_hydrant', lat: 49.5, lon: 11.3, date: '2026-12-05' }] }]);
     expect(html).not.toContain('name="kind"');
     expect(html).toContain('.view .n-all{display:inline}');
+  });
+});
+
+describe('Karte neben dem Foto', () => {
+  const manifest = { publisher: 'FF Test', zoom: 18, updated: '2026-12-11T10:00:00Z', license: 'CC0-1.0', licenseUrl: 'https://creativecommons.org/publicdomain/zero/1.0/', contact: 'a@b.de' };
+  const photo = { id: '0123456789abcdef', kind: 'fire_hydrant', lat: 49.429, lon: 11.039669, date: '2026-12-11', cell: '139110/89547' };
+  const assets = { script: 'map.js?v=abcdef123456', leaflet: 'vendor/leaflet-1.9.4/', objects: 'objects.js?v=abcdef123456' };
+  const uploadUrl = 'https://frnkmrz.github.io/open-object-photos/upload/?repo=ff-rollhofen%2Ffotos-quelle&back=https%3A%2F%2Fx';
+
+  it('cellBbox: Feld der Zelle plus Rand, ungültige Zelle gibt null', () => {
+    const [s, w, n, e] = cellBbox('139110/89547', 18).split(',').map(Number);
+    expect(s).toBeLessThan(photo.lat);
+    expect(n).toBeGreaterThan(photo.lat);
+    expect(w).toBeLessThan(photo.lon);
+    expect(e).toBeGreaterThan(photo.lon);
+    expect(n - s).toBeLessThan(0.003); // ca. 100 m plus Rand
+    expect(cellBbox('abc', 18)).toBeNull();
+  });
+
+  it('positionLink führt zu Meine Fotos mit Art, Kennung, Datum und Position', () => {
+    const u = new URL(positionLink(uploadUrl, photo));
+    expect(u.pathname).toBe('/open-object-photos/manage/');
+    expect(u.searchParams.get('repo')).toBe('ff-rollhofen/fotos-quelle');
+    expect(u.searchParams.get('move')).toBe('fire_hydrant.0123456789abcdef');
+    expect(u.searchParams.get('date')).toBe('2026-12-11');
+    expect(u.searchParams.has('back')).toBe(false);
+    expect(positionLink('http://evil', photo)).toBeNull();
+  });
+
+  it('Fotofenster enthält die Karte neben dem Foto, Objektsuche und Link; CSP erlaubt nur die Pipeline', () => {
+    const html = renderIndexPage(manifest, [{ cell: photo.cell, photos: [photo] }], { uploadUrl, mapAssets: assets });
+    expect(html).toContain('class="phwrap"');
+    expect(html).toContain('data-osm-tag="emergency=fire_hydrant"');
+    expect(html).toMatch(/data-bbox="[-\d.,]+"/);
+    expect(html).toContain('data-objects="objects.js?v=abcdef123456"');
+    expect(html).toContain('Position korrigieren');
+    expect(html).toContain('connect-src https://pipeline.openfiremap.org;');
+  });
+
+  it('ohne Objektleser (alte Kartendateien) bleibt der rote Punkt weg', () => {
+    const html = renderIndexPage(manifest, [{ cell: photo.cell, photos: [photo] }], { mapAssets: { script: assets.script, leaflet: assets.leaflet } });
+    expect(html).not.toContain('data-bbox');
   });
 });

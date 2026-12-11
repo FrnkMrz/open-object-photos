@@ -362,9 +362,46 @@ async function load() {
     renderGrid();
     renderDelbar();
     status(r.photos.length ? '' : 'Im Quell-Repo liegen noch keine Fotos.', r.photos.length ? '' : 'ok');
+    openRequestedMove();
   } catch (e) {
     status(e.message, 'warn');
   }
+}
+
+/**
+ * Kommt man aus der öffentlichen Fotoseite („Position korrigieren“), steht im Link, welches Foto gemeint ist:
+ * ?move=<art>.<kennung>&date=JJJJ-MM-TT&lat=…&lon=…
+ * Hier im Quell-Repo heißen die Dateien aber anders (Art, Datum, Kurzprüfsumme), die Kennung kennt nur das
+ * Verzeichnis. Darum werden die veröffentlichten Fotos derselben Art und desselben Tages geladen (meist wenige)
+ * und das passende erkannt: erst an der Kennung (SHA-256 der Datei), sonst an der Position. Dann öffnet sich
+ * gleich der Dialog zum Verschieben des Punkts.
+ */
+async function openRequestedMove() {
+  const q = new URLSearchParams(location.search);
+  const want = /^([a-z_]+)\.([0-9a-f]{16})$/.exec(q.get('move') ?? '');
+  if (!want || !KINDS.includes(want[1])) return;
+  const date = /^\d{4}-\d{2}-\d{2}$/.test(q.get('date') ?? '') ? q.get('date') : null;
+  const lat = Number(q.get('lat'));
+  const lon = Number(q.get('lon'));
+  const candidates = state.photos.filter((p) => p.state === 'published' && p.kind === want[1] && (!date || p.date === date));
+  if (!candidates.length) return status('Das Foto aus dem Link liegt nicht (mehr) im Quell-Repo.', 'warn');
+  status(`Suche das Foto (${candidates.length} Kandidaten) …`, 'loading');
+  for (const p of candidates) {
+    try {
+      const bytes = await photoBytes({ token, repo, sha: p.sha });
+      const meta = readJpegMetadata(bytes);
+      if (!Number.isFinite(meta?.lat) || !Number.isFinite(meta?.lon)) continue;
+      const sameId = (await photoId(bytes)) === want[2];
+      const samePos = Math.abs(meta.lat - lat) < 2e-5 && Math.abs(meta.lon - lon) < 2e-5; // ca. 2 m
+      if (sameId || samePos) {
+        status('', '');
+        return startMove(p, meta);
+      }
+    } catch {
+      /* dieses Foto überspringen, das nächste prüfen */
+    }
+  }
+  status('Das Foto aus dem Link wurde im Quell-Repo nicht gefunden (vielleicht inzwischen verschoben oder gelöscht).', 'warn');
 }
 
 $('select-none').addEventListener('click', () => {

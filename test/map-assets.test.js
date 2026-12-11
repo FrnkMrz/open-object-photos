@@ -14,5 +14,10 @@ describe('writeMapAssets', () => {
     expect(r.script).toMatch(/^map\.js\?v=[0-9a-f]{12}$/);
     for (const f of ['leaflet.js', 'leaflet.css', 'LICENSE']) expect((await stat(path.join(dir, r.leaflet, f))).size).toBeGreaterThan(100);
     expect(await readFile(path.join(dir, 'map.js'), 'utf8')).toContain('tile.openstreetmap.org');
+    // Leser für die roten Objektpunkte: eine gebündelte Datei, exportiert loadObjects, keine losen Paket-Importe mehr
+    expect(r.objects).toMatch(/^objects\.js\?v=[0-9a-f]{12}$/);
+    const objects = await readFile(path.join(dir, 'objects.js'), 'utf8');
+    expect(objects).toContain('loadObjects');
+    expect(objects).not.toMatch(/from\s*["']pmtiles["']/);
   });
 });
