@@ -35,3 +35,11 @@ body.has-delbar main { padding-bottom: 6rem; }
 @media (prefers-reduced-motion: reduce) { .group-title::before { transition: none; } }
 .row-label { font-size: 0.85rem; opacity: 0.8; align-self: center; min-width: 3.6rem; }
 #views, #filters { align-items: center; }
+
+/* Dialog „Position korrigieren“ */
+.move-dialog { width: min(40rem, 94vw); border: 1px solid #8886; border-radius: 0.5rem; padding: 1rem; }
+.move-dialog::backdrop { background: #0006; }
+.move-map { height: min(55vh, 26rem); border-radius: 0.4rem; }
+/* Der ziehbare Punkt: blauer Kreis mit weißem Rand, wie auf der öffentlichen Fotoseite */
+.move-dot { background: #2563eb; border: 3px solid #fff; border-radius: 50%; box-shadow: 0 0 3px #0008; cursor: grab; }
+.move-btn { margin-left: 0.5rem; padding: 0.05rem 0.5rem; font-size: 0.78rem; }

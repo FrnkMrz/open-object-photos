@@ -4,8 +4,9 @@
 // Ortsnamen kommen aus places.json im öffentlichen Verzeichnis (raw.githubusercontent.com, ohne Token).
 import { KIND_LABELS_DE, KINDS, parseRepo } from '../packages/redact/core.js';
 import { parseToken } from '../packages/redact/github.js';
-import { deletePhotos, listPhotos, photoBytes, withdrawPhotos } from '../packages/redact/manage.js';
+import { deletePhotos, listPhotos, movePhoto, photoBytes, withdrawPhotos } from '../packages/redact/manage.js';
 import { readJpegMetadata } from '../packages/core/jpeg-exif.js';
+import { openMoveDialog } from './move.js';
 import { firstPath, groupByDate, groupByPlace, groupBySameObject } from '../packages/redact/grouping.js';
 
 const $ = (id) => document.getElementById(id);
@@ -93,7 +94,14 @@ async function loadPreview(p) {
         rel: 'noopener noreferrer',
         textContent: id ? 'Auf der Karte zeigen' : 'Stelle auf der Karte'
       });
-      card.querySelector('.map').replaceChildren(a);
+      const mapBox = card.querySelector('.map');
+      mapBox.replaceChildren(a);
+      // Nur veröffentlichte Fotos: Position korrigieren (ein Pull Request, der eine zweite Person freigibt)
+      if (p.state === 'published' && !p.deletePending) {
+        const btn = Object.assign(document.createElement('button'), { type: 'button', className: 'secondary move-btn', textContent: 'Position korrigieren' });
+        btn.addEventListener('click', () => startMove(p, meta));
+        mapBox.append(btn);
+      }
     }
   } catch (e) {
     thumb.textContent = `Vorschau nicht geladen: ${e.message}`;
@@ -106,6 +114,26 @@ async function photoId(bytes) {
     return [...h.slice(0, 8)].map((b) => b.toString(16).padStart(2, '0')).join('');
   } catch {
     return null; // ohne sichere Verbindung kein crypto.subtle
+  }
+}
+
+/** Öffnet den Dialog zum Verschieben des Aufnahmepunkts und legt beim Speichern den Pull Request an. */
+async function startMove(p, meta) {
+  try {
+    await openMoveDialog({
+      lat: meta.lat,
+      lon: meta.lon,
+      title: `${KIND_LABELS_DE[p.kind]} ${p.date ?? ''}`.trim(),
+      onSave: async ({ lat, lon }) => {
+        const r = await movePhoto({ token, repo, path: p.path, lat, lon });
+        const link = Object.assign(document.createElement('a'), { href: r.prUrl, target: '_blank', rel: 'noopener noreferrer', textContent: `Pull Request #${r.pr}` });
+        // Die neue Position gilt erst nach der Freigabe durch eine zweite Person und der nächsten Veröffentlichung.
+        status('', 'ok');
+        $('status').append('Neue Position gespeichert als ', link, '. Sie gilt, sobald eine zweite Person freigibt und die Veröffentlichung gelaufen ist.');
+      }
+    });
+  } catch (e) {
+    status(e.message, 'warn');
   }
 }
 
