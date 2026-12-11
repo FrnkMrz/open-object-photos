@@ -65,6 +65,54 @@
     for (const p of pts) L.circleMarker(p, { radius: 7, color: '#fff', weight: 3, fillColor: '#2563eb', fillOpacity: 1 }).addTo(map);
     if (pts.length === 1) map.setView(pts[0], 18);
     else map.fitBounds(pts, { maxZoom: 18, padding: [30, 30] });
+    showObjects(L, map, el);
+  }
+
+  // --- Objekt aus OpenStreetMap (roter Punkt) ----------------------------------
+  // Nur in der Fotoansicht (Feld hat data-bbox und data-osm-tag). Die Punkte kommen aus den PMTiles-Vektorkacheln
+  // der OpenFireMap-Pipeline (objects.js, wird erst jetzt geladen). Geladen werden nur die paar Kacheln um das
+  // 100-m-Feld des Fotos, nie die genaue Position. Die roten Punkte sind fest; der blaue Aufnahmeort lässt sich
+  // auf der Seite „Meine Fotos“ korrigieren. Schlägt das Laden fehl, bleibt die Karte ohne roten Punkt.
+  const objectsUrl = script.dataset.objects ? new URL(script.dataset.objects, document.baseURI).href : null;
+  const objectCache = new Map(); // Suchfeld+Merkmal → Versprechen mit der Punkteliste (jede Abfrage nur einmal)
+  let objectsModule = null;
+
+  /** "süd,west,nord,ost" prüfen: genau vier Zahlen, sonst null (das Attribut kommt aus dem HTML, nicht blind vertrauen). */
+  function parseBbox(text) {
+    const parts = String(text ?? '').split(',').map(Number);
+    return parts.length === 4 && parts.every(Number.isFinite) ? parts : null;
+  }
+
+  /** Merkmal "schlüssel=wert" prüfen (nur Buchstaben, Ziffern, Unterstrich), sonst null. */
+  function parseTag(text) {
+    const m = /^([a-z_]+)=([a-z_]+)$/.exec(String(text ?? ''));
+    return m ? [m[1], m[2]] : null;
+  }
+
+  /** Holt die Objekte (Punkte) im Suchfeld aus den Kacheln. */
+  function fetchObjects(bbox, tag) {
+    const key = `${bbox.join(',')}|${tag.join('=')}`;
+    if (!objectCache.has(key)) {
+      objectsModule ??= import(objectsUrl);
+      const request = objectsModule.then((m) => m.loadObjects(bbox, tag));
+      // Fehler nicht dauerhaft merken: beim nächsten Öffnen noch einmal versuchen
+      request.catch(() => objectCache.delete(key));
+      objectCache.set(key, request);
+    }
+    return objectCache.get(key);
+  }
+
+  async function showObjects(L, map, el) {
+    const bbox = parseBbox(el.dataset.bbox);
+    const tag = parseTag(el.dataset.osmTag);
+    if (!bbox || !tag || !objectsUrl) return;
+    try {
+      const found = await fetchObjects(bbox, tag);
+      if (!el._map) return; // Karte inzwischen entfernt
+      for (const p of found) L.circleMarker(p, { radius: 7, color: '#fff', weight: 3, fillColor: '#dc2626', fillOpacity: 1 }).addTo(map);
+    } catch {
+      /* ohne roten Punkt weiter: die Karte mit dem Aufnahmeort ist trotzdem nützlich */
+    }
   }
 
   // --- Blättern im Fotofenster -------------------------------------------------
@@ -165,7 +213,10 @@
     (e) => {
       if (e.newState !== 'open') return;
       if (e.target.classList?.contains('mappop')) show(e.target);
-      else if (e.target.classList?.contains('photopop')) update(e.target);
+      else if (e.target.classList?.contains('photopop')) {
+        update(e.target);
+        show(e.target); // Karte neben dem Foto (falls vorhanden)
+      }
     },
     true
   );
