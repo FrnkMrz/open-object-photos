@@ -11,6 +11,7 @@ import { cp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { buildDirectory } from '../packages/builder/build.js';
 import { MODELS } from '../packages/scan/models.js';
+import { build as esbuild } from 'esbuild';
 import { versionAssets } from './asset-version.mjs';
 
 /** Dateien aus packages/scan, die der Browser braucht (ohne sharp/onnxruntime-node). */
@@ -41,6 +42,17 @@ await mkdir(leafletOut, { recursive: true });
 for (const f of ['leaflet.js', 'leaflet.css']) await cp(path.join(leafletDist, f), path.join(leafletOut, f));
 await cp(path.join(leafletDist, 'images'), path.join(leafletOut, 'images'), { recursive: true });
 await cp(path.join(root, 'node_modules/leaflet/LICENSE'), path.join(leafletOut, 'LICENSE'));
+// Leser für die roten Objektpunkte im Dialog „Position korrigieren“ (PMTiles der Pipeline): wie auf der Fotoseite
+// mit esbuild zu einer Datei gebündelt, weil der Browser die Pakete pmtiles, @mapbox/vector-tile und pbf nicht auflöst
+await esbuild({
+  entryPoints: [path.join(root, 'packages/publish/assets/objects.js')],
+  outfile: path.join(out, 'manage/objects.js'),
+  bundle: true,
+  format: 'esm',
+  minify: true,
+  target: 'es2022',
+  legalComments: 'none'
+});
 // HEIC-Decoder (libheif, LGPL-3.0) als eigene Datei mit Lizenz; lädt die Bearbeiten-Seite nur bei Bedarf (heic-decode.js)
 const libheifDir = path.join(root, 'node_modules/libheif-js/libheif-wasm');
 const vendorDir = path.join(out, 'packages/redact/vendor/libheif');

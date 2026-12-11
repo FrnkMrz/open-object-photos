@@ -3,7 +3,7 @@
 // Fotos werden nur für die Vorschau geladen und bleiben im Browser.
 // Ortsnamen kommen aus places.json im öffentlichen Verzeichnis (raw.githubusercontent.com, ohne Token).
 import { REPO_KEY, TOKEN_KEY, readLogin } from '../access-storage.js';
-import { KIND_LABELS_DE, KINDS, parseRepo } from '../packages/redact/core.js';
+import { boxAround, KIND_LABELS_DE, KINDS, OSM_TAGS, parseMoveTarget, parseRepo } from '../packages/redact/core.js';
 import { parseToken } from '../packages/redact/github.js';
 import { deletePhotos, listPhotos, movePhoto, photoBytes, withdrawPhotos } from '../packages/redact/manage.js';
 import { readJpegMetadata } from '../packages/core/jpeg-exif.js';
@@ -117,12 +117,14 @@ async function photoId(bytes) {
 }
 
 /** Öffnet den Dialog zum Verschieben des Aufnahmepunkts und legt beim Speichern den Pull Request an. */
-async function startMove(p, meta) {
+async function startMove(p, meta, target = null) {
   try {
     await openMoveDialog({
       lat: meta.lat,
       lon: meta.lon,
       title: `${KIND_LABELS_DE[p.kind]} ${p.date ?? ''}`.trim(),
+      target,
+      objects: OSM_TAGS[p.kind] ? { tag: OSM_TAGS[p.kind], bbox: boxAround(meta.lat, meta.lon) } : null,
       onSave: async ({ lat, lon }) => {
         const r = await movePhoto({ token, repo, path: p.path, lat, lon });
         const link = Object.assign(document.createElement('a'), { href: r.prUrl, target: '_blank', rel: 'noopener noreferrer', textContent: `Pull Request #${r.pr}` });
@@ -373,7 +375,8 @@ async function load() {
  * Hier im Quell-Repo heißen die Dateien aber anders (Art, Datum, Kurzprüfsumme), die Kennung kennt nur das
  * Verzeichnis. Darum werden die veröffentlichten Fotos derselben Art und desselben Tages geladen (meist wenige)
  * und das passende erkannt: an der Kennung (SHA-256 der Datei), sonst an der Position, wenn sie eindeutig ist. Dann öffnet sich
- * gleich der Dialog zum Verschieben des Punkts.
+ * gleich der Dialog zum Verschieben des Punkts. Hat man das Fadenkreuz schon auf der Fotoseite gesetzt, steht die neue
+ * Position als &to=breite,länge im Link; der Dialog übernimmt sie (höchstens MAX_MOVE_TARGET_M vom alten Punkt).
  */
 async function openRequestedMove() {
   const q = new URLSearchParams(location.search);
@@ -396,7 +399,7 @@ async function openRequestedMove() {
       if (!Number.isFinite(meta?.lat) || !Number.isFinite(meta?.lon)) continue;
       if ((await photoId(bytes)) === want[2]) {
         status('', '');
-        return startMove(p, meta);
+        return startMove(p, meta, parseMoveTarget(q.get('to'), meta));
       }
       if (Math.abs(meta.lat - lat) < 2e-5 && Math.abs(meta.lon - lon) < 2e-5) byPos.push({ p, meta }); // ca. 2 m
     } catch {
@@ -406,7 +409,7 @@ async function openRequestedMove() {
   // Ohne Treffer an der Kennung nur dann über die Position, wenn sie eindeutig ist
   if (byPos.length === 1) {
     status('', '');
-    return startMove(byPos[0].p, byPos[0].meta);
+    return startMove(byPos[0].p, byPos[0].meta, parseMoveTarget(q.get('to'), byPos[0].meta));
   }
   if (byPos.length > 1) {
     return status(`An dieser Stelle liegen ${byPos.length} Fotos derselben Art vom selben Tag. Bitte das richtige unten in der Liste wählen und dort „Position korrigieren“.`, 'warn');

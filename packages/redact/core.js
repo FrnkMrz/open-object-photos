@@ -297,3 +297,37 @@ export function objectLimitMessage(kind, published, pending) {
   const parts = [published ? `${published} veröffentlicht` : null, pending ? `${pending} in dieser Sammlung` : null].filter(Boolean);
   return `An diesem Objekt (${KIND_LABELS_DE[kind]}, Umkreis ${DEFAULT_MATCH_RADIUS_M} m) gibt es schon ${published + pending} Fotos (${parts.join(', ')}). Mehr als ${max} nimmt die Seite nicht an: Foto überspringen.`;
 }
+
+/** OSM-Merkmal je Fotoart: damit suchen Fotoseite und „Meine Fotos“ das Objekt selbst (roter Punkt) in OpenStreetMap. */
+export const OSM_TAGS = Object.freeze({
+  fire_hydrant: ['emergency', 'fire_hydrant'],
+  suction_point: ['emergency', 'suction_point'],
+  water_tank: ['emergency', 'water_tank'],
+  defibrillator: ['emergency', 'defibrillator'],
+  fire_station: ['amenity', 'fire_station']
+});
+
+/** Weiteste Verschiebung, die ein Link von der Fotoseite vorschlagen darf (Meter). Mehr ist sicher ein Versehen. */
+export const MAX_MOVE_TARGET_M = 500;
+
+/**
+ * Neue Position aus dem Link der Fotoseite („…&to=breite,länge“) lesen.
+ * Nur übernehmen, wenn sie gültig ist und höchstens MAX_MOVE_TARGET_M vom bisherigen Punkt liegt, sonst null.
+ * @param {string|null} text
+ * @param {{lat:number, lon:number}} from  bisheriger Aufnahmeort
+ */
+export function parseMoveTarget(text, from) {
+  const m = /^(-?\d{1,2}(?:\.\d{1,8})?),(-?\d{1,3}(?:\.\d{1,8})?)$/.exec(String(text ?? ''));
+  if (!m) return null;
+  const lat = Number(m[1]);
+  const lon = Number(m[2]);
+  if (!isValidLatLon(lat, lon) || !isValidLatLon(from?.lat, from?.lon)) return null;
+  return distanceM(from.lat, from.lon, lat, lon) <= MAX_MOVE_TARGET_M ? { lat, lon } : null;
+}
+
+/** Suchfeld [süd, west, nord, ost] um einen Punkt (Rand in Grad, Standard ca. 90 m nach Norden/Süden). */
+export function boxAround(lat, lon, padDeg = 0.0008) {
+  const padLon = padDeg / Math.max(Math.cos((lat * Math.PI) / 180), 0.2);
+  const f = (v) => Number(v.toFixed(6));
+  return [f(lat - padDeg), f(lon - padLon), f(lat + padDeg), f(lon + padLon)];
+}

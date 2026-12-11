@@ -192,6 +192,8 @@ describe('Karte neben dem Foto', () => {
     expect(html).toMatch(/data-bbox="[-\d.,]+"/);
     expect(html).toContain('data-objects="objects.js?v=abcdef123456"');
     expect(html).toContain('Position korrigieren');
+    // Link schaltet mit Skript die Karte auf das Fadenkreuz um (assets/map.js)
+    expect(html).toMatch(/<a [^>]*data-move>Position korrigieren<\/a>/);
     expect(html).toContain('connect-src https://pipeline.openfiremap.org;');
   });
 

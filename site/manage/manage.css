@@ -40,6 +40,10 @@ body.has-delbar main { padding-bottom: 6rem; }
 .move-dialog { width: min(40rem, 94vw); border: 1px solid #8886; border-radius: 0.5rem; padding: 1rem; }
 .move-dialog::backdrop { background: #0006; }
 .move-map { height: min(55vh, 26rem); border-radius: 0.4rem; }
-/* Der ziehbare Punkt: blauer Kreis mit weißem Rand, wie auf der öffentlichen Fotoseite */
-.move-dot { background: #2563eb; border: 3px solid #fff; border-radius: 50%; box-shadow: 0 0 3px #0008; cursor: grab; }
+/* Das ziehbare Fadenkreuz: zwei blaue Striche mit weißem Saum und ein Ring, die Mitte bleibt frei */
+.move-cross { cursor: grab; }
+.move-cross::before, .move-cross::after { content: ''; position: absolute; background: #2563eb; box-shadow: 0 0 0 1.5px #fff; }
+.move-cross::before { left: 21px; top: 0; width: 2px; height: 44px; }
+.move-cross::after { top: 21px; left: 0; height: 2px; width: 44px; }
+.move-cross span { position: absolute; left: 14px; top: 14px; width: 12px; height: 12px; border: 2px solid #2563eb; border-radius: 50%; box-shadow: 0 0 0 1.5px #fff; }
 .move-btn { margin-left: 0.5rem; padding: 0.05rem 0.5rem; font-size: 0.78rem; }
