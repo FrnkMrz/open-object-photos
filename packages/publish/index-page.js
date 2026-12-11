@@ -216,12 +216,10 @@ export function renderIndexPage(manifest, cells, { uploadUrl, places, mapAssets 
     const alt = `${esc(label)}${p.date ? `, ${esc(p.date)}` : ''}`;
     const map = `https://openfiremap.org/#19/${p.lat}/${p.lon}`;
     const safeId = /^[0-9a-f]{16}$/.test(p.id);
-    let link = `<a href="${esc(map)}">Karte</a>`;
-    if (assets && hasPos(p) && safeId) {
-      const id = `pm-${p.id}`;
-      if (!photoPopups.has(id)) photoPopups.set(id, mapPopup(id, title, [p], map));
-      link = `<button type="button" class="mapbtn" popovertarget="${id}">Karte</button>`;
-    }
+    // Mit Kartendateien steht die Karte im Fotofenster neben dem Foto: unter dem Vorschaubild dann kein eigener
+    // „Karte“-Knopf mehr. Ohne Kartendateien (oder ohne Fotofenster) bleibt der Link zur großen Karte.
+    const link = `<a href="${esc(map)}">Karte</a>`;
+    const mapBeside = Boolean(assets && hasPos(p) && safeId);
     // Großes Foto im Fenster auf der Seite (HTML popover, ohne Skript): die Seite bleibt offen, Schließen oder
     // Escape führt zurück. Das Bild lädt erst beim Öffnen (loading=lazy in einem verborgenen Fenster).
     let thumb = `<a href="${esc(base)}.jpg"><img src="${esc(base)}.thumb.webp" alt="${alt}" loading="lazy"></a>`;
@@ -260,7 +258,7 @@ export function renderIndexPage(manifest, cells, { uploadUrl, places, mapAssets 
       }
       thumb = `<button type="button" class="thumb" popovertarget="${id}" aria-label="Foto groß anzeigen: ${alt}"><img src="${esc(base)}.thumb.webp" alt="${alt}" loading="lazy"></button>`;
     }
-    return `<li class="p k-${p.kind}">${thumb}<span>${esc(title)} · ${link}</span></li>`;
+    return `<li class="p k-${p.kind}">${thumb}<span>${esc(title)}${mapBeside ? '' : ` · ${link}`}</span></li>`;
   };
   const { lookup, grouped } = groupingInput(photos, places);
   const views = [

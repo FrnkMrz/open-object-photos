@@ -121,9 +121,12 @@ describe('Startseite des Fotoverzeichnisses', () => {
     expect(html).toContain("script-src 'self'; img-src 'self' https://tile.openstreetmap.org data:;");
     expect(html).toContain("base-uri 'none'; form-action 'none';");
     expect(html).toContain('<script src="map.js?v=abcdef123456" data-leaflet="vendor/leaflet-1.9.4/"></script>');
-    // je Foto ein Popup (einmal, obwohl das Foto in mehreren Ansichten steht)
-    expect(html.match(/<div popover id="pm-0123456789abcdef"/g)).toHaveLength(1);
-    expect(html).toContain('<button type="button" class="mapbtn" popovertarget="pm-0123456789abcdef">Karte</button>');
+    // Die Karte steht im Fotofenster neben dem Foto: unter dem Vorschaubild kein eigener „Karte“-Knopf und kein Kartenfenster je Foto
+    expect(html).not.toContain('popovertarget="pm-0123456789abcdef"');
+    expect(html).not.toContain('<div popover id="pm-');
+    expect(html).toContain('<span>Hydrant · 2026-12-05</span></li>');
+    // je Foto ein Fotofenster mit Karte daneben (einmal, obwohl das Foto in mehreren Ansichten steht)
+    expect(html.match(/<div popover id="ph-0123456789abcdef"/g)).toHaveLength(1);
     expect(html).toContain('data-points="[[49.5,11.3]]"');
     // Gruppe „Am selben Objekt“: beide Punkte, Link zur großen Karte bleibt
     expect(html).toContain('data-points="[[49.50005,11.3],[49.5,11.3]]"');
