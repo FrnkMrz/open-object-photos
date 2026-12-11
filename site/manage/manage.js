@@ -373,7 +373,7 @@ async function load() {
  * ?move=<art>.<kennung>&date=JJJJ-MM-TT&lat=…&lon=…
  * Hier im Quell-Repo heißen die Dateien aber anders (Art, Datum, Kurzprüfsumme), die Kennung kennt nur das
  * Verzeichnis. Darum werden die veröffentlichten Fotos derselben Art und desselben Tages geladen (meist wenige)
- * und das passende erkannt: erst an der Kennung (SHA-256 der Datei), sonst an der Position. Dann öffnet sich
+ * und das passende erkannt: an der Kennung (SHA-256 der Datei), sonst an der Position, wenn sie eindeutig ist. Dann öffnet sich
  * gleich der Dialog zum Verschieben des Punkts.
  */
 async function openRequestedMove() {
@@ -386,20 +386,31 @@ async function openRequestedMove() {
   const candidates = state.photos.filter((p) => p.state === 'published' && p.kind === want[1] && (!date || p.date === date));
   if (!candidates.length) return status('Das Foto aus dem Link liegt nicht (mehr) im Quell-Repo.', 'warn');
   status(`Suche das Foto (${candidates.length} Kandidaten) …`, 'loading');
+  // Die Kennung hat Vorrang vor der Position: erst alle Kandidaten auf die Kennung prüfen. Mehrere Fotos derselben Art
+  // vom selben Tag können innerhalb von 2 m liegen; ein früher Treffer nur über die Position würde sonst das falsche
+  // Foto öffnen (und beim Speichern dessen Position ändern).
+  const byPos = [];
   for (const p of candidates) {
     try {
       const bytes = await photoBytes({ token, repo, sha: p.sha });
       const meta = readJpegMetadata(bytes);
       if (!Number.isFinite(meta?.lat) || !Number.isFinite(meta?.lon)) continue;
-      const sameId = (await photoId(bytes)) === want[2];
-      const samePos = Math.abs(meta.lat - lat) < 2e-5 && Math.abs(meta.lon - lon) < 2e-5; // ca. 2 m
-      if (sameId || samePos) {
+      if ((await photoId(bytes)) === want[2]) {
         status('', '');
         return startMove(p, meta);
       }
+      if (Math.abs(meta.lat - lat) < 2e-5 && Math.abs(meta.lon - lon) < 2e-5) byPos.push({ p, meta }); // ca. 2 m
     } catch {
       /* dieses Foto überspringen, das nächste prüfen */
     }
+  }
+  // Ohne Treffer an der Kennung nur dann über die Position, wenn sie eindeutig ist
+  if (byPos.length === 1) {
+    status('', '');
+    return startMove(byPos[0].p, byPos[0].meta);
+  }
+  if (byPos.length > 1) {
+    return status(`An dieser Stelle liegen ${byPos.length} Fotos derselben Art vom selben Tag. Bitte das richtige unten in der Liste wählen und dort „Position korrigieren“.`, 'warn');
   }
   status('Das Foto aus dem Link wurde im Quell-Repo nicht gefunden (vielleicht inzwischen verschoben oder gelöscht).', 'warn');
 }
