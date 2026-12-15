@@ -144,6 +144,36 @@ export function positionLink(uploadUrl, p) {
   return u.toString();
 }
 
+/** Link zu „Meine Fotos“, optional mit genau einem Foto zur Auswahl fürs Löschen. */
+export function deleteLink(uploadUrl, p = null) {
+  if (!/^https:\/\//.test(uploadUrl ?? '')) return null;
+  let u;
+  try {
+    u = new URL(uploadUrl);
+  } catch {
+    return null;
+  }
+  u.pathname = u.pathname.replace(/\/upload\/?$/, '/manage/');
+  if (!u.pathname.endsWith('/manage/')) return null;
+  u.searchParams.delete('back');
+  u.searchParams.delete('move');
+  if (p) {
+    if (!/^[a-z_]+$/.test(p.kind ?? '') || !/^[0-9a-f]{16}$/.test(p.id ?? '')) return null;
+    u.searchParams.set('delete', `${p.kind}.${p.id}`);
+    if (p.date) u.searchParams.set('date', p.date);
+    if (hasPos(p)) {
+      u.searchParams.set('lat', p.lat.toFixed(6));
+      u.searchParams.set('lon', p.lon.toFixed(6));
+    }
+  } else {
+    u.searchParams.delete('delete');
+    u.searchParams.delete('date');
+    u.searchParams.delete('lat');
+    u.searchParams.delete('lon');
+  }
+  return u.toString();
+}
+
 const hasPos = (p) => Number.isFinite(p?.lat) && Number.isFinite(p?.lon);
 
 /** Kartenlink bzw. Popup mit Karte für eine Gruppe mit Position (ohne Kartendateien: nur der Link). */
@@ -243,6 +273,7 @@ export function renderIndexPage(manifest, cells, { uploadUrl, places, mapAssets 
               })()
             : '';
         const fix = positionLink(uploadUrl, p);
+        const remove = deleteLink(uploadUrl, p);
         photoPopups.set(
           id,
           `<div popover id="${id}" class="photopop"><p><b>${esc(title)}</b></p>` +
@@ -252,7 +283,7 @@ export function renderIndexPage(manifest, cells, { uploadUrl, places, mapAssets 
                 `<span class="photopos" aria-live="polite"></span><button type="button" data-step="1" aria-label="Nächstes Foto">Nächstes ›</button></p>`
               : '') +
             (side ? `<div class="phwrap">${img}${side}</div>` : img) +
-            `<p class="mapact"><span>${side ? `<a href="${esc(map)}">Große Karte</a>` : link}${fix ? ` · <a href="${esc(fix)}" target="_blank" rel="noopener"${side ? ' data-move' : ''}>Position korrigieren</a>` : ''} · <a href="${esc(base)}.jpg" target="_blank" rel="noopener">Original in neuem Tab</a></span> ` +
+            `<p class="mapact"><span>${side ? `<a href="${esc(map)}">Große Karte</a>` : link}${fix ? ` · <a href="${esc(fix)}" target="_blank" rel="noopener"${side ? ' data-move' : ''}>Position korrigieren</a>` : ''}${remove ? ` · <a class="delete-link" href="${esc(remove)}" target="_blank" rel="noopener" title="Öffnet „Meine Fotos“ mit diesem Foto vorausgewählt">Foto löschen</a>` : ''} · <a href="${esc(base)}.jpg" target="_blank" rel="noopener">Original in neuem Tab</a></span> ` +
             `<button type="button" popovertarget="${id}" popovertargetaction="hide">Schließen</button></p></div>\n`
         );
       }
@@ -365,12 +396,13 @@ details.g>ul{margin:.25rem 0 .75rem}
 .dot-obj{background:#dc2626}
 @media (max-width:760px){.phwrap{flex-direction:column}.phside{flex:none;width:100%}}
 .mapact button{font:inherit;padding:.35rem .8rem;border:1px solid #94a3b8;border-radius:6px;background:#fff;cursor:pointer}
+.mapact .delete-link{color:#b91c1c;font-weight:600}
 </style>
 </head>
 <body>
 <h1>${esc(manifest.publisher)}: Objektfotos</h1>
 <p>Fotos von Hydranten, Ansaugpunkten, Zisternen, Defibrillatoren und Feuerwachen. Gesichter und Kennzeichen sind vor der Veröffentlichung geprüft und gegebenenfalls geschwärzt.</p>
-${/^https:\/\//.test(uploadUrl ?? '') ? `<p class="upload"><a href="${esc(uploadUrl)}">Neue Fotos hochladen</a></p>\n` : ''}<dl>
+${/^https:\/\//.test(uploadUrl ?? '') ? `<p class="upload"><a href="${esc(uploadUrl)}">Neue Fotos hochladen</a>${deleteLink(uploadUrl) ? ` · <a href="${esc(deleteLink(uploadUrl))}">Fotos verwalten und löschen</a>` : ''}</p>\n` : ''}<dl>
 <dt>Fotos</dt><dd>${photos.length}${summary ? ` (${summary})` : ''}</dd>
 <dt>Stand</dt><dd>${esc(String(manifest.updated ?? "").replace("T", " ").replace(/:\d\dZ$/, " UTC"))}</dd>
 <dt>Lizenz</dt><dd><a href="${/^https:\/\//.test(manifest.licenseUrl ?? '') ? esc(manifest.licenseUrl) : '#'}">${esc(manifest.license)}</a></dd>
