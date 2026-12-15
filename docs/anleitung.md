@@ -86,7 +86,9 @@ Am **iPhone** vor Ort am besten „Foto aufnehmen“: Fotos aus der Mediathek, d
 2. Art: Hydrant ist bei jedem Foto vorgewählt, sonst Ansaugpunkt, Zisterne, Defibrillator oder Feuerwache wählen. Die Wahl gilt nur für dieses Foto.
    Vor dem Einreichen nennt der Knopf die Arten, z. B. „25 Fotos einreichen (24 × Hydrant, 1 × Feuerwache)“.
 3. Position: aus dem Foto (bevorzugt), sonst „Aktuelle Position des Geräts“ direkt am Objekt, sonst von Hand.
-   Wählt man auf dem iPhone ein Foto aus der Mediathek, kann iOS den Standort vorher entfernen. Dann Geräteposition vor Ort nehmen.
+   Während die automatische Prüfung läuft, erscheint bei der Vorschau eine kleine Karte: Marker ziehen oder auf die Karte tippen,
+   um die Kameraposition zu korrigieren. Wählt man auf dem iPhone ein Foto aus der Mediathek, kann iOS den Standort vorher
+   entfernen. Dann Geräteposition vor Ort nehmen oder die Position auf der Karte setzen.
 4. Schwärzen: Rechtecke über Hausnummern, Kfz-Kennzeichen, Namen, Klingelschilder und Gesichter ziehen. Die Flächen sind deckend schwarz, nicht verwischt.
    Gesichter, Personen und Kennzeichen, die die automatische Prüfung gefunden hat, sind schon geschwärzt (gelb umrandet, siehe unten).
 5. Checkliste: Die Haken sind vorausgefüllt. Trifft etwas nicht zu (z. B. Kennzeichen noch lesbar), erst schwärzen.
@@ -307,9 +309,10 @@ Impressum und Datenschutzerklärung, wenn sie in `publisher.json` stehen:
   Meist genügen die Seiten der eigenen Webseite.
 - Nur vollständige `https://`-Adressen; `http://`, `javascript:` und Ähnliches lehnt der Lauf „Veröffentlichen“ ab.
 - Die Datenschutzerklärung sollte das Fotoverzeichnis kurz erwähnen: Hosting über **GitHub Pages** (GitHub Inc., USA;
-  GitHub speichert beim Abruf technische Daten wie die IP-Adresse), Kartenkacheln von `tile.openstreetmap.org` in den Fotodetails, welche Daten die Fotos enthalten (Position, Datum,
-  keine Personen), Lizenz und der **Melde- und Löschweg** (Kontaktadresse aus `publisher.json`, Löschung über das
-  Quell-Repo, siehe „Foto löschen“).
+  GitHub speichert beim Abruf technische Daten wie die IP-Adresse), Kartenkacheln von `tile.openstreetmap.org` sowohl in den
+  Fotodetails als auch in der Bearbeiten-Seite (dort werden beim Öffnen eines Fotos die sichtbaren Kartenkoordinaten geladen),
+  welche Daten die Fotos enthalten (Position, Datum, keine Personen), Lizenz und der **Melde- und Löschweg** (Kontaktadresse
+  aus `publisher.json`, Löschung über das Quell-Repo, siehe „Foto löschen“).
 
 ## Meldungen von außen
 
