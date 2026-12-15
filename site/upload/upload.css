@@ -74,6 +74,19 @@ body.has-quickbar main { padding-bottom: 7rem; }
 .quick-info .kind-other { color: #b45309; }
 .back { margin: 0 0 0.25rem; }
 
-.position-map-panel { max-width: 32rem; margin: 0.75rem 0 1rem; padding: 0.75rem; border: 1px solid #8886; border-radius: 0.4rem; }
+.position-map-panel { margin: 0; padding: 0.75rem; border: 1px solid #8886; border-radius: 0.4rem; grid-area: map; min-width: 0; }
 .position-map-panel > .hint { margin: 0.35rem 0; }
-.position-map { width: 100%; height: 12rem; border-radius: 0.3rem; background: #0002; overflow: hidden; }
+.photo-map-layout { display: grid; grid-template-columns: minmax(0, 1.45fr) minmax(17rem, 0.95fr); grid-template-areas: "photo map"; gap: 1rem; align-items: start; }
+.position-map-layout .canvas-wrap { grid-area: photo; min-width: 0; }
+.position-map { width: 100%; height: min(58vh, 23rem); min-height: 18rem; border-radius: 0.3rem; background: #0002; overflow: hidden; }
+.map-marker, .map-legend-icon { box-sizing: border-box; display: inline-grid; place-items: center; width: 44px; height: 44px; border: 3px solid #fff; border-radius: 50%; color: #fff; font-weight: 800; line-height: 1; text-shadow: 0 1px 2px #0008; box-shadow: 0 2px 6px #0008; }
+.map-marker-camera { background: #2563eb; font-size: 20px; }
+.map-marker-object { background: #dc2626; font-size: 10px; }
+.map-legend { display: flex; flex-wrap: wrap; gap: 0.5rem 1rem; align-items: center; font-size: 0.85rem; }
+.map-legend > span { display: inline-flex; gap: 0.4rem; align-items: center; }
+.map-legend-icon { width: 1.8rem; height: 1.8rem; border-width: 2px; font-size: 0.62rem; }
+@media (max-width: 48rem) {
+  .position-map-layout { grid-template-columns: minmax(0, 1fr); grid-template-areas: "map" "photo"; }
+  .position-map { height: 18rem; min-height: 16rem; }
+}
+
