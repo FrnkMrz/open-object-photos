@@ -210,6 +210,8 @@ Die Fotos gehen dabei an niemanden sonst. Sie ersetzt die zweite Person nicht: M
   Ist `main` durch eine Regel geschützt, die eine Freigabe verlangt (Branch Ruleset „Require a pull request before
   merging“ mit Freigaben), bleibt der Lösch-Pull-Request offen: Die Seite zeigt den Link und markiert die Fotos mit
   „Löschung wartet auf Freigabe“. Eine zweite Person gibt ihn frei und mergt, erst dann verschwinden die Fotos.
+  In der öffentlichen Fotogalerie führt „Foto löschen“ direkt hierher und wählt das betreffende Foto voraus; oben
+  öffnet „Fotos verwalten und löschen“ die Liste für mehrere Fotos. Die Löschung wird erst nach Auswahl und Bestätigung ausgelöst.
   Ohne die Seite geht es auch bei GitHub: Datei öffnen → „…“ → „Delete file“ → „Create a new branch … and start a pull
   request“ → mergen.
   Nach dem nächsten Lauf ist das Foto aus dem öffentlichen Verzeichnis und dessen Geschichte entfernt. Im privaten Quell-Repo bleibt es in der Geschichte.
