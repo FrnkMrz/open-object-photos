@@ -427,6 +427,7 @@ for (const kind of KINDS) {
   b.setAttribute('aria-pressed', String(kind === state.kind));
   b.addEventListener('click', () => {
     setKind(kind);
+    if (state.pos) syncPositionMap(state.pos);
     refreshErrors();
     checkLimit();
   });
@@ -925,6 +926,8 @@ function showPosition(message) {
 
 let positionMap = null;
 let positionMarker = null;
+let objectMarkers = [];
+let objectMarkerSeq = 0;
 let leafletLoading = null;
 let positionMapLoading = null;
 
@@ -969,7 +972,16 @@ async function syncPositionMap(pos, { centerMap = false } = {}) {
             attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>-Mitwirkende'
           }).addTo(map);
           map.attributionControl.setPrefix('<a href="https://leafletjs.com">Leaflet</a>');
-          positionMarker = L.marker(initial, { draggable: true, title: 'Kameraposition verschieben' });
+          positionMarker = L.marker(initial, {
+            draggable: true,
+            title: 'Kameraposition verschieben',
+            icon: L.divIcon({
+              className: '',
+              html: '<span class="map-marker map-marker-camera" aria-hidden="true">📷</span>',
+              iconSize: [48, 48],
+              iconAnchor: [24, 24]
+            })
+          });
           map.on('click', (event) => {
             positionMarker.setLatLng(event.latlng);
             setMapPosition(event.latlng);
@@ -993,8 +1005,73 @@ async function syncPositionMap(pos, { centerMap = false } = {}) {
       if (centerMap) positionMap.setView(fallback, 6);
     }
     positionMap.invalidateSize();
+    await syncObjectMarkers(positionMap, pos, seq);
   } catch {
     if (seq === state.loadSeq) el.textContent = 'Karte nicht verfügbar. Position weiterhin über Koordinaten oder Geräteposition setzen.';
+  }
+}
+
+const OBJECT_TAGS = Object.freeze({
+  fire_hydrant: ['emergency', 'fire_hydrant'],
+  suction_point: ['emergency', 'suction_point'],
+  water_tank: ['emergency', 'water_tank'],
+  defibrillator: ['emergency', 'defibrillator'],
+  fire_station: ['amenity', 'fire_station']
+});
+
+const OBJECT_MARKER_LABELS = Object.freeze({
+  fire_hydrant: 'H',
+  suction_point: 'AP',
+  water_tank: 'Z',
+  defibrillator: 'AED',
+  fire_station: 'FW'
+});
+
+function distanceBetweenMeters(a, b) {
+  const meanLat = ((a.lat + b.lat) / 2) * Math.PI / 180;
+  const dx = (b.lon - a.lon) * Math.cos(meanLat) * 111320;
+  const dy = (b.lat - a.lat) * 111320;
+  return Math.hypot(dx, dy);
+}
+
+async function syncObjectMarkers(map, pos, photoSeq) {
+  const request = ++objectMarkerSeq;
+  const L = window.L;
+  for (const marker of objectMarkers) map.removeLayer(marker);
+  objectMarkers = [];
+  if (!pos) return;
+
+  try {
+    const tag = OBJECT_TAGS[state.kind];
+    if (!tag) return;
+    const { loadObjects } = await import('../manage/objects.js');
+    const latPad = (DEFAULT_MATCH_RADIUS_M / 111320) * 1.5;
+    const lonPad = latPad / Math.max(0.2, Math.cos((pos.lat * Math.PI) / 180));
+    const bbox = [pos.lat - latPad, pos.lon - lonPad, pos.lat + latPad, pos.lon + lonPad];
+    const points = await loadObjects(bbox, tag);
+    if (request !== objectMarkerSeq || photoSeq !== state.loadSeq || !state.pos) return;
+
+    const nearby = points
+      .map(([lat, lon]) => ({ lat, lon, distance: distanceBetweenMeters(pos, { lat, lon }) }))
+      .filter((point) => point.distance <= DEFAULT_MATCH_RADIUS_M)
+      .sort((a, b) => a.distance - b.distance);
+    const label = KIND_LABELS_DE[state.kind] ?? state.kind;
+    for (const point of nearby) {
+      const marker = L.marker([point.lat, point.lon], {
+        interactive: false,
+        keyboard: false,
+        title: `${label} laut OpenStreetMap`,
+        icon: L.divIcon({
+          className: '',
+          html: `<span class="map-marker map-marker-object" aria-hidden="true">${OBJECT_MARKER_LABELS[state.kind]}</span>`,
+          iconSize: [44, 44],
+          iconAnchor: [22, 22]
+        })
+      }).addTo(map);
+      objectMarkers.push(marker);
+    }
+  } catch {
+    // Ohne OpenFireMap-Kacheln bleibt die Kameraposition auf der Basiskarte nutzbar.
   }
 }
 
