@@ -405,10 +405,45 @@ async function load() {
     renderGrid();
     renderDelbar();
     status(r.photos.length ? '' : 'Im Quell-Repo liegen noch keine Fotos.', r.photos.length ? '' : 'ok');
+    await selectRequestedDelete();
     openRequestedMove();
   } catch (e) {
     status(e.message, 'warn');
   }
+}
+
+/**
+ * Kommt man aus der öffentlichen Fotoseite über „Foto löschen“, wird das passende veröffentlichte Foto gesucht
+ * und in der Liste vorausgewählt. Löschen und Bestätigen bleiben ein eigener Schritt.
+ */
+async function selectRequestedDelete() {
+  const q = new URLSearchParams(location.search);
+  const want = /^([a-z_]+)\.([0-9a-f]{16})$/.exec(q.get('delete') ?? '');
+  if (!want || !KINDS.includes(want[1])) return;
+  const date = /^\d{4}-\d{2}-\d{2}$/.test(q.get('date') ?? '') ? q.get('date') : null;
+  const candidates = state.photos.filter((p) => p.state === 'published' && p.kind === want[1] && (!date || p.date === date));
+  if (!candidates.length) return status('Das Foto aus dem Link liegt nicht (mehr) im Quell-Repo.', 'warn');
+  status(`Suche das Foto (${candidates.length} Kandidaten) …`, 'loading');
+  for (const p of candidates) {
+    try {
+      const bytes = await photoBytes({ token, repo, sha: p.sha });
+      if ((await photoId(bytes)) !== want[2]) continue;
+      state.view = 'all';
+      state.filter = want[1];
+      state.open = null;
+      renderFilters();
+      renderViews();
+      renderGrid();
+      setSelected(p.path, true);
+      renderDelbar();
+      status('Foto ausgewählt. Unten „Foto löschen“ wählen und den Vorgang bestätigen.', 'ok');
+      state.cards.get(p.path)?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+      return;
+    } catch {
+      /* Kandidaten überspringen, die sich nicht laden lassen */
+    }
+  }
+  status('Das Foto aus dem Link wurde im Quell-Repo nicht gefunden (vielleicht inzwischen verschoben oder gelöscht).', 'warn');
 }
 
 /**
