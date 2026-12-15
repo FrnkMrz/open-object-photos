@@ -501,6 +501,7 @@ async function onFile(file, fromCamera) {
   state.checklist = Object.fromEntries(CHECKLIST_DE.map((c) => [c.id, c.confirm ? state.checklist[c.id] === true : true]));
   for (const c of CHECKLIST_DE) $(`chk-${c.id}`).checked = state.checklist[c.id];
   state.pos = null;
+  $('pos-text').value = '';
   state.limitMsg = null;
   const it = state.batch?.items[state.batch.index];
   // Art je Foto: schon übernommene behalten ihre Art, alle anderen starten mit Hydrant. Die Art des vorigen Fotos
@@ -508,11 +509,20 @@ async function onFile(file, fromCamera) {
   setKind(it && (it.status === 'done' || it.status === 'sent') && it.kind ? it.kind : 'fire_hydrant');
   state.dupNote = it?.note ?? null;
   $('work').hidden = false;
+  syncPositionMap(null, { centerMap: true });
   const s = state.photo.source;
   $('pos-photo').disabled = !s.hasGps;
-  if (s.hasGps) usePosition({ lat: s.lat, lon: s.lon, accuracyM: s.accuracyM, origin: 'photo' });
+  if (it?.pos && Number.isFinite(it.pos.lat) && Number.isFinite(it.pos.lon)) {
+    usePosition(
+      { ...it.pos, accuracyM: Number.isFinite(it.pos.accuracyM) ? it.pos.accuracyM : null, origin: it.pos.origin ?? 'manual' },
+      { centerMap: true }
+    );
+  } else if (s.hasGps) usePosition({ lat: s.lat, lon: s.lon, accuracyM: s.accuracyM, origin: 'photo' }, { centerMap: true });
   else if (fromCamera) await useDevicePosition();
-  else showPosition();
+  else {
+    showPosition();
+    syncPositionMap(null, { centerMap: true });
+  }
   const cur = currentItem();
   if (cur && !cur.scan) scanQueue.add(cur); // z. B. als doppelt aussortiert und trotzdem geöffnet
   if (cur?.scan?.status === 'queued') scanQueue.prioritize(cur);
@@ -846,9 +856,13 @@ window.addEventListener('unhandledrejection', (e) => showUnexpected(e.reason));
 
 const ORIGIN_DE = { photo: 'aus dem Foto', device: 'vom Gerät', manual: 'von Hand' };
 
-function usePosition(pos) {
+function usePosition(pos, { centerMap = false } = {}) {
   state.pos = pos;
+  $('pos-text').value = `${pos.lat.toFixed(6)}, ${pos.lon.toFixed(6)}`;
+  const item = state.batch?.items[state.batch.index];
+  if (item) item.pos = { ...pos };
   showPosition();
+  syncPositionMap(pos, { centerMap });
   refreshErrors();
   checkLimit();
 }
@@ -909,25 +923,105 @@ function showPosition(message) {
   }
 }
 
+let positionMap = null;
+let positionMarker = null;
+let leafletLoading = null;
+let positionMapLoading = null;
+
+function loadLeaflet() {
+  if (window.L) return Promise.resolve(window.L);
+  if (leafletLoading) return leafletLoading;
+  leafletLoading = new Promise((resolve, reject) => {
+    const cssUrl = new URL('../manage/vendor/leaflet/leaflet.css', import.meta.url).href;
+    if (![...document.styleSheets].some((sheet) => sheet.href === cssUrl)) {
+      document.head.append(Object.assign(document.createElement('link'), { rel: 'stylesheet', href: cssUrl }));
+    }
+    const script = Object.assign(document.createElement('script'), {
+      src: new URL('../manage/vendor/leaflet/leaflet.js', import.meta.url).href
+    });
+    script.onload = () => resolve(window.L);
+    script.onerror = () => {
+      leafletLoading = null;
+      reject(new Error('Leaflet konnte nicht geladen werden'));
+    };
+    document.head.append(script);
+  });
+  return leafletLoading;
+}
+
+async function syncPositionMap(pos, { centerMap = false } = {}) {
+  const el = $('position-map');
+  if (!state.photo) return;
+  const seq = state.loadSeq;
+  const fallback = [51.1657, 10.4515];
+  try {
+    if (!positionMap) {
+      if (!positionMapLoading) {
+        positionMapLoading = (async () => {
+          const L = await loadLeaflet();
+          if (!state.photo) return;
+          const initial = state.pos ? [state.pos.lat, state.pos.lon] : fallback;
+          const map = L.map(el, { scrollWheelZoom: false }).setView(initial, state.pos ? 18 : 6);
+          positionMap = map;
+          L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+            maxZoom: 19,
+            referrerPolicy: 'strict-origin-when-cross-origin',
+            attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>-Mitwirkende'
+          }).addTo(map);
+          map.attributionControl.setPrefix('<a href="https://leafletjs.com">Leaflet</a>');
+          positionMarker = L.marker(initial, { draggable: true, title: 'Kameraposition verschieben' });
+          map.on('click', (event) => {
+            positionMarker.setLatLng(event.latlng);
+            setMapPosition(event.latlng);
+          });
+          positionMarker.on('dragend', () => setMapPosition(positionMarker.getLatLng()));
+        })().catch((error) => {
+          positionMapLoading = null;
+          throw error;
+        });
+      }
+      await positionMapLoading;
+      if (!positionMap) return;
+    }
+    if (seq !== state.loadSeq) return;
+    if (pos) {
+      positionMarker.setLatLng([pos.lat, pos.lon]);
+      if (!positionMap.hasLayer(positionMarker)) positionMarker.addTo(positionMap);
+      if (centerMap) positionMap.setView([pos.lat, pos.lon], Math.max(18, positionMap.getZoom()));
+    } else {
+      positionMap.removeLayer(positionMarker);
+      if (centerMap) positionMap.setView(fallback, 6);
+    }
+    positionMap.invalidateSize();
+  } catch {
+    if (seq === state.loadSeq) el.textContent = 'Karte nicht verfügbar. Position weiterhin über Koordinaten oder Geräteposition setzen.';
+  }
+}
+
+function setMapPosition(point) {
+  usePosition({ lat: point.lat, lon: point.lng, accuracyM: null, origin: 'manual' });
+}
+
 async function useDevicePosition() {
+  const seq = state.loadSeq;
   showPosition('Position wird ermittelt …');
   try {
     const p = await getDevicePosition();
-    usePosition({ ...p, origin: 'device' });
+    if (seq === state.loadSeq && state.pos?.origin !== 'manual') usePosition({ ...p, origin: 'device' }, { centerMap: true });
   } catch (e) {
-    showPosition(e.message);
+    if (seq === state.loadSeq) showPosition(e.message);
   }
 }
 
 $('pos-photo').addEventListener('click', () => {
   const s = state.photo?.source;
-  if (s?.hasGps) usePosition({ lat: s.lat, lon: s.lon, accuracyM: s.accuracyM, origin: 'photo' });
+  if (s?.hasGps) usePosition({ lat: s.lat, lon: s.lon, accuracyM: s.accuracyM, origin: 'photo' }, { centerMap: true });
 });
 $('pos-device').addEventListener('click', useDevicePosition);
 $('pos-manual').addEventListener('click', () => {
   const p = parseLatLonText($('pos-text').value);
   if (!p) return showPosition('Koordinaten nicht erkannt. Beispiel: 49.45395, 11.07755');
-  usePosition({ ...p, accuracyM: null, origin: 'manual' });
+  usePosition({ ...p, accuracyM: null, origin: 'manual' }, { centerMap: true });
 });
 
 // --- Schwärzen -----------------------------------------------------------------
@@ -1145,7 +1239,7 @@ $('save').addEventListener('click', async () => {
         kind: out.kind,
         savedName: out.name,
         bytes: out.bytes,
-        pos: { lat: out.info.lat, lon: out.info.lon },
+        pos: { ...state.pos },
         rects: rb?.open.length ? null : takenRects,
         note: item.status === 'duplicate' ? item.note : null
       });
