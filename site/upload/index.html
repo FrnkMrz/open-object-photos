@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self' blob:; connect-src 'self' https://api.github.com https://*.github.io; base-uri 'self'; form-action 'none'" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self' blob: https://tile.openstreetmap.org; connect-src 'self' https://api.github.com https://*.github.io; base-uri 'self'; form-action 'none'" />
     <meta name="referrer" content="no-referrer" />
     <title>Foto bearbeiten – open-object-photos</title>
     <link rel="stylesheet" href="upload.css" />
@@ -72,7 +72,8 @@
         <p class="hint phone-only">„Mehrere Fotos“: in der Mediathek alle Fotos antippen, dann oben rechts bestätigen. Die Seite sortiert doppelte Fotos aus.
           Danach je Foto kurz ansehen, bei Bedarf schwärzen und unten „Übernehmen und weiter“ tippen. Am Ende reichst du alle zusammen mit einem Knopf ein.</p>
         <p class="hint">Gleich nach der Auswahl prüft die Seite jedes Foto auf Gesichter, Personen, Kfz-Kennzeichen und anzügliche Inhalte, im Hintergrund und nur in diesem Browser.
-          Funde sind beim Öffnen schon geschwärzt. Beim ersten Mal lädt die Seite dafür einmalig die Prüfmodelle (rund 130 MB).</p>
+          Funde sind beim Öffnen schon geschwärzt. Beim ersten Mal lädt die Seite dafür einmalig die Prüfmodelle (rund 130 MB).
+          Gleichzeitig erscheint eine kleine Karte zur Positionskorrektur. Dafür erhält der Kartenanbieter deine IP-Adresse und die Koordinaten der sichtbaren Kartenkacheln; das Foto wird nicht übertragen.</p>
         <p class="hint">Je Objekt nimmt die Seite höchstens 3 Fotos an (Feuerwache: 5), veröffentlichte Fotos zählen mit.</p>
         <p class="hint">Tipp: 3 bis 8 m vom Objekt entfernt stehen, Objekt und Umgebung (Bordstein, Laterne, Schild) ins Bild.</p>
       </section>
@@ -105,6 +106,12 @@
             Die Flächen werden deckend schwarz. Das Hydrantenschild darf lesbar bleiben.
           </p>
           <p id="scan-status" class="status" role="status"></p>
+          <div class="position-map-panel">
+            <strong>Kameraposition auf der Karte</strong>
+            <p class="hint">Marker ziehen oder auf die Karte tippen, um die Position zu korrigieren. Ohne GPS kannst du die Position hier setzen.</p>
+            <div id="position-map" class="position-map" role="application" aria-label="Karte zum Korrigieren der Kameraposition"></div>
+            <p class="hint">Kartenkacheln lädt OpenStreetMap beim Öffnen des Fotos. Dabei erhält der Kartenanbieter deine IP-Adresse und die Koordinaten der sichtbaren Kacheln; das Foto wird nicht übertragen.</p>
+          </div>
           <div class="canvas-wrap"><canvas id="canvas" aria-label="Foto, Schwärzflächen mit Maus oder Finger ziehen"></canvas></div>
           <div class="row">
             <span id="rect-count" class="status"></span>
