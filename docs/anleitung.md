@@ -312,9 +312,11 @@ Impressum und Datenschutzerklärung, wenn sie in `publisher.json` stehen:
 - Nur vollständige `https://`-Adressen; `http://`, `javascript:` und Ähnliches lehnt der Lauf „Veröffentlichen“ ab.
 - Die Datenschutzerklärung sollte das Fotoverzeichnis kurz erwähnen: Hosting über **GitHub Pages** (GitHub Inc., USA;
   GitHub speichert beim Abruf technische Daten wie die IP-Adresse), Kartenkacheln von `tile.openstreetmap.org` sowohl in den
-  Fotodetails als auch in der Bearbeiten-Seite (dort werden beim Öffnen eines Fotos die sichtbaren Kartenkoordinaten geladen),
+  Fotodetails sowie in der Bearbeiten-Seite (dort werden beim Öffnen eines Fotos OpenStreetMap-Kartenkacheln und nahe Objektpunkte aus der OpenFireMap-Pipeline für den sichtbaren Kartenausschnitt geladen),
   welche Daten die Fotos enthalten (Position, Datum, keine Personen), Lizenz und der **Melde- und Löschweg** (Kontaktadresse
   aus `publisher.json`, Löschung über das Quell-Repo, siehe „Foto löschen“).
+
+In der Bearbeiten-Seite zeigt ein großer blauer, verschiebbarer Marker die Kameraposition. Ein roter Marker kennzeichnet ein passendes, nahe gelegenes Objekt aus den OpenStreetMap-Daten, falls es dort erfasst und in der Pipeline verfügbar ist. Die Punkte sind Orientierungshilfen und können fehlen oder veraltet sein. OpenStreetMap und die OpenFireMap-Pipeline erhalten beim Laden der Karte die IP-Adresse und den abgefragten Kartenausschnitt; das Foto wird dafür nicht übertragen.
 
 ## Meldungen von außen
 
