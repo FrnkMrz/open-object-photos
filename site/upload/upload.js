@@ -1024,6 +1024,10 @@ function distanceBetweenMeters(a, b) {
   return Math.hypot(dx, dy);
 }
 
+// Suchradius für Objekte auf der kleinen Karte (Meter). Wachen fotografiert man aus größerer Entfernung, und ihr Punkt in
+// OpenStreetMap kann mitten im Gebäude liegen: 60 m wie in OpenFireMap (Config.photos.radiusM.fire_station).
+const objectRadiusM = (kind) => (kind === 'fire_station' ? 60 : DEFAULT_MATCH_RADIUS_M);
+
 async function syncObjectMarkers(map, pos, photoSeq) {
   const request = ++objectMarkerSeq;
   const L = window.L;
@@ -1036,7 +1040,7 @@ async function syncObjectMarkers(map, pos, photoSeq) {
     const tag = OBJECT_TAGS[state.kind];
     if (!tag) return;
     const { loadObjectsWithTags } = await import('../manage/objects.js');
-    const latPad = (DEFAULT_MATCH_RADIUS_M / 111320) * 1.5;
+    const latPad = (objectRadiusM(state.kind) / 111320) * 1.5;
     const lonPad = latPad / Math.max(0.2, Math.cos((pos.lat * Math.PI) / 180));
     const bbox = [pos.lat - latPad, pos.lon - lonPad, pos.lat + latPad, pos.lon + lonPad];
     const points = await loadObjectsWithTags(bbox, tag);
@@ -1044,7 +1048,7 @@ async function syncObjectMarkers(map, pos, photoSeq) {
 
     const nearby = points
       .map((point) => ({ ...point, distance: distanceBetweenMeters(pos, point) }))
-      .filter((point) => point.distance <= DEFAULT_MATCH_RADIUS_M)
+      .filter((point) => point.distance <= objectRadiusM(state.kind))
       .sort((a, b) => a.distance - b.distance);
     const label = KIND_LABELS_DE[state.kind] ?? state.kind;
     // Legende zeigt das Symbol des nächsten Objekts, z. B. „U“ beim Unterflurhydranten
