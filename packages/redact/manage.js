@@ -14,7 +14,7 @@
  * übrig, wird der Pull Request geschlossen und sein Zweig gelöscht.
  * Reine Logik ohne DOM; fetch wird übergeben (testbar).
  */
-import { extractSourceInfo, finalizeJpeg, KINDS, parseRepo, suggestFileName } from './core.js';
+import { extractSourceInfo, finalizeJpeg, KIND_LABELS_DE, KINDS, parseRepo, suggestFileName } from './core.js';
 import { isValidLatLon } from '../core/geo.js';
 import { bytesToBase64, githubApi, parseToken, SubmitError } from './github.js';
 
@@ -69,39 +69,42 @@ async function pendingPhotos(get, repo) {
   const out = [];
   const removals = new Map(); // Pfad → offener Lösch-Pull-Request
   const moves = new Map(); // Pfad → offene Positionskorrektur
+  const kinds = new Map(); // Pfad → offene Änderung der Art
   for (const pr of prs) {
     if (pr?.head?.repo?.full_name?.toLowerCase() !== repo.toLowerCase()) continue; // nur Zweige aus diesem Repo
     const files = (await get(`/pulls/${pr.number}/files?per_page=100`, `Pull Request #${pr.number} lesen`)).data ?? [];
     const entries = files.filter((f) => f.status === 'added').map((f) => ({ path: f.filename, type: 'blob', sha: f.sha }));
     for (const p of photosFromTree(entries)) out.push({ ...p, pr: pr.number, branch: pr.head.ref, prUrl: pr.html_url });
     const ref = String(pr.head.ref ?? '');
-    if (ref.startsWith(DELETE_BRANCH_PREFIX)) {
-      for (const f of files) if (f.status === 'removed') removals.set(f.filename, { pr: pr.number, prUrl: pr.html_url });
-    }
+    // Pfade, die der Pull Request vom Hauptzweig nimmt. Alte und neue Datei sind bei einer Korrektur fast gleich, GitHub
+    // meldet sie darum als eine umbenannte Datei (renamed mit previous_filename), nicht als removed + added.
+    const gone = files.map((f) => (f.status === 'removed' ? f.filename : f.status === 'renamed' ? f.previous_filename : null)).filter(Boolean);
+    const mark = (map) => gone.forEach((path) => map.set(path, { pr: pr.number, prUrl: pr.html_url }));
+    if (ref.startsWith(DELETE_BRANCH_PREFIX)) mark(removals);
     // Offene Positionskorrektur: das Foto nicht ein zweites Mal verschieben (jede Korrektur legt eine neue Datei an,
     // zwei offene Korrekturen hinterließen nach dem Mergen zwei Kopien; Rollhofen 11.12.2026)
-    if (ref.startsWith(MOVE_BRANCH_PREFIX)) {
-      for (const f of files) if (f.status === 'removed') moves.set(f.filename, { pr: pr.number, prUrl: pr.html_url });
-    }
+    if (ref.startsWith(MOVE_BRANCH_PREFIX)) mark(moves);
+    if (ref.startsWith(KIND_BRANCH_PREFIX)) mark(kinds);
   }
-  return { added: out, removals, moves };
+  return { added: out, removals, moves, kinds };
 }
 
 /**
  * Alle Fotos: veröffentlichte (Hauptzweig) und eingereichte (offene Pull Requests), jeweils neueste zuerst.
  * Ein eingereichtes Foto, das schon auf dem Hauptzweig liegt, erscheint nur einmal (als veröffentlicht).
- * @returns {Promise<{ branch:string, head:string, photos:Array<{path,kind,name,sha,size,date,state:'published'|'pending',pr?,branch?,deletePending?:{pr:number,prUrl:string},movePending?:{pr:number,prUrl:string}}> }>}
+ * @returns {Promise<{ branch:string, head:string, photos:Array<{path,kind,name,sha,size,date,state:'published'|'pending',pr?,branch?,deletePending?:{pr:number,prUrl:string},movePending?:{pr:number,prUrl:string},kindPending?:{pr:number,prUrl:string}}> }>}
  */
 export async function listPhotos({ token, repo, fetch, sleep }) {
   const { get } = client({ token, repo, fetch, sleep });
   const h = await head(get);
   const published = photosFromTree(h.entries).map((p) => ({ ...p, state: 'published' }));
   const known = new Set(published.map((p) => p.path));
-  const { added, removals, moves } = await pendingPhotos(get, parseRepo(repo));
+  const { added, removals, moves, kinds } = await pendingPhotos(get, parseRepo(repo));
   const pending = added.filter((p) => !known.has(p.path)).map((p) => ({ ...p, state: 'pending' }));
   // Veröffentlichte Fotos mit offenem Lösch-Pull-Request markieren (warten auf Freigabe der Löschung)
   for (const p of published) if (removals.has(p.path)) p.deletePending = removals.get(p.path);
   for (const p of published) if (moves.has(p.path)) p.movePending = moves.get(p.path);
+  for (const p of published) if (kinds.has(p.path)) p.kindPending = kinds.get(p.path);
   return { branch: h.branch, head: h.sha, photos: [...pending, ...published] };
 }
 
@@ -262,6 +265,17 @@ export async function withdrawPhotos({ token, repo, pr, paths, fetch, sleep }) {
   return { deleted: r.deleted, missing: [...missing, ...r.missing], closed: false };
 }
 
+/** Läuft für dieses Foto schon eine Korrektur oder Löschung? Dann keine zweite (sonst zwei Kopien nach dem Mergen). */
+async function assertNoOpenChange(get, repo, path) {
+  const open = await pendingPhotos(get, parseRepo(repo));
+  const busy = open.moves.get(path) ?? open.kinds.get(path) ?? open.removals.get(path);
+  if (busy) {
+    throw new SubmitError(
+      `Für dieses Foto wartet schon eine Änderung auf Freigabe (Pull Request #${busy.pr}). Erst mergen oder schließen, dann erneut korrigieren.`
+    );
+  }
+}
+
 /** Präfix der Zweige von Positions-Pull-Requests. */
 export const MOVE_BRANCH_PREFIX = 'position/';
 
@@ -287,19 +301,12 @@ export function moveBranchName(now = new Date(), rand = Math.random) {
 export async function movePhoto({ token, repo, path, lat, lon, fetch, sleep = (ms) => new Promise((r) => setTimeout(r, ms)), now = new Date() }) {
   checkPaths([path]);
   if (!isValidLatLon(lat, lon)) throw new SubmitError('Ungültige Position.');
-  const { api, apiRetry, get } = client({ token, repo, fetch, sleep });
-  const base = await defaultBranch(get);
-  const h = await head(get, base);
+  const c = client({ token, repo, fetch, sleep });
+  const { apiRetry, get } = c;
+  const h = await head(get);
   const entry = h.entries.find((e) => e.type === 'blob' && e.path === path);
   if (!entry) throw new SubmitError('Dieses Foto liegt nicht (mehr) im Hauptzweig.');
-  // Läuft für dieses Foto schon eine Korrektur oder Löschung? Dann keine zweite (sonst zwei Kopien nach dem Mergen).
-  const open = await pendingPhotos(get, parseRepo(repo));
-  const busy = open.moves.get(path) ?? open.removals.get(path);
-  if (busy) {
-    throw new SubmitError(
-      `Für dieses Foto wartet schon eine Änderung auf Freigabe (Pull Request #${busy.pr}). Erst mergen oder schließen, dann erneut korrigieren.`
-    );
-  }
+  await assertNoOpenChange(get, repo, path);
 
   // 1. Foto laden
   const raw = (await get(`/git/blobs/${entry.sha}`, 'Foto laden', { raw: true })).data;
@@ -315,6 +322,22 @@ export async function movePhoto({ token, repo, path, lat, lon, fetch, sleep = (m
 
   const blob = await apiRetry('POST', '/git/blobs', { content: bytesToBase64(moved), encoding: 'base64' }, 'Foto hochladen');
   if (!blob.ok) throw blob.fail();
+  const pull = await renameViaPullRequest(c, h, {
+    path,
+    newPath,
+    sha: blob.data.sha,
+    branch: moveBranchName(now),
+    title: 'Position korrigieren: 1 Foto',
+    body:
+      'Positionskorrektur über die Seite „Meine Fotos“ von open-object-photos.\n\n' +
+      `- alt: \`${path}\`\n- neu: \`${newPath}\`\n\nDie Bildpunkte sind gleich geblieben, nur die GPS-Position ist neu. ` +
+      'Wie jedes geänderte Foto braucht es die Freigabe einer zweiten Person.'
+  });
+  return { ...pull, oldPath: path, newPath };
+}
+
+/** Commit auf dem Stand h, der eine Datei gegen eine andere tauscht (alter Pfad weg, neuer Pfad mit Blob sha). */
+async function renameCommit({ apiRetry }, h, { path, newPath, sha }) {
   const tree = await apiRetry(
     'POST',
     '/git/trees',
@@ -322,7 +345,7 @@ export async function movePhoto({ token, repo, path, lat, lon, fetch, sleep = (m
       base_tree: h.treeSha,
       tree: [
         { path, mode: '100644', type: 'blob', sha: null },
-        { path: newPath, mode: '100644', type: 'blob', sha: blob.data.sha }
+        { path: newPath, mode: '100644', type: 'blob', sha }
       ]
     },
     'Dateiliste anlegen'
@@ -330,26 +353,83 @@ export async function movePhoto({ token, repo, path, lat, lon, fetch, sleep = (m
   if (!tree.ok) throw tree.fail();
   const commit = await apiRetry('POST', '/git/commits', { message: `Move ${path}\n\n-> ${newPath}`, tree: tree.data.sha, parents: [h.sha] }, 'Commit anlegen');
   if (!commit.ok) throw commit.fail();
-  const branch = moveBranchName(now);
-  const ref = await api('POST', '/git/refs', { ref: `refs/heads/${branch}`, sha: commit.data.sha }, 'Zweig anlegen');
+  return commit.data.sha;
+}
+
+/** Tauscht eine Datei des Hauptzweigs (Stand h) über einen neuen Zweig mit Pull Request. Wird nicht gemergt. */
+async function renameViaPullRequest(c, h, { path, newPath, sha, branch, title, body }) {
+  const commit = await renameCommit(c, h, { path, newPath, sha });
+  const ref = await c.api('POST', '/git/refs', { ref: `refs/heads/${branch}`, sha: commit }, 'Zweig anlegen');
   if (!ref.ok) throw ref.fail();
-  const pull = await api(
-    'POST',
-    '/pulls',
-    {
-      title: 'Position korrigieren: 1 Foto',
-      head: branch,
-      base,
-      body:
-        'Positionskorrektur über die Seite „Meine Fotos“ von open-object-photos.\n\n' +
-        `- alt: \`${path}\`\n- neu: \`${newPath}\`\n\nDie Bildpunkte sind gleich geblieben, nur die GPS-Position ist neu. ` +
-        'Wie jedes geänderte Foto braucht es die Freigabe einer zweiten Person.'
-    },
-    'Pull Request anlegen'
-  );
+  const pull = await c.api('POST', '/pulls', { title, head: branch, base: h.branch, body }, 'Pull Request anlegen');
   if (!pull.ok) {
-    await api('DELETE', `/git/refs/heads/${encodeURIComponent(branch)}`, null, 'Zweig aufräumen');
+    await c.api('DELETE', `/git/refs/heads/${encodeURIComponent(branch)}`, null, 'Zweig aufräumen');
     throw pull.fail();
   }
-  return { pr: pull.data.number, prUrl: pull.data.html_url, oldPath: path, newPath };
+  return { pr: pull.data.number, prUrl: pull.data.html_url };
+}
+
+/** Präfix der Zweige von Pull Requests, die die Art eines Fotos ändern. */
+export const KIND_BRANCH_PREFIX = 'art/';
+
+/** Pfad des Fotos unter einer anderen Art: anderer Ordner, im Dateinamen wird nur die Art vorne getauscht. */
+export function pathForKind(path, kind) {
+  const [, oldKind, name] = PHOTO_RE.exec(path);
+  return `photos/${kind}/${name.startsWith(`${oldKind}-`) ? kind + name.slice(oldKind.length) : name}`;
+}
+
+/**
+ * Ändert die Art eines Fotos (z. B. Hydrant → Feuerwache). Die Art steckt nur im Ordner und im Dateinamen, die Datei
+ * selbst (Bild, Position, Kennung) bleibt byteweise gleich.
+ *  - Veröffentlichtes Foto: Pull Request (Zweig art/…), der wie eine Positionskorrektur auf Freigabe wartet.
+ *  - Eingereichtes Foto (pr gesetzt): Commit auf dem Zweig seines offenen Pull Requests, kein zweiter Pull Request.
+ * @param {{ token:string, repo:string, path:string, kind:string, pr?:number|null, fetch?:typeof fetch, sleep?:Function, now?:Date }} o
+ * @returns {Promise<{ pr:number, prUrl:string, oldPath:string, newPath:string, pending:boolean }>}  pending: im schon offenen Pull Request geändert
+ */
+export async function changePhotoKind({ token, repo, path, kind, pr = null, fetch, sleep = (ms) => new Promise((r) => setTimeout(r, ms)), now = new Date() }) {
+  checkPaths([path]);
+  if (!KINDS.includes(kind)) throw new SubmitError('Ungültige Art.');
+  if (PHOTO_RE.exec(path)[1] === kind) throw new SubmitError('Das Foto hat diese Art schon.');
+  const newPath = pathForKind(path, kind);
+  const c = client({ token, repo, fetch, sleep });
+  const find = (h) => {
+    const entry = h.entries.find((e) => e.type === 'blob' && e.path === path);
+    if (entry && h.entries.some((e) => e.path === newPath)) throw new SubmitError('Dieses Foto gibt es unter der neuen Art schon.');
+    return entry;
+  };
+
+  if (pr !== null) {
+    if (!Number.isInteger(pr) || pr < 1) throw new SubmitError('Ungültiger Pull Request.');
+    const info = (await c.get(`/pulls/${pr}`, `Pull Request #${pr} lesen`)).data;
+    if (info?.state !== 'open') throw new SubmitError(`Pull Request #${pr} ist nicht mehr offen. Bitte die Seite neu laden.`);
+    if (info.head?.repo?.full_name?.toLowerCase() !== parseRepo(repo).toLowerCase()) throw new SubmitError('Dieser Pull Request kommt nicht aus dem Quell-Repo.');
+    for (let attempt = 0; ; attempt++) {
+      const h = await head(c.get, info.head.ref);
+      const entry = find(h);
+      if (!entry) throw new SubmitError(`Dieses Foto liegt nicht (mehr) in Pull Request #${pr}.`);
+      const commit = await renameCommit(c, h, { path, newPath, sha: entry.sha });
+      // Nur vorwärts: Hat sich der Zweig inzwischen bewegt (422), einmal auf dem neuen Stand wiederholen
+      const moved = await c.api('PATCH', `/git/refs/heads/${encodeURIComponent(h.branch)}`, { sha: commit, force: false }, 'Zweig aktualisieren');
+      if (moved.ok) return { pr, prUrl: info.html_url, oldPath: path, newPath, pending: true };
+      if (moved.status !== 422 || attempt === 1) throw moved.fail();
+    }
+  }
+
+  const h = await head(c.get);
+  const entry = find(h);
+  if (!entry) throw new SubmitError('Dieses Foto liegt nicht (mehr) im Hauptzweig.');
+  await assertNoOpenChange(c.get, repo, path);
+  const label = (k) => KIND_LABELS_DE[k];
+  const pull = await renameViaPullRequest(c, h, {
+    path,
+    newPath,
+    sha: entry.sha,
+    branch: deleteBranchName(now).replace(DELETE_BRANCH_PREFIX, KIND_BRANCH_PREFIX),
+    title: `Art ändern: 1 Foto (${label(PHOTO_RE.exec(path)[1])} → ${label(kind)})`,
+    body:
+      'Art geändert über die Seite „Meine Fotos“ von open-object-photos.\n\n' +
+      `- alt: \`${path}\`\n- neu: \`${newPath}\`\n\nDie Datei selbst ist gleich geblieben, nur die Zuordnung ist neu. ` +
+      'Wie jedes geänderte Foto braucht es die Freigabe einer zweiten Person.'
+  });
+  return { ...pull, oldPath: path, newPath, pending: false };
 }

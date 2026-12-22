@@ -5,7 +5,7 @@
 import { REPO_KEY, TOKEN_KEY, readLogin } from '../access-storage.js';
 import { boxAround, KIND_LABELS_DE, KINDS, OSM_TAGS, parseMoveTarget, parseRepo } from '../packages/redact/core.js';
 import { parseToken } from '../packages/redact/github.js';
-import { deletePhotos, listPhotos, movePhoto, photoBytes, withdrawPhotos } from '../packages/redact/manage.js';
+import { changePhotoKind, deletePhotos, listPhotos, movePhoto, photoBytes, withdrawPhotos } from '../packages/redact/manage.js';
 import { readJpegMetadata } from '../packages/core/jpeg-exif.js';
 import { openViewer } from './viewer.js';
 import { firstPath, groupByDate, groupByPlace, groupBySameObject } from '../packages/redact/grouping.js';
@@ -95,7 +95,9 @@ function mapLinkOf(meta, id, kind) {
 }
 
 // Nicht verschiebbar, solange schon eine Löschung oder Korrektur auf Freigabe wartet (sonst zwei Kopien nach dem Mergen)
-const canMove = (p) => p.state === 'published' && !p.deletePending && !p.movePending;
+const canMove = (p) => p.state === 'published' && !p.deletePending && !p.movePending && !p.kindPending;
+// Die Art lässt sich auch bei eingereichten Fotos ändern (im offenen Pull Request)
+const canChangeKind = (p) => p.state === 'pending' || canMove(p);
 
 async function loadPreview(p) {
   const card = state.cards.get(p.path);
@@ -154,6 +156,8 @@ async function showPhoto(p, { edit = false, target = null } = {}) {
       title: (x) => `${KIND_LABELS_DE[x.kind]} ${x.date ? x.date.split('-').reverse().join('.') : ''}`.trim(),
       mapLink: (x, d) => mapLinkOf(d.meta, d.id, x.kind),
       canMove,
+      canChangeKind,
+      kinds: KINDS.map((k) => [k, KIND_LABELS_DE[k]]),
       objects: (x, meta) => (OSM_TAGS[x.kind] ? { tag: OSM_TAGS[x.kind], bbox: boxAround(meta.lat, meta.lon) } : null),
       onSave: async (x, pos) => {
         const r = await movePhoto({ token, repo, path: x.path, lat: pos.lat, lon: pos.lon });
@@ -161,11 +165,36 @@ async function showPhoto(p, { edit = false, target = null } = {}) {
         const li = state.cards.get(x.path);
         if (li) addBadge(li.querySelector('.text') ?? li, 'Positionskorrektur wartet auf Freigabe · ', x.movePending);
         return r;
+      },
+      onKind: async (x, kind) => {
+        const r = await changePhotoKind({ token, repo, path: x.path, kind, pr: x.state === 'pending' ? x.pr : null });
+        if (r.pending) renamePending(x, r.newPath, kind);
+        else {
+          x.kindPending = { pr: r.pr, prUrl: r.prUrl };
+          const li = state.cards.get(x.path);
+          if (li) addBadge(li.querySelector('.text') ?? li, 'Änderung der Art wartet auf Freigabe · ', x.kindPending);
+        }
+        return r;
       }
     });
   } catch (e) {
     status(e.message, 'warn');
   }
+}
+
+/** Eingereichtes Foto liegt jetzt unter neuem Pfad: alles, was sich den Pfad merkt, umziehen und die Liste neu zeichnen. */
+function renamePending(p, newPath, kind) {
+  const old = p.path;
+  Object.assign(p, { path: newPath, kind, name: newPath.split('/').pop() });
+  const info = state.info.get(old);
+  if (info) state.info.set(newPath, info); // Datei unverändert: nicht noch einmal laden
+  state.info.delete(old);
+  state.cards.delete(old);
+  state.queued.delete(old);
+  if (state.selected.delete(old)) state.selected.add(newPath);
+  renderFilters();
+  renderGrid();
+  if (state.selected.has(newPath)) setSelected(newPath, true);
 }
 
 const observer = new IntersectionObserver(
@@ -259,6 +288,7 @@ function card(p) {
   }
   if (p.deletePending) markDeletePending(li, text, box, p.deletePending);
   if (p.movePending) addBadge(text, 'Positionskorrektur wartet auf Freigabe · ', p.movePending);
+  if (p.kindPending) addBadge(text, 'Änderung der Art wartet auf Freigabe · ', p.kindPending);
   meta.append(box, text);
   label.append(meta);
   li.append(thumb, label);
