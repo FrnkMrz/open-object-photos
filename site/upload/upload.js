@@ -30,6 +30,7 @@ import {
 import { parseToken, submitPhotos } from '../packages/redact/github.js';
 import { PhotoReader } from '../packages/reader/index.js';
 import { countText, coverage, hintBoxes, MIN_COVER, remainingBlocks, suggestRects } from '../packages/scan/suggest.js';
+import { objectSymbol } from './map-symbols.js';
 import { loadSaved, removeSaved, saveItem } from './saved.js';
 import { createScanQueue } from './scan-queue.js';
 
@@ -437,6 +438,7 @@ for (const kind of KINDS) {
 function setKind(kind) {
   state.kind = kind;
   for (const x of $('kinds').children) x.setAttribute('aria-pressed', String(x.dataset.kind === kind));
+  $('legend-object').innerHTML = objectSymbol(kind);
 }
 
 for (const item of CHECKLIST_DE) {
@@ -975,12 +977,8 @@ async function syncPositionMap(pos, { centerMap = false } = {}) {
           positionMarker = L.marker(initial, {
             draggable: true,
             title: 'Kameraposition verschieben',
-            icon: L.divIcon({
-              className: '',
-              html: '<span class="map-marker map-marker-camera" aria-hidden="true">📷</span>',
-              iconSize: [48, 48],
-              iconAnchor: [24, 24]
-            })
+            zIndexOffset: 1000, // immer über den Objektsymbolen, sonst wäre es dort nicht zu sehen
+            icon: L.divIcon({ className: 'move-cross', html: '<span></span>', iconSize: [44, 44], iconAnchor: [22, 22] })
           });
           map.on('click', (event) => {
             positionMarker.setLatLng(event.latlng);
@@ -1019,14 +1017,6 @@ const OBJECT_TAGS = Object.freeze({
   fire_station: ['amenity', 'fire_station']
 });
 
-const OBJECT_MARKER_LABELS = Object.freeze({
-  fire_hydrant: 'H',
-  suction_point: 'AP',
-  water_tank: 'Z',
-  defibrillator: 'AED',
-  fire_station: 'FW'
-});
-
 function distanceBetweenMeters(a, b) {
   const meanLat = ((a.lat + b.lat) / 2) * Math.PI / 180;
   const dx = (b.lon - a.lon) * Math.cos(meanLat) * 111320;
@@ -1034,38 +1024,45 @@ function distanceBetweenMeters(a, b) {
   return Math.hypot(dx, dy);
 }
 
+// Suchradius für Objekte auf der kleinen Karte (Meter). Wachen fotografiert man aus größerer Entfernung, und ihr Punkt in
+// OpenStreetMap kann mitten im Gebäude liegen: 60 m wie in OpenFireMap (Config.photos.radiusM.fire_station).
+const objectRadiusM = (kind) => (kind === 'fire_station' ? 60 : DEFAULT_MATCH_RADIUS_M);
+
 async function syncObjectMarkers(map, pos, photoSeq) {
   const request = ++objectMarkerSeq;
   const L = window.L;
   for (const marker of objectMarkers) map.removeLayer(marker);
   objectMarkers = [];
+  $('legend-object').innerHTML = objectSymbol(state.kind);
   if (!pos) return;
 
   try {
     const tag = OBJECT_TAGS[state.kind];
     if (!tag) return;
-    const { loadObjects } = await import('../manage/objects.js');
-    const latPad = (DEFAULT_MATCH_RADIUS_M / 111320) * 1.5;
+    const { loadObjectsWithTags } = await import('../manage/objects.js');
+    const latPad = (objectRadiusM(state.kind) / 111320) * 1.5;
     const lonPad = latPad / Math.max(0.2, Math.cos((pos.lat * Math.PI) / 180));
     const bbox = [pos.lat - latPad, pos.lon - lonPad, pos.lat + latPad, pos.lon + lonPad];
-    const points = await loadObjects(bbox, tag);
+    const points = await loadObjectsWithTags(bbox, tag);
     if (request !== objectMarkerSeq || photoSeq !== state.loadSeq || !state.pos) return;
 
     const nearby = points
-      .map(([lat, lon]) => ({ lat, lon, distance: distanceBetweenMeters(pos, { lat, lon }) }))
-      .filter((point) => point.distance <= DEFAULT_MATCH_RADIUS_M)
+      .map((point) => ({ ...point, distance: distanceBetweenMeters(pos, point) }))
+      .filter((point) => point.distance <= objectRadiusM(state.kind))
       .sort((a, b) => a.distance - b.distance);
     const label = KIND_LABELS_DE[state.kind] ?? state.kind;
+    // Legende zeigt das Symbol des nächsten Objekts, z. B. „U“ beim Unterflurhydranten
+    if (nearby.length) $('legend-object').innerHTML = objectSymbol(state.kind, nearby[0].tags);
     for (const point of nearby) {
       const marker = L.marker([point.lat, point.lon], {
         interactive: false,
         keyboard: false,
         title: `${label} laut OpenStreetMap`,
         icon: L.divIcon({
-          className: '',
-          html: `<span class="map-marker map-marker-object" aria-hidden="true">${OBJECT_MARKER_LABELS[state.kind]}</span>`,
-          iconSize: [44, 44],
-          iconAnchor: [22, 22]
+          className: 'map-object',
+          html: objectSymbol(state.kind, point.tags),
+          iconSize: [28, 28],
+          iconAnchor: [14, 14]
         })
       }).addTo(map);
       objectMarkers.push(marker);

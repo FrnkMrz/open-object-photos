@@ -109,12 +109,12 @@
           <div class="photo-map-layout">
             <div class="position-map-panel">
               <strong>Objekt und Kameraposition</strong>
-              <p class="hint">📷 Blau: Kameraposition, verschiebbar. Rot: passendes Objekt aus den OpenStreetMap-Daten, falls verfügbar.</p>
+              <p class="hint">Das blaue Fadenkreuz zeigt, wo die Kamera stand. Objekte aus OpenStreetMap haben dieselben Symbole wie auf OpenFireMap.</p>
               <div class="map-legend" aria-label="Kartenzeichen">
-                <span><span class="map-legend-icon map-marker-camera" aria-hidden="true">📷</span> Kameraposition</span>
-                <span><span class="map-legend-icon map-marker-object" aria-hidden="true">OSM</span> passendes Objekt
+                <span><span class="map-legend-icon" aria-hidden="true"><svg width="28" height="28" viewBox="0 0 44 44"><g fill="none" stroke="white" stroke-width="5"><path d="M22 0V44M0 22H44"/><circle cx="22" cy="22" r="7"/></g><g fill="none" stroke="#2563eb" stroke-width="2"><path d="M22 0V44M0 22H44"/><circle cx="22" cy="22" r="7"/></g></svg></span> Kameraposition</span>
+                <span><span id="legend-object" class="map-legend-icon" aria-hidden="true"></span> passendes Objekt</span>
               </div>
-              <p class="hint">Marker ziehen oder auf die Karte tippen, um die Kameraposition zu korrigieren. Ein Objektpunkt ist nur sichtbar, wenn er in OpenStreetMap erfasst und in der geladenen Region verfügbar ist.</p>
+              <p class="hint">Fadenkreuz ziehen oder auf die Karte tippen, um die Kameraposition zu korrigieren. Ein Objekt ist nur sichtbar, wenn es in OpenStreetMap erfasst und in der geladenen Region verfügbar ist.</p>
               <div id="position-map" class="position-map" role="application" aria-label="Karte mit Objekt- und Kameraposition"></div>
               <p class="hint">OpenStreetMap-Kacheln und OpenFireMap-Objektkacheln erhalten deine IP-Adresse und die angefragten Kartenbereiche. Das Foto wird nicht übertragen.</p>
             </div>

@@ -316,7 +316,7 @@ Impressum und Datenschutzerklärung, wenn sie in `publisher.json` stehen:
   welche Daten die Fotos enthalten (Position, Datum, keine Personen), Lizenz und der **Melde- und Löschweg** (Kontaktadresse
   aus `publisher.json`, Löschung über das Quell-Repo, siehe „Foto löschen“).
 
-In der Bearbeiten-Seite zeigt ein großer blauer, verschiebbarer Marker die Kameraposition. Ein roter Marker kennzeichnet ein passendes, nahe gelegenes Objekt aus den OpenStreetMap-Daten, falls es dort erfasst und in der Pipeline verfügbar ist. Die Punkte sind Orientierungshilfen und können fehlen oder veraltet sein. OpenStreetMap und die OpenFireMap-Pipeline erhalten beim Laden der Karte die IP-Adresse und den abgefragten Kartenausschnitt; das Foto wird dafür nicht übertragen.
+In der Bearbeiten-Seite zeigt ein blaues, verschiebbares Fadenkreuz die Kameraposition. Passende Objekte in der Nähe aus den OpenStreetMap-Daten erscheinen mit denselben Symbolen wie auf OpenFireMap (z. B. „U“ für Unterflurhydrant, „O“ für Überflurhydrant), falls sie dort erfasst und in der Pipeline verfügbar sind. Die Symbole sind Orientierungshilfen und können fehlen oder veraltet sein. OpenStreetMap und die OpenFireMap-Pipeline erhalten beim Laden der Karte die IP-Adresse und den abgefragten Kartenausschnitt; das Foto wird dafür nicht übertragen.
 
 ## Meldungen von außen
 

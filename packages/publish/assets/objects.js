@@ -58,6 +58,14 @@ function pointOf(geometry) {
  * @returns {Promise<Array<[number, number]>>} Punkte [Breite, Länge] im Suchfeld
  */
 export async function loadObjects(bbox, tag) {
+  return (await loadObjectsWithTags(bbox, tag)).map(({ lat, lon }) => [lat, lon]);
+}
+
+/**
+ * Wie loadObjects, aber mit den OSM-Merkmalen (z. B. fire_hydrant:type), um das passende Kartensymbol zu wählen.
+ * @returns {Promise<Array<{ lat: number, lon: number, tags: Record<string, unknown> }>>}
+ */
+export async function loadObjectsWithTags(bbox, tag) {
   const [south, west, north, east] = bbox;
   const pm = await open();
   const header = await pm.getHeader();
@@ -77,7 +85,7 @@ export async function loadObjects(bbox, tag) {
           const f = layer.feature(i);
           if (f.properties?.[tag[0]] !== tag[1]) continue;
           const p = pointOf(f.toGeoJSON(x, y, z).geometry);
-          if (p && p[0] >= south && p[0] <= north && p[1] >= west && p[1] <= east) found.push(p);
+          if (p && p[0] >= south && p[0] <= north && p[1] >= west && p[1] <= east) found.push({ lat: p[0], lon: p[1], tags: f.properties });
         }
       }
     }
