@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { deleteBranchName, deletePhotos, listPhotos, MERGE_RETRY_DELAYS_MS, moveBranchName, movePhoto, photoBytes, photosFromTree, withdrawPhotos } from '../packages/redact/manage.js';
+import { changePhotoKind, deleteBranchName, deletePhotos, listPhotos, MERGE_RETRY_DELAYS_MS, moveBranchName, movePhoto, photoBytes, photosFromTree, withdrawPhotos } from '../packages/redact/manage.js';
 import { readJpegMetadata } from '../packages/core/jpeg-exif.js';
 import { gpsJpeg } from './helpers.js';
 
@@ -13,7 +13,7 @@ const P1 = 'photos/suction_point/suction_point-2026-12-06-2a734155.jpg';
 const P2 = 'photos/fire_hydrant/fire_hydrant-2026-12-07-11112222.jpg';
 const PR = (number, ref, fullName = REPO) => ({ number, state: 'open', html_url: `https://github.com/${REPO}/pull/${number}`, head: { ref, repo: { full_name: fullName } } });
 
-function fakeGitHub({ files = [`photos/fire_hydrant/${H}`, `photos/fire_station/${S}`], patch = [200], prs = [], prFiles = {}, removed = {}, merge = [[200, { merged: true }]], pullStatus = 201 } = {}) {
+function fakeGitHub({ files = [`photos/fire_hydrant/${H}`, `photos/fire_station/${S}`], patch = [200], prs = [], prFiles = {}, removed = {}, renamed = {}, merge = [[200, { merged: true }]], pullStatus = 201 } = {}) {
   const calls = [];
   const fetch = async (url, init = {}) => {
     const method = init.method ?? 'GET';
@@ -28,7 +28,8 @@ function fakeGitHub({ files = [`photos/fire_hydrant/${H}`, `photos/fire_station/
     if (method === 'GET' && pf) {
       return reply(200, [
         ...(prFiles[pf[1]] ?? []).map((f) => ({ filename: f, status: 'added', sha: 'e'.repeat(40) })),
-        ...(removed[pf[1]] ?? []).map((f) => ({ filename: f, status: 'removed', sha: 'f'.repeat(40) }))
+        ...(removed[pf[1]] ?? []).map((f) => ({ filename: f, status: 'removed', sha: 'f'.repeat(40) })),
+        ...(renamed[pf[1]] ?? []).map(([from, to]) => ({ filename: to, previous_filename: from, status: 'renamed', sha: 'f'.repeat(40) }))
       ]);
     }
     if (method === 'POST' && path === '/git/refs') return reply(201, { ref: body.ref });
@@ -315,5 +316,64 @@ describe('movePhoto (Position korrigieren)', () => {
 
   it('Zweigname beginnt mit position/', () => {
     expect(moveBranchName(new Date('2026-12-11T15:00:00Z'), () => 0)).toBe('position/20261211-150000-0000');
+  });
+});
+
+describe('offene Korrekturen, wie GitHub sie wirklich meldet (renamed statt removed)', () => {
+  const path = `photos/fire_hydrant/${H}`;
+  const open = (ref) => ({ prs: [PR(30, ref)], renamed: { 30: [[path, 'photos/fire_hydrant/fire_hydrant-2026-12-06-99999999.jpg']] } });
+
+  it('Liste zeigt Positions- und Artänderung am alten Pfad, die neue Datei nicht zusätzlich', async () => {
+    for (const [ref, key] of [['position/x', 'movePending'], ['art/x', 'kindPending']]) {
+      const { photos } = await listPhotos({ token: TOKEN, repo: REPO, fetch: fakeGitHub(open(ref)) });
+      expect(photos).toHaveLength(2);
+      expect(photos.find((p) => p.path === path)[key]).toMatchObject({ pr: 30 });
+    }
+  });
+  it('lässt keine zweite Korrektur zu (fotos-quelle #41 und #42 hinterließen sonst zwei Kopien)', async () => {
+    for (const ref of ['position/x', 'art/x']) {
+      const o = { token: TOKEN, repo: REPO, path };
+      for (const run of [(fetch) => movePhoto({ ...o, lat: 49.43, lon: 11.04, fetch }), (fetch) => changePhotoKind({ ...o, kind: 'fire_station', fetch })]) {
+        const fetch = fakeGitHub(open(ref));
+        await expect(run(fetch)).rejects.toThrow(/wartet schon.*#30/);
+        expect(fetch.calls.some((c) => c.method === 'POST')).toBe(false);
+      }
+    }
+  });
+});
+
+describe('changePhotoKind (Art ändern)', () => {
+  const path = `photos/fire_hydrant/${H}`;
+  const newPath = 'photos/fire_station/fire_station-2026-12-06-0b7defc0.jpg';
+  const run = (fetch, extra = {}) => changePhotoKind({ token: TOKEN, repo: REPO, path, kind: 'fire_station', fetch, now: new Date('2026-12-22T15:00:00Z'), ...extra });
+  const post = (fetch, p) => fetch.calls.find((c) => c.method === 'POST' && c.path === p)?.body;
+
+  it('veröffentlicht: gleicher Dateiinhalt unter neuem Pfad, Pull Request ohne Merge', async () => {
+    const fetch = fakeGitHub();
+    const r = await run(fetch);
+    expect(r).toEqual({ pr: 21, prUrl: `https://github.com/${REPO}/pull/21`, oldPath: path, newPath, pending: false });
+    expect(post(fetch, '/git/trees').tree).toEqual([
+      { path, mode: '100644', type: 'blob', sha: null },
+      { path: newPath, mode: '100644', type: 'blob', sha: '4'.repeat(40) }
+    ]);
+    expect(post(fetch, '/git/refs').ref).toMatch(/^refs\/heads\/art\/20261222-150000-[0-9a-f]{4}$/);
+    expect(post(fetch, '/pulls')).toMatchObject({ base: 'main', title: 'Art ändern: 1 Foto (Hydrant → Feuerwache)' });
+    expect(fetch.calls.some((c) => c.method === 'PUT' || c.method === 'PATCH')).toBe(false);
+  });
+  it('eingereicht: Commit auf dem Zweig des offenen Pull Requests, kein neuer; bei 422 einmal neu aufgesetzt', async () => {
+    const fetch = fakeGitHub({ prs: [PR(11, 'foto/a')], patch: [422, 200] });
+    const r = await run(fetch, { pr: 11 });
+    expect(r).toMatchObject({ pr: 11, newPath, pending: true });
+    const patches = fetch.calls.filter((c) => c.method === 'PATCH');
+    expect(patches.map((c) => [c.path, c.body.force])).toEqual(Array(2).fill(['/git/refs/heads/foto%2Fa', false]));
+    expect(post(fetch, '/pulls')).toBeUndefined();
+  });
+  it('lehnt gleiche oder unbekannte Art, fehlendes Foto, vorhandenes Ziel und geschlossene oder fremde Pull Requests ab', async () => {
+    await expect(run(fakeGitHub(), { kind: 'fire_hydrant' })).rejects.toThrow(/schon/);
+    await expect(run(fakeGitHub(), { kind: 'auto' })).rejects.toThrow(/Ungültige Art/);
+    await expect(run(fakeGitHub({ files: [] }))).rejects.toThrow(/nicht \(mehr\)/);
+    await expect(run(fakeGitHub({ files: [path, newPath] }))).rejects.toThrow(/unter der neuen Art schon/);
+    await expect(run(fakeGitHub(), { pr: 11 })).rejects.toThrow(/nicht mehr offen/);
+    await expect(run(fakeGitHub({ prs: [PR(11, 'x', 'someone/fork')] }), { pr: 11 })).rejects.toThrow(/nicht aus dem Quell-Repo/);
   });
 });

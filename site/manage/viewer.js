@@ -63,10 +63,13 @@ function el(tag, props = {}, ...children) {
  * @param {(p:object)=>boolean} o.canMove  darf die Position korrigiert werden?
  * @param {(p:object, meta:{lat:number,lon:number})=>{tag:[string,string], bbox:number[]}|null} o.objects  Suchfeld für die roten Punkte
  * @param {(p:object, pos:{lat:number,lon:number})=>Promise<{pr:number, prUrl:string}>} o.onSave
+ * @param {(p:object)=>boolean} o.canChangeKind  darf die Art geändert werden?
+ * @param {Array<[string,string]>} o.kinds  alle Arten [Wert, Beschriftung]
+ * @param {(p:object, kind:string)=>Promise<{pr:number, prUrl:string, pending:boolean}>} o.onKind
  * @param {boolean} [o.edit]  gleich mit dem Fadenkreuz starten
  * @param {{lat:number,lon:number}|null} [o.target]  schon gewählte neue Position (aus der Fotoseite)
  */
-export async function openViewer({ items, index, info, title, mapLink, canMove, objects, onSave, edit = false, target = null }) {
+export async function openViewer({ items, index, info, title, mapLink, canMove, canChangeKind, kinds, objects, onSave, onKind, edit = false, target = null }) {
   // --- Gerüst --------------------------------------------------------------------
   const heading = el('h2');
   const prev = el('button', { type: 'button', className: 'secondary', textContent: '‹ Vorheriges' });
@@ -96,7 +99,7 @@ export async function openViewer({ items, index, info, title, mapLink, canMove, 
   let L = null;
   let map = null;
   let layers = []; // alles auf der Karte außer den Kacheln
-  let mode = null; // { cross, start } während der Korrektur
+  let mode = null; // { data, … } während Position oder Art geändert wird
   let current = -1;
   let token = 0; // verhindert, dass ein langsam geladenes Foto ein neueres überschreibt
   let saving = false; // während des Speicherns: nicht blättern und nicht schließen (sonst landet die Antwort beim falschen Foto)
@@ -117,8 +120,15 @@ export async function openViewer({ items, index, info, title, mapLink, canMove, 
     mode = null;
     clearLayers();
     bar.replaceChildren();
+    const kindButton = [];
+    if (canChangeKind(p)) {
+      const b = el('button', { type: 'button', className: 'secondary', textContent: 'Art ändern' });
+      b.addEventListener('click', () => showKind(p, data));
+      kindButton.push(b);
+    }
     if (!meta) {
       legend.textContent = 'Dieses Foto hat keine Position.';
+      bar.append(...kindButton);
       return;
     }
     add(L.circleMarker([meta.lat, meta.lon], { radius: 7, color: '#fff', weight: 3, fillColor: '#2563eb', fillOpacity: 1 }));
@@ -135,6 +145,55 @@ export async function openViewer({ items, index, info, title, mapLink, canMove, 
       const fix = el('button', { type: 'button', textContent: 'Position korrigieren' });
       fix.addEventListener('click', () => showEdit(p, data, null));
       bar.append(fix);
+    }
+    bar.append(...kindButton);
+  }
+
+  // --- Art ändern: Auswahl der Arten, Speichern -----------------------------------
+  function showKind(p, data) {
+    mode = { data };
+    msg.textContent = '';
+    msg.className = 'status';
+    const select = el('select', {}, ...kinds.map(([value, text]) => el('option', { value, textContent: text, selected: value === p.kind })));
+    const save = el('button', { type: 'button', textContent: 'Art speichern', disabled: true });
+    const cancel = el('button', { type: 'button', className: 'secondary', textContent: 'Abbrechen' });
+    select.addEventListener('change', () => (save.disabled = select.value === p.kind));
+    cancel.addEventListener('click', () => showNormal(p, data));
+    save.addEventListener('click', () =>
+      runSave(p, data, [select, save, cancel], () => onKind(p, select.value), (r) => {
+        heading.textContent = title(p);
+        const link = el('a', { href: r.prUrl, target: '_blank', rel: 'noopener noreferrer', textContent: `Pull Request #${r.pr}` });
+        return r.pending
+          ? ['Neue Art gespeichert, das Foto wartet weiter in ', link, ' auf Freigabe.']
+          : ['Neue Art gespeichert als ', link, '. Sie gilt, sobald eine zweite Person freigibt und die Veröffentlichung gelaufen ist.'];
+      })
+    );
+    bar.replaceChildren(el('label', { className: 'kind-choice' }, 'Das Foto zeigt: ', select), el('div', { className: 'row' }, save, cancel));
+    select.focus();
+  }
+
+  /** Speichern mit Sperre: solange nicht blättern oder schließen; danach normale Ansicht mit Meldung, bei Fehler bleibt die Eingabe. */
+  async function runSave(p, data, controls, action, message) {
+    controls.forEach((x) => (x.disabled = true));
+    saving = true;
+    prev.disabled = next.disabled = close.disabled = true;
+    msg.className = 'status loading';
+    msg.textContent = 'Speichere …';
+    try {
+      const r = await action();
+      if (!dialog.isConnected || items[current] !== p) return; // sollte wegen der Sperre nicht vorkommen
+      showNormal(p, data);
+      msg.className = 'status ok';
+      msg.replaceChildren(...message(r));
+    } catch (e) {
+      msg.className = 'status warn';
+      msg.textContent = e.message || 'Speichern fehlgeschlagen.';
+      controls.forEach((x) => (x.disabled = false));
+    } finally {
+      saving = false;
+      prev.disabled = current === 0;
+      next.disabled = current === items.length - 1;
+      close.disabled = false;
     }
   }
 
@@ -202,33 +261,13 @@ export async function openViewer({ items, index, info, title, mapLink, canMove, 
     else map.setView(start, Math.max(map.getZoom(), 19));
 
     cancel.addEventListener('click', () => showNormal(p, data));
-    save.addEventListener('click', async () => {
+    save.addEventListener('click', () => {
       const ll = cross.getLatLng();
-      save.disabled = cancel.disabled = true;
-      saving = true;
-      prev.disabled = next.disabled = close.disabled = true;
-      msg.className = 'status loading';
-      msg.textContent = 'Speichere …';
-      try {
-        const r = await onSave(p, { lat: ll.lat, lon: ll.lng });
-        if (!dialog.isConnected || items[current] !== p) return; // sollte wegen der Sperre nicht vorkommen
-        showNormal(p, data);
-        msg.className = 'status ok';
-        msg.replaceChildren(
-          'Neue Position gespeichert als ',
-          el('a', { href: r.prUrl, target: '_blank', rel: 'noopener noreferrer', textContent: `Pull Request #${r.pr}` }),
-          '. Sie gilt, sobald eine zweite Person freigibt und die Veröffentlichung gelaufen ist.'
-        );
-      } catch (e) {
-        msg.className = 'status warn';
-        msg.textContent = e.message || 'Speichern fehlgeschlagen.';
-        save.disabled = cancel.disabled = false;
-      } finally {
-        saving = false;
-        prev.disabled = current === 0;
-        next.disabled = current === items.length - 1;
-        close.disabled = false;
-      }
+      runSave(p, data, [save, cancel], () => onSave(p, { lat: ll.lat, lon: ll.lng }), (r) => [
+        'Neue Position gespeichert als ',
+        el('a', { href: r.prUrl, target: '_blank', rel: 'noopener noreferrer', textContent: `Pull Request #${r.pr}` }),
+        '. Sie gilt, sobald eine zweite Person freigibt und die Veröffentlichung gelaufen ist.'
+      ]);
     });
   }
 

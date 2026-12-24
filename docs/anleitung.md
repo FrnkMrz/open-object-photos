@@ -241,6 +241,16 @@ Punkt übernimmt die Seite nicht. Die roten Punkte setzen voraus, dass die Pipel
 
 Die Datei bekommt dabei einen neuen Namen und eine neue Kennung (beides hängt am Inhalt). Alte Links auf das Foto laufen darum ins Leere.
 
+## Art eines Fotos ändern
+
+Ist ein Foto falsch zugeordnet (z. B. als Hydrant statt als Feuerwache):
+
+1. Auf der Seite **„Meine Fotos“** aufs Foto tippen und in der Großansicht **„Art ändern“** wählen.
+2. Die richtige Art auswählen, **„Art speichern“**.
+3. Bei einem **veröffentlichten** Foto entsteht ein Pull Request (Zweig `art/…`), der wie eine Positionskorrektur auf Freigabe wartet. Ein **eingereichtes** Foto wird direkt in seinem offenen Pull Request geändert; war der schon freigegeben, braucht er die Freigabe erneut.
+
+Bild, Position und Datum bleiben gleich, nur Ordner und Dateiname ändern sich. Solange für ein Foto eine Änderung oder Löschung wartet, nimmt die Seite keine zweite an.
+
 ## Doppelte Fotos
 
 Wird dasselbe Foto zweimal eingereicht (z. B. einmal einzeln und einmal in einer Sammlung), erkennt das der Lauf
