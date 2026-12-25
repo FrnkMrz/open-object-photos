@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { firstPath, groupByDate, groupByPlace, groupBySameObject, locate, placeLabel } from '../packages/redact/grouping.js';
+import { firstPath, groupByDate, groupByPlace, groupBySameObject, locate, placeLabel, placeChoices } from '../packages/redact/grouping.js';
 
 let n = 0;
 const photo = (o) => ({ path: `photos/${o.kind ?? 'fire_hydrant'}/p${++n}.jpg`, kind: 'fire_hydrant', state: 'published', sha: `sha${n}`, date: '2026-12-07', ...o });
@@ -83,5 +83,28 @@ describe('locate / placeLabel', () => {
     expect(locate(photo({}), places)).toBeNull();
     expect(placeLabel({ municipality: 'Nürnberg' })).toBe('Nürnberg');
     expect(placeLabel(null)).toBe('');
+  });
+});
+
+describe('placeChoices (Auswahl für „Ort ändern“)', () => {
+  it('je Gemeinde alle vorhandenen Ortsteile einmal, „ohne Ortsteil“ zuerst', () => {
+    const muni = { cc: 'de', municipality: 'Schnaittach' };
+    const cells = { '1/1': { ...muni, locality: 'Lohmühle' }, '1/2': { ...muni, locality: 'Hedersdorf' }, '1/3': { ...muni, locality: 'Hedersdorf' }, '1/4': { cc: 'de', municipality: 'Lauf' }, '1/5': { locality: 'x' } };
+    const r = placeChoices({ cells });
+    expect(r.map((g) => [g.label, g.options.map((o) => o.label)])).toEqual([
+      ['Lauf', ['Lauf (ohne Ortsteil)']],
+      ['Schnaittach', ['Schnaittach (ohne Ortsteil)', 'Hedersdorf', 'Lohmühle']]
+    ]);
+    expect(r[1].options[0].place).toEqual(muni);
+    expect(r[1].options[1].place).toEqual({ ...muni, locality: 'Hedersdorf' });
+    expect(placeChoices(null)).toEqual([]);
+  });
+  it('hält gleichnamige Gemeinden verschiedener Bundesländer auseinander', () => {
+    const by = { cc: 'de', country: 'Deutschland', region: 'Bayern', municipality: 'Neustadt' };
+    const he = { ...by, region: 'Hessen' };
+    const r = placeChoices({ cells: { '1/1': { ...by, locality: 'Dorf' }, '1/2': { ...he, locality: 'Dorf' } } });
+    expect(r.map((g) => g.label)).toEqual(['Neustadt, Bayern, Deutschland', 'Neustadt, Hessen, Deutschland']);
+    expect(r.map((g) => g.options.map((o) => o.place))).toEqual([[by, { ...by, locality: 'Dorf' }], [he, { ...he, locality: 'Dorf' }]]);
+    expect(new Set(r.flatMap((g) => g.options.map((o) => o.value))).size).toBe(4);
   });
 });

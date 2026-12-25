@@ -17,7 +17,7 @@
   padding: 0.6rem 1rem; background: Canvas; border-top: 1px solid #8886; box-shadow: 0 -2px 8px #0002;
 }
 .delbar[hidden] { display: none; }
-.delbar-actions { display: flex; gap: 0.5rem; }
+.delbar-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; }
 body.has-delbar main { padding-bottom: 6rem; }
 .card.pending .thumb { outline: 2px dashed #b45309; outline-offset: 2px; }
 .badge { display: block; font-size: 0.78rem; color: #b45309; }
@@ -57,7 +57,11 @@ body.has-delbar main { padding-bottom: 6rem; }
 .viewer-bar .hint { margin: 0.25rem 0; flex-basis: 100%; }
 .viewer-bar .row { margin: 0; }
 .kind-choice { flex-basis: 100%; }
-.kind-choice select { font: inherit; padding: 0.4rem; }
+.kind-choice select { font: inherit; padding: 0.4rem; max-width: 100%; }
+.place-form { flex-basis: 100%; }
+.place-dialog { width: min(30rem, 92vw); border: 1px solid #8886; border-radius: 0.5rem; padding: 1rem; }
+.place-dialog::backdrop { background: #0f172acc; }
+.place-dialog h2 { margin: 0 0 0.75rem; font-size: 1.1rem; }
 .dot { display: inline-block; width: 0.7rem; height: 0.7rem; border-radius: 50%; border: 2px solid #fff; box-shadow: 0 0 0 1px #0004; vertical-align: -0.1em; }
 .dot-cam { background: #2563eb; }
 .dot-obj { background: #dc2626; }

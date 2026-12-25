@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { changePhotoKind, deleteBranchName, deletePhotos, listPhotos, MERGE_RETRY_DELAYS_MS, moveBranchName, movePhoto, photoBytes, photosFromTree, withdrawPhotos } from '../packages/redact/manage.js';
+import { changePhotoKind, changePlace, deleteBranchName, deletePhotos, listPhotos, loadPlaceOverrides, MERGE_RETRY_DELAYS_MS, moveBranchName, movePhoto, photoBytes, photosFromTree, withdrawPhotos } from '../packages/redact/manage.js';
 import { readJpegMetadata } from '../packages/core/jpeg-exif.js';
+import { formatOverrides, parseOverrides } from '../packages/core/place-overrides.js';
 import { gpsJpeg } from './helpers.js';
 
 const TOKEN = 'github_pat_' + 'A'.repeat(40);
@@ -13,7 +14,7 @@ const P1 = 'photos/suction_point/suction_point-2026-12-06-2a734155.jpg';
 const P2 = 'photos/fire_hydrant/fire_hydrant-2026-12-07-11112222.jpg';
 const PR = (number, ref, fullName = REPO) => ({ number, state: 'open', html_url: `https://github.com/${REPO}/pull/${number}`, head: { ref, repo: { full_name: fullName } } });
 
-function fakeGitHub({ files = [`photos/fire_hydrant/${H}`, `photos/fire_station/${S}`], patch = [200], prs = [], prFiles = {}, removed = {}, renamed = {}, merge = [[200, { merged: true }]], pullStatus = 201 } = {}) {
+function fakeGitHub({ files = [`photos/fire_hydrant/${H}`, `photos/fire_station/${S}`], patch = [200], prs = [], prFiles = {}, removed = {}, renamed = {}, merge = [[200, { merged: true }]], pullStatus = 201, blob = new Uint8Array([0xff, 0xd8]) } = {}) {
   const calls = [];
   const fetch = async (url, init = {}) => {
     const method = init.method ?? 'GET';
@@ -54,7 +55,7 @@ function fakeGitHub({ files = [`photos/fire_hydrant/${H}`, `photos/fire_station/
         ]
       });
     }
-    if (method === 'GET' && path.startsWith('/git/blobs/')) return reply(200, new Uint8Array([0xff, 0xd8]).buffer);
+    if (method === 'GET' && path.startsWith('/git/blobs/')) return reply(200, (typeof blob === 'function' ? blob() : blob).slice().buffer);
     if (method === 'POST' && path === '/git/trees') return reply(201, { sha: 'n'.repeat(40) });
     if (method === 'POST' && path === '/git/commits') return reply(201, { sha: 'c'.repeat(40) });
     if (method === 'PATCH' && path.startsWith('/git/refs/heads/')) {
@@ -375,5 +376,70 @@ describe('changePhotoKind (Art ändern)', () => {
     await expect(run(fakeGitHub({ files: [path, newPath] }))).rejects.toThrow(/unter der neuen Art schon/);
     await expect(run(fakeGitHub(), { pr: 11 })).rejects.toThrow(/nicht mehr offen/);
     await expect(run(fakeGitHub({ prs: [PR(11, 'x', 'someone/fork')] }), { pr: 11 })).rejects.toThrow(/nicht aus dem Quell-Repo/);
+  });
+});
+
+describe('changePlace (Ort ändern)', () => {
+  const place = { cc: 'de', country: 'Deutschland', municipality: 'Schnaittach', locality: 'Hedersdorf' };
+  const old = { '1/2': { municipality: 'Lauf' } };
+  const bytes = (cells) => new TextEncoder().encode(formatOverrides(cells));
+  const run = (fetch, extra = {}) => changePlace({ token: TOKEN, repo: REPO, cells: ['139329/89403', '139330/89403'], place, fetch, now: new Date('2026-12-25T15:00:00Z'), ...extra });
+  const trees = (fetch) => fetch.calls.filter((c) => c.method === 'POST' && c.path === '/git/trees').map((c) => c.body.tree);
+  const both = { '139329/89403': place, '139330/89403': place };
+
+  it('legt orte.json in einem Pull Request an, ohne Merge und ohne Fotos anzufassen', async () => {
+    const fetch = fakeGitHub();
+    expect(await run(fetch)).toEqual({ pr: 21, prUrl: `https://github.com/${REPO}/pull/21` });
+    const [tree] = trees(fetch);
+    expect(tree.map((t) => t.path)).toEqual(['orte.json']);
+    expect(parseOverrides(tree[0].content)).toEqual(both);
+    expect(fetch.calls.find((c) => c.path === '/git/refs').body.ref).toMatch(/^refs\/heads\/ort\/20261225-150000-/);
+    expect(fetch.calls.some((c) => c.method === 'PUT' || c.method === 'PATCH')).toBe(false);
+  });
+  it('behält vorhandene Einträge und lehnt eine Änderung ohne Wirkung ab', async () => {
+    const files = ['orte.json'];
+    const fetch = fakeGitHub({ files, blob: bytes(old) });
+    await run(fetch);
+    expect(parseOverrides(trees(fetch)[0][0].content)).toEqual({ ...old, ...both });
+    await expect(run(fakeGitHub({ files, blob: bytes(both) }))).rejects.toThrow(/schon eingetragen/);
+  });
+  it('offener Orts-Pull-Request: Commit dort, kein zweiter; bei 422 einmal neu aufgesetzt', async () => {
+    const fetch = fakeGitHub({ prs: [PR(8, 'ort/x', 'someone/fork'), PR(9, 'ort/a')], files: ['orte.json'], blob: bytes(old), patch: [422, 200] });
+    expect(await run(fetch)).toMatchObject({ pr: 9 });
+    expect(fetch.calls.filter((c) => c.method === 'PATCH').map((c) => [c.path, c.body.force])).toEqual(Array(2).fill(['/git/refs/heads/ort%2Fa', false]));
+    expect(fetch.calls.some((c) => c.method === 'POST' && c.path === '/pulls')).toBe(false);
+  });
+  it('unklarer Ausgang beim Anlegen: vorhandenen Pull Request übernehmen, sonst den Zweig stehen lassen', async () => {
+    for (const made of [true, false]) {
+      const prs = [];
+      const base = fakeGitHub({ prs });
+      const fetch = async (url, init) => {
+        if (init?.method !== 'POST' || !url.endsWith('/pulls')) return base(url, init);
+        if (made) prs.push(PR(33, JSON.parse(init.body).head));
+        throw new TypeError('Verbindung weg');
+      };
+      if (made) expect(await run(fetch)).toEqual({ pr: 33, prUrl: `https://github.com/${REPO}/pull/33` });
+      else await expect(run(fetch)).rejects.toThrow(/unklar/);
+      expect(base.calls.some((c) => c.method === 'DELETE')).toBe(false);
+    }
+  });
+  it('klare Ablehnung: Zweig wird aufgeräumt', async () => {
+    const fetch = fakeGitHub({ pullStatus: 422 });
+    await expect(run(fetch)).rejects.toThrow(/422/);
+    expect(fetch.calls.at(-1)).toMatchObject({ method: 'DELETE', path: expect.stringContaining('ort%2F') });
+  });
+  it('überschreibt keine kaputte Datei und prüft die Eingaben', async () => {
+    const broken = fakeGitHub({ files: ['orte.json'], blob: new TextEncoder().encode('{') });
+    await expect(run(broken)).rejects.toThrow(/kein gültiges JSON/);
+    expect(broken.calls.some((c) => c.method === 'POST')).toBe(false);
+    await expect(run(fakeGitHub(), { cells: [] })).rejects.toThrow(/Keine Fotos/);
+    await expect(run(fakeGitHub(), { cells: ['../x'] })).rejects.toThrow(/Keine Fotos/);
+    await expect(run(fakeGitHub(), { place: { locality: 'x' } })).rejects.toThrow(/Ort auswählen/);
+  });
+  it('loadPlaceOverrides trennt gültige von wartenden Orten', async () => {
+    expect(await loadPlaceOverrides({ token: TOKEN, repo: REPO, fetch: fakeGitHub() })).toEqual({ cells: {}, pending: null });
+    const blobs = [bytes(old), bytes({ ...old, ...both })];
+    const fetch = fakeGitHub({ prs: [PR(9, 'ort/a')], files: ['orte.json'], blob: () => blobs.shift() });
+    expect(await loadPlaceOverrides({ token: TOKEN, repo: REPO, fetch })).toEqual({ cells: old, pending: { pr: 9, prUrl: `https://github.com/${REPO}/pull/9`, cells: both } });
   });
 });

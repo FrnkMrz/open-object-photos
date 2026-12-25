@@ -251,6 +251,18 @@ Ist ein Foto falsch zugeordnet (z. B. als Hydrant statt als Feuerwache):
 
 Bild, Position und Datum bleiben gleich, nur Ordner und Dateiname ändern sich. Solange für ein Foto eine Änderung oder Löschung wartet, nimmt die Seite keine zweite an.
 
+## Ort eines Fotos ändern
+
+Unter welchem Ort ein Foto steht, bestimmt OpenStreetMap automatisch, je Feld von rund 100 m. Am Ortsrand kann das ein Weiler sein, zu dem das Foto nicht gehört. So änderst du es:
+
+1. Auf der Seite **„Meine Fotos“** unter „Ordnen“ **„Nach Ort“** wählen, die Fotos ankreuzen (oder „Alle auswählen“ an der Gruppe) und unten **„Ort ändern“**. Für ein einzelnes Foto geht das auch in der Großansicht.
+2. Den richtigen Ort aus der Liste wählen, **„Ort speichern“**. Zur Wahl stehen die Orte, die schon vorkommen, und je Gemeinde „ohne Ortsteil“. Eintippen ist nicht möglich.
+3. Es entsteht ein Pull Request (Zweig `ort/…`), der nur die Datei `orte.json` ändert. Weitere Ortsänderungen kommen in denselben Pull Request, solange er offen ist.
+
+Nach dem Mergen zeigt „Meine Fotos“ den neuen Ort nach dem Neuladen, die öffentliche Galerie nach der nächsten Veröffentlichung. Dafür muss die Werkzeug-Version (`ref`) in `check.yml` und `publish.yml` des Quell-Repos `orte.json` schon kennen.
+
+Der Ort gilt für die Stelle, nicht für die einzelne Datei: also für alle Fotos im selben Feld, auch für künftige. Position und Bild bleiben gleich. Eingereichte Fotos bekommen ihren Ort erst mit der Veröffentlichung.
+
 ## Doppelte Fotos
 
 Wird dasselbe Foto zweimal eingereicht (z. B. einmal einzeln und einmal in einer Sammlung), erkennt das der Lauf

@@ -1,14 +1,15 @@
 // Seite „Meine Fotos“: Fotos im Quell-Repo ansehen und löschen.
 // Netzabrufe nur zu api.github.com mit dem Token, den die Seite „Foto bearbeiten“ für diesen Tab oder dauerhaft gespeichert hat.
 // Fotos werden nur für die Vorschau geladen und bleiben im Browser.
-// Ortsnamen kommen aus places.json im öffentlichen Verzeichnis (raw.githubusercontent.com, ohne Token).
+// Ortsnamen kommen aus places.json im öffentlichen Verzeichnis (raw.githubusercontent.com, ohne Token); von Hand gewählte
+// Orte (orte.json im Quell-Repo) gehen vor.
 import { REPO_KEY, TOKEN_KEY, readLogin } from '../access-storage.js';
 import { boxAround, KIND_LABELS_DE, KINDS, OSM_TAGS, parseMoveTarget, parseRepo } from '../packages/redact/core.js';
 import { parseToken } from '../packages/redact/github.js';
-import { changePhotoKind, deletePhotos, listPhotos, movePhoto, photoBytes, withdrawPhotos } from '../packages/redact/manage.js';
+import { changePhotoKind, changePlace, deletePhotos, listPhotos, loadPlaceOverrides, movePhoto, photoBytes, withdrawPhotos } from '../packages/redact/manage.js';
 import { readJpegMetadata } from '../packages/core/jpeg-exif.js';
 import { openViewer } from './viewer.js';
-import { firstPath, groupByDate, groupByPlace, groupBySameObject } from '../packages/redact/grouping.js';
+import { firstPath, groupByDate, groupByPlace, groupBySameObject, locate, placeChoices, placeLabel } from '../packages/redact/grouping.js';
 
 const $ = (id) => document.getElementById(id);
 const VIEW_KEY = 'oop-manage-view';
@@ -39,6 +40,7 @@ const state = {
   filter: 'all',
   view: VIEWS.some(([v]) => v === read(VIEW_KEY)) ? read(VIEW_KEY) : 'date',
   places: null, // null: lädt noch, false: nicht verfügbar
+  placePending: null, // offener Pull Request mit Ortsänderungen { pr, prUrl, cells }
   open: null, // geöffnete Gruppen (ids); null bis zum ersten Zeichnen
   selected: new Set(),
   busy: false,
@@ -98,6 +100,57 @@ function mapLinkOf(meta, id, kind) {
 const canMove = (p) => p.state === 'published' && !p.deletePending && !p.movePending && !p.kindPending;
 // Die Art lässt sich auch bei eingereichten Fotos ändern (im offenen Pull Request)
 const canChangeKind = (p) => p.state === 'pending' || canMove(p);
+// Den Ort gibt es erst nach der Veröffentlichung (places.json); er hängt an der Stelle, nicht an der Datei
+const cellOfPhoto = (p) => locate(p, state.places || null)?.cell ?? null;
+const canChangePlace = (p) => Boolean(cellOfPhoto(p)) && placeChoices(state.places || null).length > 0;
+
+/** Auswahlfeld mit den vorhandenen Orten für ein oder mehrere Fotos (Großansicht und Auswahl in der Liste). */
+function placeForm(photos) {
+  const groups = placeChoices(state.places || null);
+  const byValue = new Map(groups.flatMap((g) => g.options.map((o) => [o.value, o.place])));
+  const select = document.createElement('select');
+  select.append(
+    new Option('Bitte wählen …', ''),
+    ...groups.map((g) => {
+      const og = Object.assign(document.createElement('optgroup'), { label: g.label });
+      og.append(...g.options.map((o) => new Option(o.label, o.value)));
+      return og;
+    })
+  );
+  const label = Object.assign(document.createElement('label'), { className: 'kind-choice' });
+  label.append('Neuer Ort: ', select);
+  const hint = Object.assign(document.createElement('p'), { className: 'hint' });
+  const cells = new Set(photos.map(cellOfPhoto).filter(Boolean));
+  const chosen = new Set(photos.map((p) => p.path));
+  const others = state.photos.filter((p) => !chosen.has(p.path) && cells.has(cellOfPhoto(p))).length;
+  const now = [...new Set(photos.map((p) => placeLabel(locate(p, state.places || null)?.place) || 'unbekannt'))];
+  hint.textContent =
+    `Bisher: ${now.join(', ')}. Der Ort gilt für die Stelle (Feld von rund 100 m), auch für neue Fotos dort.` +
+    (others ? ` Betrifft auch ${others === 1 ? '1 weiteres Foto' : `${others} weitere Fotos`} an derselben Stelle.` : '');
+  const element = document.createElement('div');
+  element.className = 'place-form';
+  element.append(label, hint);
+  return { element, controls: [select], place: () => byValue.get(select.value) ?? null, onChange: (f) => select.addEventListener('change', f) };
+}
+
+/** Speichert den Ort für die Stellen der Fotos und merkt sich den wartenden Pull Request für die Hinweise in der Liste. */
+async function savePlace(photos, place) {
+  const cells = [...new Set(photos.map(cellOfPhoto).filter(Boolean))];
+  const r = await changePlace({ token, repo, cells, place });
+  const same = state.placePending?.pr === r.pr ? state.placePending.cells : {};
+  state.placePending = { ...r, cells: { ...same, ...Object.fromEntries(cells.map((k) => [k, place])) } };
+  for (const p of state.photos) syncPlaceBadge(p);
+  return r;
+}
+
+/** Hinweis „Neuer Ort wartet“ an der Karte passend zum offenen Pull Request setzen oder entfernen. */
+function syncPlaceBadge(p) {
+  const text = state.cards.get(p.path)?.querySelector('.text');
+  if (!text) return;
+  text.querySelector('.badge-place')?.remove();
+  const place = state.placePending?.cells[cellOfPhoto(p)];
+  if (place) addBadge(text, `Neuer Ort ${placeLabel(place)} wartet auf Freigabe · `, state.placePending, 'badge-place');
+}
 
 async function loadPreview(p) {
   const card = state.cards.get(p.path);
@@ -157,6 +210,9 @@ async function showPhoto(p, { edit = false, target = null } = {}) {
       mapLink: (x, d) => mapLinkOf(d.meta, d.id, x.kind),
       canMove,
       canChangeKind,
+      canChangePlace,
+      placeForm: (x) => placeForm([x]),
+      onPlace: (x, place) => savePlace([x], place),
       kinds: KINDS.map((k) => [k, KIND_LABELS_DE[k]]),
       objects: (x, meta) => (OSM_TAGS[x.kind] ? { tag: OSM_TAGS[x.kind], bbox: boxAround(meta.lat, meta.lon) } : null),
       onSave: async (x, pos) => {
@@ -296,8 +352,8 @@ function card(p) {
 }
 
 /** Hinweis mit Link auf den wartenden Pull Request. */
-function addBadge(text, label, { pr, prUrl }) {
-  const badge = Object.assign(document.createElement('span'), { className: 'badge' });
+function addBadge(text, label, { pr, prUrl }, extra = '') {
+  const badge = Object.assign(document.createElement('span'), { className: `badge ${extra}`.trim() });
   badge.append(label, Object.assign(document.createElement('a'), { href: prUrl, target: '_blank', rel: 'noopener noreferrer', textContent: `PR #${pr}` }));
   text.append(badge);
 }
@@ -322,6 +378,7 @@ function cardFor(p) {
     li = card(p);
     state.cards.set(p.path, li);
   }
+  syncPlaceBadge(p);
   if (!state.queued.has(p.path)) observer.observe(li);
   return li;
 }
@@ -411,6 +468,8 @@ function syncPicks() {
   for (const b of $('grid').querySelectorAll('button.pick')) b.syncPick?.();
 }
 
+const chosenPhotos = () => state.photos.filter((p) => state.selected.has(p.path));
+
 function renderDelbar() {
   const n = state.selected.size;
   $('delbar').hidden = n === 0;
@@ -419,6 +478,7 @@ function renderDelbar() {
   $('delete').textContent = `${n === 1 ? 'Foto' : `${n} Fotos`} löschen`;
   $('delete').disabled = state.busy;
   $('select-none').disabled = state.busy;
+  $('change-place').disabled = state.busy || !chosenPhotos().some(canChangePlace);
   syncPicks();
 }
 
@@ -530,6 +590,64 @@ $('select-none').addEventListener('click', () => {
   renderDelbar();
 });
 
+/** Ort für alle ausgewählten Fotos auf einmal ändern. */
+$('change-place').addEventListener('click', () => {
+  const chosen = chosenPhotos();
+  const photos = chosen.filter(canChangePlace);
+  if (state.busy || !photos.length) return;
+  const make = (tag, props) => Object.assign(document.createElement(tag), props);
+  const form = placeForm(photos);
+  const save = make('button', { type: 'button', textContent: 'Ort speichern', disabled: true });
+  const cancel = make('button', { type: 'button', className: 'secondary', textContent: 'Abbrechen' });
+  const msg = make('p', { className: 'status', role: 'status' });
+  const row = make('div', { className: 'row' });
+  row.append(save, cancel);
+  const heading = make('h2', { id: 'place-title', textContent: `Ort von ${photos.length === 1 ? '1 Foto' : `${photos.length} Fotos`} ändern` });
+  const dialog = make('dialog', { className: 'place-dialog' });
+  dialog.setAttribute('aria-labelledby', 'place-title');
+  dialog.append(heading, form.element);
+  const skipped = chosen.length - photos.length;
+  if (skipped) {
+    const who = skipped === 1 ? '1 ausgewähltes Foto bleibt' : `${skipped} ausgewählte Fotos bleiben`;
+    dialog.append(make('p', { className: 'hint', textContent: `${who} unverändert: Den Ort gibt es erst nach der Veröffentlichung.` }));
+  }
+  dialog.append(row, msg);
+  let saving = false;
+  form.onChange(() => (save.disabled = !form.place()));
+  cancel.addEventListener('click', () => dialog.close());
+  dialog.addEventListener('cancel', (e) => saving && e.preventDefault());
+  dialog.addEventListener('close', () => dialog.remove());
+  save.addEventListener('click', async () => {
+    const controls = [...form.controls, save, cancel];
+    controls.forEach((x) => (x.disabled = true));
+    saving = true;
+    msg.className = 'status loading';
+    msg.textContent = 'Speichere …';
+    try {
+      const place = form.place();
+      const r = await savePlace(photos, place);
+      for (const p of photos) setSelected(p.path, false);
+      renderDelbar();
+      dialog.close();
+      status('', 'ok');
+      $('status').append(
+        `Neuer Ort „${placeLabel(place)}“ gespeichert in `,
+        make('a', { href: r.prUrl, target: '_blank', rel: 'noopener noreferrer', textContent: `Pull Request #${r.pr}` }),
+        '. Er gilt, sobald der Pull Request gemergt ist.'
+      );
+      $('status').scrollIntoView({ block: 'center' });
+    } catch (e) {
+      msg.className = 'status warn';
+      msg.textContent = e.message || 'Speichern fehlgeschlagen.';
+      controls.forEach((x) => (x.disabled = false));
+    } finally {
+      saving = false;
+    }
+  });
+  document.body.append(dialog);
+  dialog.showModal();
+});
+
 async function loadPlaces() {
   if (!publicRepo) {
     state.places = false;
@@ -543,7 +661,19 @@ async function loadPlaces() {
   } catch {
     state.places = false;
   }
-  if (state.photos.length && state.view !== 'date') renderGrid();
+  if (state.places) {
+    try {
+      const o = await loadPlaceOverrides({ token, repo });
+      Object.assign(state.places.cells, o.cells); // gilt hier gleich nach dem Mergen, im Verzeichnis nach der Veröffentlichung
+      state.placePending = o.pending;
+    } catch (e) {
+      console.warn('Von Hand gewählte Orte nicht geladen:', e.message);
+    }
+  }
+  if (!state.photos.length) return;
+  if (state.view !== 'date') renderGrid();
+  else state.photos.forEach(syncPlaceBadge);
+  renderDelbar();
 }
 
 $('delete').addEventListener('click', async () => {

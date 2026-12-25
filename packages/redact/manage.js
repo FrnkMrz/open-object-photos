@@ -15,7 +15,8 @@
  * Reine Logik ohne DOM; fetch wird übergeben (testbar).
  */
 import { extractSourceInfo, finalizeJpeg, KIND_LABELS_DE, KINDS, parseRepo, suggestFileName } from './core.js';
-import { isValidLatLon } from '../core/geo.js';
+import { isValidLatLon, parseCellKey } from '../core/geo.js';
+import { cleanPlace, formatOverrides, OVERRIDES_FILE, parseOverrides } from '../core/place-overrides.js';
 import { bytesToBase64, githubApi, parseToken, SubmitError } from './github.js';
 
 const PHOTO_RE = /^photos\/([a-z_]+)\/([A-Za-z0-9_-]+\.jpe?g)$/i;
@@ -195,12 +196,11 @@ export async function deletePhotos({ token, repo, paths, fetch, sleep = (ms) => 
   const ref = await api('POST', '/git/refs', { ref: `refs/heads/${branch}`, sha: commit.data.sha }, 'Lösch-Zweig anlegen');
   if (!ref.ok) throw ref.fail();
 
-  const pull = await api(
-    'POST',
-    '/pulls',
+  const { pr: number, prUrl } = await openPullRequest(
+    { api, get },
     {
       title: deleted.length === 1 ? 'Löschen: 1 Foto' : `Löschen: ${deleted.length} Fotos`,
-      head: branch,
+      branch,
       base,
       body:
         'Löschung über die Seite „Meine Fotos“ von open-object-photos.\n\n' +
@@ -209,11 +209,6 @@ export async function deletePhotos({ token, repo, paths, fetch, sleep = (ms) => 
     },
     'Lösch-Pull-Request anlegen'
   );
-  if (!pull.ok) {
-    await api('DELETE', `/git/refs/heads/${encodeURIComponent(branch)}`, null, 'Lösch-Zweig aufräumen');
-    throw pull.fail();
-  }
-  const { number, html_url: prUrl } = pull.data;
 
   // Sofort mergen, wenn die Regeln es erlauben (gleicher Stand wie angelegt: sha)
   let reason = null;
@@ -356,17 +351,35 @@ async function renameCommit({ apiRetry }, h, { path, newPath, sha }) {
   return commit.data.sha;
 }
 
+/**
+ * Pull Request für einen frisch angelegten Zweig öffnen. Lehnt GitHub ab (4xx), wird der Zweig aufgeräumt. Ist der Ausgang
+ * unklar (keine Antwort, 5xx), kann der Pull Request trotzdem entstanden sein: dann nachsehen und ihn übernehmen. Findet
+ * sich keiner, bleibt der Zweig stehen; ihn zu löschen würde einen doch angelegten Pull Request schließen.
+ */
+async function openPullRequest({ api, get }, { title, branch, base, body }, what) {
+  const pull = await api('POST', '/pulls', { title, head: branch, base, body }, what);
+  if (pull.ok) return { pr: pull.data.number, prUrl: pull.data.html_url };
+  if (pull.status !== 0 && pull.status < 500) {
+    await api('DELETE', `/git/refs/heads/${encodeURIComponent(branch)}`, null, 'Zweig aufräumen');
+    throw pull.fail();
+  }
+  let found = null;
+  try {
+    const prs = (await get('/pulls?state=open&per_page=100', 'Offene Pull Requests lesen')).data ?? [];
+    found = prs.find((pr) => pr?.head?.ref === branch) ?? null;
+  } catch {
+    /* auch das Nachsehen scheitert: Ausgang bleibt unklar */
+  }
+  if (found) return { pr: found.number, prUrl: found.html_url };
+  throw new SubmitError(`${pull.fail().message} Ob der Pull Request angelegt wurde, ist unklar: bitte die Seite neu laden und nachsehen, bevor du es erneut versuchst.`);
+}
+
 /** Tauscht eine Datei des Hauptzweigs (Stand h) über einen neuen Zweig mit Pull Request. Wird nicht gemergt. */
 async function renameViaPullRequest(c, h, { path, newPath, sha, branch, title, body }) {
   const commit = await renameCommit(c, h, { path, newPath, sha });
   const ref = await c.api('POST', '/git/refs', { ref: `refs/heads/${branch}`, sha: commit }, 'Zweig anlegen');
   if (!ref.ok) throw ref.fail();
-  const pull = await c.api('POST', '/pulls', { title, head: branch, base: h.branch, body }, 'Pull Request anlegen');
-  if (!pull.ok) {
-    await c.api('DELETE', `/git/refs/heads/${encodeURIComponent(branch)}`, null, 'Zweig aufräumen');
-    throw pull.fail();
-  }
-  return { pr: pull.data.number, prUrl: pull.data.html_url };
+  return openPullRequest(c, { title, branch, base: h.branch, body }, 'Pull Request anlegen');
 }
 
 /** Präfix der Zweige von Pull Requests, die die Art eines Fotos ändern. */
@@ -432,4 +445,95 @@ export async function changePhotoKind({ token, repo, path, kind, pr = null, fetc
       'Wie jedes geänderte Foto braucht es die Freigabe einer zweiten Person.'
   });
   return { ...pull, oldPath: path, newPath, pending: false };
+}
+
+/** Präfix der Zweige von Pull Requests, die den Ort von Fotos ändern. */
+export const PLACE_BRANCH_PREFIX = 'ort/';
+
+/** Von Hand gewählte Orte auf dem Stand h ({} ohne Datei). Wirft bei kaputter Datei, damit niemand sie überschreibt. */
+async function readOverrides(get, h) {
+  const entry = h.entries.find((e) => e.type === 'blob' && e.path === OVERRIDES_FILE);
+  if (!entry) return {};
+  const bytes = (await get(`/git/blobs/${entry.sha}`, `${OVERRIDES_FILE} lesen`, { raw: true })).data;
+  try {
+    return parseOverrides(new TextDecoder().decode(bytes));
+  } catch (e) {
+    throw new SubmitError(`${e.message}. Bitte die Datei im Quell-Repo prüfen.`);
+  }
+}
+
+/** Offener Pull Request mit Ortsänderungen aus diesem Repo oder null. */
+async function openPlacePull(get, repo) {
+  const prs = (await get('/pulls?state=open&per_page=100', 'Offene Pull Requests lesen')).data ?? [];
+  return prs.find((pr) => pr?.head?.repo?.full_name?.toLowerCase() === parseRepo(repo).toLowerCase() && String(pr.head.ref ?? '').startsWith(PLACE_BRANCH_PREFIX)) ?? null;
+}
+
+/**
+ * Von Hand gewählte Orte: gültige (Hauptzweig) und die eines offenen Pull Requests, der noch auf Freigabe wartet.
+ * @returns {Promise<{ cells:Record<string,object>, pending:{ pr:number, prUrl:string, cells:Record<string,object> }|null }>}
+ */
+export async function loadPlaceOverrides({ token, repo, fetch, sleep }) {
+  const { get } = client({ token, repo, fetch, sleep });
+  const cells = await readOverrides(get, await head(get));
+  const open = await openPlacePull(get, repo);
+  if (!open) return { cells, pending: null };
+  const wanted = await readOverrides(get, await head(get, open.head.ref));
+  const changed = Object.entries(wanted).filter(([k, v]) => JSON.stringify(v) !== JSON.stringify(cells[k]));
+  return { cells, pending: { pr: open.number, prUrl: open.html_url, cells: Object.fromEntries(changed) } };
+}
+
+/**
+ * Legt den Ort für Zellen (rund 100 m) fest. Fotodateien bleiben unberührt, geändert wird nur orte.json im Quell-Repo.
+ * Es gibt höchstens einen offenen Pull Request dafür (Zweig ort/…): Weitere Änderungen kommen als Commit dazu, sonst
+ * kämen sich zwei Pull Requests an derselben Datei in die Quere. Wird nicht automatisch gemergt.
+ * @param {{ token:string, repo:string, cells:string[], place:object, fetch?:typeof fetch, sleep?:Function, now?:Date }} o
+ * @returns {Promise<{ pr:number, prUrl:string }>}
+ */
+export async function changePlace({ token, repo, cells, place, fetch, sleep = (ms) => new Promise((r) => setTimeout(r, ms)), now = new Date() }) {
+  if (!Array.isArray(cells) || !cells.length || !cells.every((k) => typeof k === 'string' && parseCellKey(k))) throw new SubmitError('Keine Fotos mit bekanntem Ort ausgewählt.');
+  const wanted = cleanPlace(place);
+  if (!wanted) throw new SubmitError('Bitte einen Ort auswählen.');
+  const c = client({ token, repo, fetch, sleep });
+  const open = await openPlacePull(c.get, repo);
+  const label = wanted.locality ? `${wanted.locality} (${wanted.municipality})` : wanted.municipality;
+
+  const commitOn = async (h) => {
+    const before = await readOverrides(c.get, h);
+    const content = formatOverrides({ ...before, ...Object.fromEntries(cells.map((k) => [k, wanted])) });
+    if (content === formatOverrides(before)) throw new SubmitError('Dieser Ort ist dort schon eingetragen.');
+    const tree = await c.apiRetry('POST', '/git/trees', { base_tree: h.treeSha, tree: [{ path: OVERRIDES_FILE, mode: '100644', type: 'blob', content }] }, 'Ortsliste anlegen');
+    if (!tree.ok) throw tree.fail();
+    const commit = await c.apiRetry('POST', '/git/commits', { message: `Set place to ${label}\n\n${cells.join('\n')}`, tree: tree.data.sha, parents: [h.sha] }, 'Commit anlegen');
+    if (!commit.ok) throw commit.fail();
+    return commit.data.sha;
+  };
+
+  if (open) {
+    for (let attempt = 0; ; attempt++) {
+      const h = await head(c.get, open.head.ref);
+      // Nur vorwärts: Hat sich der Zweig inzwischen bewegt (422), einmal auf dem neuen Stand wiederholen
+      const moved = await c.api('PATCH', `/git/refs/heads/${encodeURIComponent(h.branch)}`, { sha: await commitOn(h), force: false }, 'Zweig aktualisieren');
+      if (moved.ok) return { pr: open.number, prUrl: open.html_url };
+      if (moved.status !== 422 || attempt === 1) throw moved.fail();
+    }
+  }
+
+  const h = await head(c.get);
+  const commit = await commitOn(h);
+  const branch = deleteBranchName(now).replace(DELETE_BRANCH_PREFIX, PLACE_BRANCH_PREFIX);
+  const ref = await c.api('POST', '/git/refs', { ref: `refs/heads/${branch}`, sha: commit }, 'Zweig anlegen');
+  if (!ref.ok) throw ref.fail();
+  return openPullRequest(
+    c,
+    {
+      title: 'Ort von Fotos ändern',
+      branch,
+      base: h.branch,
+      body:
+        'Ortsänderung über die Seite „Meine Fotos“ von open-object-photos.\n\n' +
+        `Geändert wird nur \`${OVERRIDES_FILE}\`: der angezeigte Ort je Feld von rund 100 m. Fotos und Positionen bleiben gleich. ` +
+        'Weitere Ortsänderungen kommen in diesen Pull Request, solange er offen ist.'
+    },
+    'Pull Request anlegen'
+  );
 }

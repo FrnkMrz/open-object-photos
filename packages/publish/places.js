@@ -10,13 +10,19 @@
  * Höchstens eine Anfrage pro Sekunde und höchstens maxLookups Zellen je Lauf (Nutzungsregeln von Nominatim);
  * der Rest folgt beim nächsten Lauf. Ein Fehler hier bricht das Veröffentlichen nie ab.
  *
+ * Von Hand gewählte Orte (orte.json im Quell-Repo, siehe core/place-overrides.js) gehen vor; ihre Zellen stehen in manual
+ * und werden nicht als Cache übernommen: Fällt eine Wahl weg, fragt der nächste Lauf wieder Nominatim.
+ *
  * files ordnet jedem veröffentlichten Foto über seine Git-Blob-Kennung (gleich im Quell-Repo, weil die
  * veröffentlichte Datei die unveränderte Quelldatei ist) Zelle und Position zu. Die Seite „Meine Fotos“ kennt
  * aus der Dateiliste des Quell-Repos genau diese Kennung und muss so kein Foto laden, um es einzuordnen.
  * Alles darin steht ohnehin schon öffentlich im Verzeichnis (Positionen in den Zell-Dateien).
  */
 import { createHash } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
+import path from 'node:path';
 import { CELL_ZOOM } from '../core/constants.js';
+import { OVERRIDES_FILE, parseOverrides } from '../core/place-overrides.js';
 import { cellBounds, cellKey, cellOf, parseCellKey } from '../core/geo.js';
 
 export const PLACES_FORMAT = 'open-object-photos-places/1';
@@ -103,7 +109,8 @@ export async function loadPreviousPlaces({ publicRepo, fetch = globalThis.fetch,
       log('Ortsnamen: vorherige places.json mit älterem Verfahren, frage neu');
       return {};
     }
-    return Object.fromEntries(Object.entries(data.cells).filter(([k, v]) => parseCellKey(k) && v && typeof v === 'object').map(([k, v]) => [k, placeFromCache(v)]));
+    const manual = new Set(Array.isArray(data.manual) ? data.manual : []);
+    return Object.fromEntries(Object.entries(data.cells).filter(([k, v]) => !manual.has(k) && parseCellKey(k) && v && typeof v === 'object').map(([k, v]) => [k, placeFromCache(v)]));
   } catch (e) {
     log(`Ortsnamen: vorherige places.json nicht gelesen (${e.message}), frage neu`);
     return {};
@@ -113,12 +120,22 @@ export async function loadPreviousPlaces({ publicRepo, fetch = globalThis.fetch,
 const placeFromCache = (v) =>
   Object.fromEntries(['cc', 'country', 'region', 'municipality', 'locality'].map((k) => [k, text(v[k])]).filter(([, x]) => x));
 
+/** Von Hand gewählte Orte aus dem Quell-Repo; ohne Datei leer, bei kaputter Datei leer mit Warnung. */
+export async function loadOverrides({ sourceDir, log = () => {} }) {
+  try {
+    return parseOverrides(await readFile(path.join(sourceDir, OVERRIDES_FILE), 'utf8'));
+  } catch (e) {
+    if (e.code !== 'ENOENT') log(`::warning::Von Hand gewählte Orte nicht übernommen (${e.message})`);
+    return {};
+  }
+}
+
 /**
  * Baut places.json.
- * @param {{ published:Array<{rel,kind,lat,lon,bytes}>, previous?:Record<string,object>, fetch?:typeof fetch,
+ * @param {{ published:Array<{rel,kind,lat,lon,bytes}>, previous?:Record<string,object>, overrides?:Record<string,object>, fetch?:typeof fetch,
  *   sleep?:(ms:number)=>Promise<void>, maxLookups?:number, log?:(m:string)=>void, now?:Date }} o
  */
-export async function buildPlaces({ published, previous = {}, fetch = globalThis.fetch, sleep = (ms) => new Promise((r) => setTimeout(r, ms)), maxLookups = 100, log = () => {}, now = new Date() }) {
+export async function buildPlaces({ published, previous = {}, overrides = {}, fetch = globalThis.fetch, sleep = (ms) => new Promise((r) => setTimeout(r, ms)), maxLookups = 100, log = () => {}, now = new Date() }) {
   const files = {};
   const keys = new Set();
   for (const p of published) {
@@ -128,8 +145,12 @@ export async function buildPlaces({ published, previous = {}, fetch = globalThis
   }
   const cells = {};
   const todo = [];
+  const manual = [];
   for (const k of [...keys].sort()) {
-    if (previous[k] && Object.keys(previous[k]).length) cells[k] = previous[k];
+    if (Object.hasOwn(overrides, k)) {
+      cells[k] = overrides[k];
+      manual.push(k);
+    } else if (previous[k] && Object.keys(previous[k]).length) cells[k] = previous[k];
     else todo.push(k);
   }
   let asked = 0;
@@ -149,7 +170,7 @@ export async function buildPlaces({ published, previous = {}, fetch = globalThis
     }
   }
   const open = todo.length - (asked - failed);
-  log(`Ortsnamen: ${keys.size} Zelle(n), ${keys.size - todo.length} aus dem Cache, ${asked - failed} neu ermittelt${open > 0 ? `, ${open} offen (nächster Lauf)` : ''}`);
+  log(`Ortsnamen: ${keys.size} Zelle(n), ${keys.size - todo.length - manual.length} aus dem Cache, ${manual.length} von Hand gewählt, ${asked - failed} neu ermittelt${open > 0 ? `, ${open} offen (nächster Lauf)` : ''}`);
   const sorted = (o) => Object.fromEntries(Object.entries(o).sort(([a], [b]) => a.localeCompare(b)));
   return {
     format: PLACES_FORMAT,
@@ -157,6 +178,7 @@ export async function buildPlaces({ published, previous = {}, fetch = globalThis
     updated: now.toISOString().replace(/\.\d{3}Z$/, 'Z'),
     attribution: 'Ortsnamen: Nominatim, Daten © OpenStreetMap-Mitwirkende (ODbL)',
     cells: sorted(cells),
+    ...(manual.length ? { manual } : {}),
     files: sorted(files)
   };
 }
