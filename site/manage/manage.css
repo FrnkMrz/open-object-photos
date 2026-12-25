@@ -66,3 +66,5 @@ body.has-delbar main { padding-bottom: 6rem; }
 .dot-cam { background: #2563eb; }
 .dot-obj { background: #dc2626; }
 @media (max-width: 48rem) { .viewer-wrap { flex-direction: column; } .viewer-side { flex-basis: auto; width: 100%; } }
+
+.setup-code { display: block; width: min(100%, 22rem); height: auto; }
