@@ -99,4 +99,12 @@ describe('placeChoices (Auswahl für „Ort ändern“)', () => {
     expect(r[1].options[1].place).toEqual({ ...muni, locality: 'Hedersdorf' });
     expect(placeChoices(null)).toEqual([]);
   });
+  it('hält gleichnamige Gemeinden verschiedener Bundesländer auseinander', () => {
+    const by = { cc: 'de', country: 'Deutschland', region: 'Bayern', municipality: 'Neustadt' };
+    const he = { ...by, region: 'Hessen' };
+    const r = placeChoices({ cells: { '1/1': { ...by, locality: 'Dorf' }, '1/2': { ...he, locality: 'Dorf' } } });
+    expect(r.map((g) => g.label)).toEqual(['Neustadt, Bayern, Deutschland', 'Neustadt, Hessen, Deutschland']);
+    expect(r.map((g) => g.options.map((o) => o.place))).toEqual([[by, { ...by, locality: 'Dorf' }], [he, { ...he, locality: 'Dorf' }]]);
+    expect(new Set(r.flatMap((g) => g.options.map((o) => o.value))).size).toBe(4);
+  });
 });

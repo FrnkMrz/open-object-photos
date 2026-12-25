@@ -409,6 +409,25 @@ describe('changePlace (Ort ändern)', () => {
     expect(fetch.calls.filter((c) => c.method === 'PATCH').map((c) => [c.path, c.body.force])).toEqual(Array(2).fill(['/git/refs/heads/ort%2Fa', false]));
     expect(fetch.calls.some((c) => c.method === 'POST' && c.path === '/pulls')).toBe(false);
   });
+  it('unklarer Ausgang beim Anlegen: vorhandenen Pull Request übernehmen, sonst den Zweig stehen lassen', async () => {
+    for (const made of [true, false]) {
+      const prs = [];
+      const base = fakeGitHub({ prs });
+      const fetch = async (url, init) => {
+        if (init?.method !== 'POST' || !url.endsWith('/pulls')) return base(url, init);
+        if (made) prs.push(PR(33, JSON.parse(init.body).head));
+        throw new TypeError('Verbindung weg');
+      };
+      if (made) expect(await run(fetch)).toEqual({ pr: 33, prUrl: `https://github.com/${REPO}/pull/33` });
+      else await expect(run(fetch)).rejects.toThrow(/unklar/);
+      expect(base.calls.some((c) => c.method === 'DELETE')).toBe(false);
+    }
+  });
+  it('klare Ablehnung: Zweig wird aufgeräumt', async () => {
+    const fetch = fakeGitHub({ pullStatus: 422 });
+    await expect(run(fetch)).rejects.toThrow(/422/);
+    expect(fetch.calls.at(-1)).toMatchObject({ method: 'DELETE', path: expect.stringContaining('ort%2F') });
+  });
   it('überschreibt keine kaputte Datei und prüft die Eingaben', async () => {
     const broken = fakeGitHub({ files: ['orte.json'], blob: new TextEncoder().encode('{') });
     await expect(run(broken)).rejects.toThrow(/kein gültiges JSON/);

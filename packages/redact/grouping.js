@@ -85,9 +85,13 @@ export function placeChoices(places) {
   for (const pl of Object.values(places?.cells ?? {})) {
     if (!pl?.municipality) continue; // ohne Gemeinde lässt sich der Ort nicht einordnen
     const { locality = '', ...muni } = pl;
-    const g = bucket(groups, `${pl.cc ?? ''}/${pl.municipality}`, () => ({ label: pl.municipality, byLocality: new Map([['', muni]]) }));
+    // Land und Bundesland gehören dazu: Gemeindenamen kommen mehrfach vor
+    const g = bucket(groups, `${pl.cc ?? ''}/${pl.region ?? ''}/${pl.municipality}`, () => ({ name: pl.municipality, where: [pl.region, pl.country].filter(Boolean).join(', '), byLocality: new Map([['', muni]]) }));
     if (!g.byLocality.has(locality)) g.byLocality.set(locality, pl);
   }
+  // Gleichnamige Gemeinden mit Bundesland und Land beschriften, sonst reicht der Name
+  const all = [...groups.values()];
+  for (const g of all) g.label = g.where && all.filter((x) => x.name === g.name).length > 1 ? `${g.name}, ${g.where}` : g.name;
   return [...groups]
     .sort(([, a], [, b]) => collator.compare(a.label, b.label))
     .map(([key, g]) => ({

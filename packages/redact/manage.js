@@ -196,12 +196,11 @@ export async function deletePhotos({ token, repo, paths, fetch, sleep = (ms) => 
   const ref = await api('POST', '/git/refs', { ref: `refs/heads/${branch}`, sha: commit.data.sha }, 'Lösch-Zweig anlegen');
   if (!ref.ok) throw ref.fail();
 
-  const pull = await api(
-    'POST',
-    '/pulls',
+  const { pr: number, prUrl } = await openPullRequest(
+    { api, get },
     {
       title: deleted.length === 1 ? 'Löschen: 1 Foto' : `Löschen: ${deleted.length} Fotos`,
-      head: branch,
+      branch,
       base,
       body:
         'Löschung über die Seite „Meine Fotos“ von open-object-photos.\n\n' +
@@ -210,11 +209,6 @@ export async function deletePhotos({ token, repo, paths, fetch, sleep = (ms) => 
     },
     'Lösch-Pull-Request anlegen'
   );
-  if (!pull.ok) {
-    await api('DELETE', `/git/refs/heads/${encodeURIComponent(branch)}`, null, 'Lösch-Zweig aufräumen');
-    throw pull.fail();
-  }
-  const { number, html_url: prUrl } = pull.data;
 
   // Sofort mergen, wenn die Regeln es erlauben (gleicher Stand wie angelegt: sha)
   let reason = null;
@@ -357,17 +351,35 @@ async function renameCommit({ apiRetry }, h, { path, newPath, sha }) {
   return commit.data.sha;
 }
 
+/**
+ * Pull Request für einen frisch angelegten Zweig öffnen. Lehnt GitHub ab (4xx), wird der Zweig aufgeräumt. Ist der Ausgang
+ * unklar (keine Antwort, 5xx), kann der Pull Request trotzdem entstanden sein: dann nachsehen und ihn übernehmen. Findet
+ * sich keiner, bleibt der Zweig stehen; ihn zu löschen würde einen doch angelegten Pull Request schließen.
+ */
+async function openPullRequest({ api, get }, { title, branch, base, body }, what) {
+  const pull = await api('POST', '/pulls', { title, head: branch, base, body }, what);
+  if (pull.ok) return { pr: pull.data.number, prUrl: pull.data.html_url };
+  if (pull.status !== 0 && pull.status < 500) {
+    await api('DELETE', `/git/refs/heads/${encodeURIComponent(branch)}`, null, 'Zweig aufräumen');
+    throw pull.fail();
+  }
+  let found = null;
+  try {
+    const prs = (await get('/pulls?state=open&per_page=100', 'Offene Pull Requests lesen')).data ?? [];
+    found = prs.find((pr) => pr?.head?.ref === branch) ?? null;
+  } catch {
+    /* auch das Nachsehen scheitert: Ausgang bleibt unklar */
+  }
+  if (found) return { pr: found.number, prUrl: found.html_url };
+  throw new SubmitError(`${pull.fail().message} Ob der Pull Request angelegt wurde, ist unklar: bitte die Seite neu laden und nachsehen, bevor du es erneut versuchst.`);
+}
+
 /** Tauscht eine Datei des Hauptzweigs (Stand h) über einen neuen Zweig mit Pull Request. Wird nicht gemergt. */
 async function renameViaPullRequest(c, h, { path, newPath, sha, branch, title, body }) {
   const commit = await renameCommit(c, h, { path, newPath, sha });
   const ref = await c.api('POST', '/git/refs', { ref: `refs/heads/${branch}`, sha: commit }, 'Zweig anlegen');
   if (!ref.ok) throw ref.fail();
-  const pull = await c.api('POST', '/pulls', { title, head: branch, base: h.branch, body }, 'Pull Request anlegen');
-  if (!pull.ok) {
-    await c.api('DELETE', `/git/refs/heads/${encodeURIComponent(branch)}`, null, 'Zweig aufräumen');
-    throw pull.fail();
-  }
-  return { pr: pull.data.number, prUrl: pull.data.html_url };
+  return openPullRequest(c, { title, branch, base: h.branch, body }, 'Pull Request anlegen');
 }
 
 /** Präfix der Zweige von Pull Requests, die die Art eines Fotos ändern. */
@@ -511,12 +523,11 @@ export async function changePlace({ token, repo, cells, place, fetch, sleep = (m
   const branch = deleteBranchName(now).replace(DELETE_BRANCH_PREFIX, PLACE_BRANCH_PREFIX);
   const ref = await c.api('POST', '/git/refs', { ref: `refs/heads/${branch}`, sha: commit }, 'Zweig anlegen');
   if (!ref.ok) throw ref.fail();
-  const pull = await c.api(
-    'POST',
-    '/pulls',
+  return openPullRequest(
+    c,
     {
       title: 'Ort von Fotos ändern',
-      head: branch,
+      branch,
       base: h.branch,
       body:
         'Ortsänderung über die Seite „Meine Fotos“ von open-object-photos.\n\n' +
@@ -525,9 +536,4 @@ export async function changePlace({ token, repo, cells, place, fetch, sleep = (m
     },
     'Pull Request anlegen'
   );
-  if (!pull.ok) {
-    await c.api('DELETE', `/git/refs/heads/${encodeURIComponent(branch)}`, null, 'Zweig aufräumen');
-    throw pull.fail();
-  }
-  return { pr: pull.data.number, prUrl: pull.data.html_url };
 }
