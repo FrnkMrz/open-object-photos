@@ -16,7 +16,8 @@
     "test:ci": "vitest run",
     "build:example": "node packages/builder/cli.js examples/test-source dist/examples/test",
     "make:test-photos": "node scripts/make-test-photos.mjs",
-    "build:site": "node scripts/build-site.mjs"
+    "build:site": "node scripts/build-site.mjs",
+    "build:aed": "node scripts/build-aed-demo.mjs"
   },
   "dependencies": {
     "@mapbox/vector-tile": "^3.0.0",

@@ -60,3 +60,7 @@ Beim Seitenbau erzeugt `scripts/setup-links.mjs` für jedes eindeutig registrier
 ## Optionale GitHub-Anmeldung
 
 [GitHub App und Cloudflare Worker für den Rollhofener Piloten](worker/README.md)
+
+## Einbindung in eigene Anwendungen
+
+[Lokale AED-Übung, Browser-API und sichere Wiederaufnahme](docs/integration.md) · `npm run build:aed`
