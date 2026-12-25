@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="de"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' blob:; form-action 'none'; base-uri 'none'">
+<title>AED · Lokale Fotoprüfung</title><link rel="stylesheet" href="style.css">
+<script type="module" src="app.js"></script></head>
+<body><main>
+<header>OPEN OBJECT PHOTOS · LOKALE DEMO</header>
+<h1>Defibrillator prüfen</h1>
+<p>Übe am Beispielbild oder öffne ein eigenes JPEG. Alles bleibt in diesem Tab. Es wird nichts veröffentlicht.</p>
+<label class="file">Eigenes JPEG öffnen <input type="file" accept="image/jpeg" id="file"></label>
+<p id="source"></p>
+<canvas id="preview" width="1200" height="720" aria-label="Vorschau mit Schwärzungen"></canvas>
+<section><span>Zum Schwärzen ein Rechteck ziehen.</span><button id="undo" type="button" disabled>Zurücknehmen</button></section>
+<form>
+<fieldset><legend>Position im fertigen Bild</legend>
+<section><label>Breitengrad<input id="lat" type="number" step="any" min="-90" max="90" required></label>
+<label>Längengrad<input id="lon" type="number" step="any" min="-180" max="180" required></label></section>
+<p>Die JPEG-Datei enthält diese Koordinaten. Prüfe sie vor dem Speichern.</p></fieldset>
+<fieldset id="checks"><legend>Bild und Rechte prüfen</legend></fieldset>
+<button type="submit" id="prepare">Bereinigtes Bild vorbereiten</button>
+</form>
+<p id="status" role="status"></p><a id="download" hidden>JPEG auf diesem Gerät speichern</a>
+</main></body></html>

@@ -276,3 +276,28 @@ describe('submitPhotos', () => {
     expect(githubDetail(null)).toBe('');
   });
 });
+
+describe('Abgleich nach Verbindungsabbruch', () => {
+  for (const scenario of [{ lostPullResponse: true }, { existingBranch: true }]) {
+    it('bestätigt nur tatsächlich enthaltene Bilder bei ' + Object.keys(scenario)[0], async () => {
+      const github = fakeGitHub(scenario);
+      const fetch = (url, init) => url.includes('/pulls/12/files?')
+        ? Response.json([{ filename: 'photos/fire_hydrant/a.jpg', status: 'added' },
+          { filename: 'photos/fire_hydrant/b.jpg', status: 'removed' }])
+        : github(url, init);
+      const result = await submitPhotos({ repo: REPO, token: TOKEN, rightsConfirmed: true, requestId: '4'.repeat(32),
+        fetch, files: ['a.jpg', 'b.jpg', 'c.jpg'].map(name => photo('fire_hydrant', name)) });
+      expect(result).toMatchObject({ added: ['a.jpg'], existing: ['b.jpg', 'c.jpg'], resumed: true });
+      expect(github.calls.filter(call => call.method === 'POST' && call.path === '/pulls')).toHaveLength(1);
+    });
+  }
+  it('holt nach fehlender Dateiliste denselben Auftrag ohne zweiten PR ab', async () => {
+    const github = fakeGitHub({ lostPullResponse: true });
+    const options = { repo: REPO, token: TOKEN, rightsConfirmed: true, requestId: '7'.repeat(32),
+      files: [photo('fire_hydrant', 'd.jpg')] };
+    await expect(submitPhotos({ ...options, fetch: (url, init) => url.includes('/pulls/12/files?')
+      ? Response.json({}, { status: 403 }) : github(url, init) })).rejects.toThrow();
+    expect((await submitPhotos({ ...options, fetch: github })).added).toEqual(['d.jpg']);
+    expect(github.calls.filter(call => call.method === 'POST' && call.path === '/pulls')).toHaveLength(1);
+  });
+});
