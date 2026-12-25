@@ -3,8 +3,9 @@ import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { buildPlaces, cellCenter, gitBlobSha, loadPreviousPlaces, placeFromAddress, PLACES_FORMAT, PLACES_METHOD, reverseGeocode, USER_AGENT } from '../packages/publish/places.js';
+import { buildPlaces, cellCenter, gitBlobSha, loadOverrides, loadPreviousPlaces, placeFromAddress, PLACES_FORMAT, PLACES_METHOD, reverseGeocode, USER_AGENT } from '../packages/publish/places.js';
 import { cellKey, cellOf } from '../packages/core/geo.js';
+import { formatOverrides, parseOverrides } from '../packages/core/place-overrides.js';
 
 const json = (data, status = 200) => ({ ok: status < 400, status, json: async () => data });
 const noSleep = async () => {};
@@ -149,5 +150,44 @@ describe('loadPreviousPlaces', () => {
     // älteres Verfahren (ohne method): neu fragen
     expect(await loadPreviousPlaces({ publicRepo: 'a/b', fetch: async () => json({ format: PLACES_FORMAT, cells: { '1/2': { municipality: 'A' } } }) })).toEqual({});
     expect(await loadPreviousPlaces({ publicRepo: undefined, fetch: async () => json({}) })).toEqual({});
+  });
+});
+
+describe('Von Hand gewählte Orte (orte.json)', () => {
+  const HEDERSDORF = { cc: 'de', country: 'Deutschland', municipality: 'Schnaittach', locality: 'Hedersdorf' };
+
+  it('gehen vor Cache und Nominatim und stehen in manual', async () => {
+    const photo = { rel: 'x', kind: 'fire_hydrant', lat: 49.557352, lon: 11.340036, bytes: new Uint8Array([1]) };
+    const key = cellKey(cellOf(photo.lat, photo.lon, 18));
+    const fetch = async () => {
+      throw new Error('darf nicht fragen');
+    };
+    const r = await buildPlaces({ published: [photo], previous: { [key]: { municipality: 'Schnaittach', locality: 'Lohmühle' } }, overrides: { [key]: HEDERSDORF, '1/1': HEDERSDORF }, fetch, sleep: noSleep });
+    expect(r.cells).toEqual({ [key]: HEDERSDORF });
+    expect(r.manual).toEqual([key]);
+  });
+  it('werden nicht als Cache übernommen: fällt die Wahl weg, gilt wieder Nominatim', async () => {
+    const data = { format: PLACES_FORMAT, method: PLACES_METHOD, cells: { '1/2': { municipality: 'A' }, '3/4': HEDERSDORF }, manual: ['3/4'] };
+    expect(await loadPreviousPlaces({ publicRepo: 'ff-x/fotos', fetch: async () => json(data) })).toEqual({ '1/2': { municipality: 'A' } });
+  });
+  it('lesen und schreiben, ungültige Einträge fallen weg', () => {
+    const cells = { '3/4': HEDERSDORF, '1/2': { municipality: 'A' } };
+    expect(parseOverrides(formatOverrides(cells))).toEqual(cells);
+    expect(parseOverrides(formatOverrides({}))).toEqual({});
+    expect(parseOverrides(formatOverrides({ x: HEDERSDORF, '1/2': { locality: 'ohne Gemeinde' }, '5/6': { municipality: ' B\n', evil: 'x' } }))).toEqual({ '5/6': { municipality: 'B' } });
+    expect(() => parseOverrides('{')).toThrow(/JSON/);
+    expect(() => parseOverrides('{"format":"x","cells":{}}')).toThrow(/Format/);
+  });
+  it('fehlende Datei ist in Ordnung, eine kaputte bricht das Veröffentlichen nicht ab', async () => {
+    const dir = mkdtempSync(path.join(tmpdir(), 'oop-orte-'));
+    const lines = [];
+    const o = { sourceDir: dir, log: (m) => lines.push(m) };
+    expect(await loadOverrides(o)).toEqual({});
+    expect(lines).toEqual([]);
+    writeFileSync(path.join(dir, 'orte.json'), formatOverrides({ '3/4': HEDERSDORF }));
+    expect(await loadOverrides(o)).toEqual({ '3/4': HEDERSDORF });
+    writeFileSync(path.join(dir, 'orte.json'), 'kaputt');
+    expect(await loadOverrides(o)).toEqual({});
+    expect(lines[0]).toMatch(/^::warning::/);
   });
 });

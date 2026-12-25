@@ -77,6 +77,28 @@ export function placeLabel(pl) {
 }
 
 /**
+ * Orte zur Auswahl für „Ort ändern“: alle, die schon vorkommen, dazu je Gemeinde „ohne Ortsteil“.
+ * @returns {Array<{ label:string, options:Array<{ value:string, label:string, place:object }> }>}  je Gemeinde eine Gruppe
+ */
+export function placeChoices(places) {
+  const groups = new Map();
+  for (const pl of Object.values(places?.cells ?? {})) {
+    if (!pl?.municipality) continue; // ohne Gemeinde lässt sich der Ort nicht einordnen
+    const { locality = '', ...muni } = pl;
+    const g = bucket(groups, `${pl.cc ?? ''}/${pl.municipality}`, () => ({ label: pl.municipality, byLocality: new Map([['', muni]]) }));
+    if (!g.byLocality.has(locality)) g.byLocality.set(locality, pl);
+  }
+  return [...groups]
+    .sort(([, a], [, b]) => collator.compare(a.label, b.label))
+    .map(([key, g]) => ({
+      label: g.label,
+      options: [...g.byLocality]
+        .sort(([a], [b]) => collator.compare(a, b))
+        .map(([loc, place]) => ({ value: `${key}/${loc}`, label: loc || `${g.label} (ohne Ortsteil)`, place }))
+    }));
+}
+
+/**
  * Land → Gemeinde → Ortsteil, jeweils meiste Fotos zuerst. Gibt es nur ein Land, entfällt die Länder-Ebene. Hat eine Gemeinde nur einen
  * Ortsteil (oder keinen), stehen die Fotos direkt unter ihr. Fotos ohne bekannten Ort am Ende.
  */

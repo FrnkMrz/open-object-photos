@@ -24,7 +24,7 @@ import { ApprovalError, checkApprovals, githubClient, loadApprovalCache, parseRe
 import { formatReport, scanSource } from '../scan/run.js';
 import { pagesUrl, readCells, renderIndexPage, uploadLink } from './index-page.js';
 import { writeMapAssets } from './map-assets.js';
-import { buildPlaces, loadPreviousPlaces } from './places.js';
+import { buildPlaces, loadOverrides, loadPreviousPlaces } from './places.js';
 
 /**
  * Ausgelassene Fotos aus Freigabe- und Inhaltsprüfung zusammenführen.
@@ -196,7 +196,7 @@ export async function runPublish({
     }
     let places = null;
     try {
-      places = await buildPlaces({ published, previous: previousPlaces, fetch, log: out });
+      places = await buildPlaces({ published, previous: previousPlaces, overrides: await loadOverrides({ sourceDir, log: out }), fetch, log: out });
       await writeFile(path.join(outDir, 'places.json'), JSON.stringify(places) + '\n');
     } catch (e) {
       out(`::warning::Ortsnamen nicht geschrieben (${e.message}); die Fotos werden trotzdem veröffentlicht.`);

@@ -66,10 +66,13 @@ function el(tag, props = {}, ...children) {
  * @param {(p:object)=>boolean} o.canChangeKind  darf die Art geändert werden?
  * @param {Array<[string,string]>} o.kinds  alle Arten [Wert, Beschriftung]
  * @param {(p:object, kind:string)=>Promise<{pr:number, prUrl:string, pending:boolean}>} o.onKind
+ * @param {(p:object)=>boolean} o.canChangePlace  darf der Ort geändert werden?
+ * @param {(p:object)=>{element:HTMLElement, controls:HTMLElement[], place:()=>object|null, onChange:(f:()=>void)=>void}} o.placeForm  Auswahlfeld für den Ort
+ * @param {(p:object, place:object)=>Promise<{pr:number, prUrl:string}>} o.onPlace
  * @param {boolean} [o.edit]  gleich mit dem Fadenkreuz starten
  * @param {{lat:number,lon:number}|null} [o.target]  schon gewählte neue Position (aus der Fotoseite)
  */
-export async function openViewer({ items, index, info, title, mapLink, canMove, canChangeKind, kinds, objects, onSave, onKind, edit = false, target = null }) {
+export async function openViewer({ items, index, info, title, mapLink, canMove, canChangeKind, canChangePlace, kinds, placeForm, objects, onSave, onKind, onPlace, edit = false, target = null }) {
   // --- Gerüst --------------------------------------------------------------------
   const heading = el('h2');
   const prev = el('button', { type: 'button', className: 'secondary', textContent: '‹ Vorheriges' });
@@ -120,15 +123,20 @@ export async function openViewer({ items, index, info, title, mapLink, canMove, 
     mode = null;
     clearLayers();
     bar.replaceChildren();
-    const kindButton = [];
+    const more = [];
     if (canChangeKind(p)) {
       const b = el('button', { type: 'button', className: 'secondary', textContent: 'Art ändern' });
       b.addEventListener('click', () => showKind(p, data));
-      kindButton.push(b);
+      more.push(b);
+    }
+    if (canChangePlace(p)) {
+      const b = el('button', { type: 'button', className: 'secondary', textContent: 'Ort ändern' });
+      b.addEventListener('click', () => showPlace(p, data));
+      more.push(b);
     }
     if (!meta) {
       legend.textContent = 'Dieses Foto hat keine Position.';
-      bar.append(...kindButton);
+      bar.append(...more);
       return;
     }
     add(L.circleMarker([meta.lat, meta.lon], { radius: 7, color: '#fff', weight: 3, fillColor: '#2563eb', fillOpacity: 1 }));
@@ -146,7 +154,7 @@ export async function openViewer({ items, index, info, title, mapLink, canMove, 
       fix.addEventListener('click', () => showEdit(p, data, null));
       bar.append(fix);
     }
-    bar.append(...kindButton);
+    bar.append(...more);
   }
 
   // --- Art ändern: Auswahl der Arten, Speichern -----------------------------------
@@ -170,6 +178,27 @@ export async function openViewer({ items, index, info, title, mapLink, canMove, 
     );
     bar.replaceChildren(el('label', { className: 'kind-choice' }, 'Das Foto zeigt: ', select), el('div', { className: 'row' }, save, cancel));
     select.focus();
+  }
+
+  // --- Ort ändern: Auswahl der vorhandenen Orte, Speichern --------------------------
+  function showPlace(p, data) {
+    mode = { data };
+    msg.textContent = '';
+    msg.className = 'status';
+    const form = placeForm(p);
+    const save = el('button', { type: 'button', textContent: 'Ort speichern', disabled: true });
+    const cancel = el('button', { type: 'button', className: 'secondary', textContent: 'Abbrechen' });
+    form.onChange(() => (save.disabled = !form.place()));
+    cancel.addEventListener('click', () => showNormal(p, data));
+    save.addEventListener('click', () =>
+      runSave(p, data, [...form.controls, save, cancel], () => onPlace(p, form.place()), (r) => [
+        'Neuer Ort gespeichert in ',
+        el('a', { href: r.prUrl, target: '_blank', rel: 'noopener noreferrer', textContent: `Pull Request #${r.pr}` }),
+        '. Er gilt, sobald der Pull Request gemergt ist.'
+      ])
+    );
+    bar.replaceChildren(form.element, el('div', { className: 'row' }, save, cancel));
+    form.controls[0].focus();
   }
 
   /** Speichern mit Sperre: solange nicht blättern oder schließen; danach normale Ansicht mit Meldung, bei Fehler bleibt die Eingabe. */
@@ -346,7 +375,7 @@ export async function openViewer({ items, index, info, title, mapLink, canMove, 
   // Pfeiltasten blättern, außer in der Karte (dort verschieben sie die Karte) und während der Korrektur
   dialog.addEventListener('keydown', (e) => {
     if ((e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') || e.altKey || e.ctrlKey || e.metaKey || mode) return;
-    if (e.target.closest?.('.leaflet-container, input, textarea')) return;
+    if (e.target.closest?.('.leaflet-container, input, textarea, select')) return;
     e.preventDefault();
     step(e.key === 'ArrowLeft' ? -1 : 1);
   });
