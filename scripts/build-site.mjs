@@ -12,6 +12,7 @@ import path from 'node:path';
 import { buildDirectory } from '../packages/builder/build.js';
 import { MODELS } from '../packages/scan/models.js';
 import { build as esbuild } from 'esbuild';
+import { setupLinks } from './setup-links.mjs';
 import { versionAssets } from './asset-version.mjs';
 
 /** Dateien aus packages/scan, die der Browser braucht (ohne sharp/onnxruntime-node). */
@@ -35,6 +36,12 @@ await cp(path.join(root, 'site'), out, { recursive: true });
 for (const dir of ['packages/core', 'packages/reader', 'packages/redact', 'schema', 'registry']) {
   await cp(path.join(root, dir), path.join(out, dir), { recursive: true });
 }
+const manageDir = path.join(out, 'manage');
+const managePage = path.join(manageDir, 'index.html');
+const registry = JSON.parse(await readFile(path.join(out, 'registry/publishers.json'), 'utf8'));
+const links = await setupLinks(registry.publishers, manageDir);
+await writeFile(managePage, (await readFile(managePage, 'utf8')).replace('<!-- setup-links -->', links));
+
 // Leaflet (BSD-2-Clause) für die Karte „Position korrigieren“ auf der Seite „Meine Fotos“ (selbst gehostet, kein CDN)
 const leafletDist = path.join(root, 'node_modules/leaflet/dist');
 const leafletOut = path.join(out, 'manage/vendor/leaflet');
