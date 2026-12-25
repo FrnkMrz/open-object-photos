@@ -56,3 +56,7 @@ Mitgeliefert: Die Bearbeiten-Seite enthält [libheif](https://github.com/struktu
 ### Hydranten Jäger einrichten
 
 Beim Seitenbau erzeugt `scripts/setup-links.mjs` für jedes eindeutig registrierte Quell-Repo außerhalb der Testdaten einen Einrichtungslink und einen QR-Code. Unter **Meine Fotos → Hydranten Jäger per QR-Code einrichten** das Repo aufklappen und den Link oder das PNG teilen. Der Link enthält nur die öffentliche Repo-Kennung. Die App muss den Import über `#setup=owner/repo` unterstützen. Der persönliche GitHub-Zugang bleibt separat.
+
+## Optionale GitHub-Anmeldung
+
+[GitHub App und Cloudflare Worker für den Rollhofener Piloten](worker/README.md)
