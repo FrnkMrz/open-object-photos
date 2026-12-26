@@ -11,7 +11,8 @@
  */
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
-import { KIND_LABELS_DE, OSM_TAGS as OSM_TAG } from '../redact/core.js';
+import { isKind } from '../core/constants.js';
+import { KIND_LABELS_DE, kindLabelDe, KINDS, OSM_TAGS as OSM_TAG } from '../redact/core.js';
 import { firstPath, groupByDate, groupByPlace, groupBySameObject } from '../redact/grouping.js';
 
 const esc = (s) =>
@@ -228,12 +229,17 @@ function renderGroups(groups, itemHtml, withMap) {
 export function renderIndexPage(manifest, cells, { uploadUrl, places, mapAssets } = {}) {
   const assets = validMapAssets(mapAssets);
   const photos = allPhotos(cells);
+  const labelOf = (k) => kindLabelDe(k, manifest.kinds);
   const counts = {};
   for (const p of photos) counts[p.kind] = (counts[p.kind] ?? 0) + 1;
-  // Reihenfolge wie im Format (KIND_LABELS_DE), nur vorhandene Arten; Klassen-/id-Namen nur aus [a-z_]
-  const kinds = Object.keys(KIND_LABELS_DE).filter((k) => counts[k] && /^[a-z_]+$/.test(k));
+  // Reihenfolge: Feuerwehr-Arten wie im Format, dann die übrigen nach Name; Klassen-/id-Namen nur mit isKind()
+  const others = Object.keys(counts).filter((k) => !KINDS.includes(k) && isKind(k)).sort((a, b) => labelOf(a).localeCompare(labelOf(b), 'de'));
+  const kinds = [...Object.keys(KIND_LABELS_DE).filter((k) => counts[k]), ...others];
+  const intro = others.length
+    ? 'Fotos, zugeordnet über ihre Position.'
+    : 'Fotos von Hydranten, Ansaugpunkten, Zisternen, Defibrillatoren und Feuerwachen.';
   const summary = Object.entries(counts)
-    .map(([k, n]) => `${n} × ${esc(KIND_LABELS_DE[k] ?? k)}`)
+    .map(([k, n]) => `${n} × ${esc(labelOf(k))}`)
     .join(', ');
   const z = manifest.zoom;
   const legal = legalLinks(manifest);
@@ -241,7 +247,7 @@ export function renderIndexPage(manifest, cells, { uploadUrl, places, mapAssets 
   const photoPopups = new Map();
   const item = (p) => {
     const base = `z${z}/${p.cell}/${p.id}`;
-    const label = KIND_LABELS_DE[p.kind] ?? p.kind;
+    const label = labelOf(p.kind);
     const title = `${label}${p.date ? ` · ${p.date}` : ''}`;
     const alt = `${esc(label)}${p.date ? `, ${esc(p.date)}` : ''}`;
     const map = `https://openfiremap.org/#19/${p.lat}/${p.lon}`;
@@ -267,13 +273,15 @@ export function renderIndexPage(manifest, cells, { uploadUrl, places, mapAssets 
                 const attrs = `data-points="${esc(JSON.stringify([coord(p)]))}"` + (bbox ? ` data-osm-tag="${esc(tag.join('='))}" data-bbox="${esc(bbox)}"` : '');
                 return (
                   `<div class="phside"><div class="lmap phmap" role="region" aria-label="Kartenausschnitt mit dem Aufnahmeort" ${attrs}><p class="lmap-msg">Karte wird geladen …</p></div>` +
-                  `<p class="phlegend"><small><span class="dot dot-cam"></span> Aufnahmeort des Fotos${bbox ? ` · <span class="dot dot-obj"></span> ${esc(KIND_LABELS_DE[p.kind] ?? p.kind)} laut OpenStreetMap` : ''}. ` +
+                  `<p class="phlegend"><small><span class="dot dot-cam"></span> Aufnahmeort des Fotos${bbox ? ` · <span class="dot dot-obj"></span> ${esc(labelOf(p.kind))} laut OpenStreetMap` : ''}. ` +
                   `Karte verschiebbar. Kacheln von tile.openstreetmap.org${bbox ? ', Objekt aus den Kacheln von pipeline.openfiremap.org (geladen wird nur das Feld um das Foto)' : ''}.</small></p></div>`
                 );
               })()
             : '';
-        const fix = positionLink(uploadUrl, p);
-        const remove = deleteLink(uploadUrl, p);
+        // „Meine Fotos“ kennt bisher nur die Feuerwehr-Arten: für andere keine Links, die dort ins Leere führen
+        const managed = KINDS.includes(p.kind);
+        const fix = managed ? positionLink(uploadUrl, p) : null;
+        const remove = managed ? deleteLink(uploadUrl, p) : null;
         photoPopups.set(
           id,
           `<div popover id="${id}" class="photopop"><p><b>${esc(title)}</b></p>` +
@@ -295,7 +303,7 @@ export function renderIndexPage(manifest, cells, { uploadUrl, places, mapAssets 
   const views = [
     ['date', 'Nach Datum', groupByDate(grouped)],
     ...(Object.keys(lookup.cells).length ? [['place', 'Nach Ort', groupByPlace(grouped, lookup)]] : []),
-    ['object', 'Am selben Objekt', groupBySameObject(grouped, lookup)],
+    ['object', 'Am selben Objekt', groupBySameObject(grouped, lookup, undefined, manifest.kinds)],
     ['all', 'Alle', null]
   ];
   const switcher =
@@ -306,7 +314,7 @@ export function renderIndexPage(manifest, cells, { uploadUrl, places, mapAssets 
     // Art-Filter: nur Arten, die es gibt, mit Anzahl; ebenfalls Geschwister der Ansichten
     (kinds.length > 1
       ? `<p class="views-title">Art:</p>\n` +
-        [['all', `Alle (${photos.length})`], ...kinds.map((k) => [k, `${KIND_LABELS_DE[k] ?? k} (${counts[k]})`])]
+        [['all', `Alle (${photos.length})`], ...kinds.map((k) => [k, `${labelOf(k)} (${counts[k]})`])]
           .map(([k, label], i) => `<input class="vr" type="radio" name="kind" id="k-${k}"${i === 0 ? ' checked' : ''}><label class="vl" for="k-${k}">${esc(label)}</label>`)
           .join('') +
         `\n`
@@ -401,7 +409,7 @@ details.g>ul{margin:.25rem 0 .75rem}
 </head>
 <body>
 <h1>${esc(manifest.publisher)}: Objektfotos</h1>
-<p>Fotos von Hydranten, Ansaugpunkten, Zisternen, Defibrillatoren und Feuerwachen. Gesichter und Kennzeichen sind vor der Veröffentlichung geprüft und gegebenenfalls geschwärzt.</p>
+<p>${intro} Gesichter und Kennzeichen sind vor der Veröffentlichung geprüft und gegebenenfalls geschwärzt.</p>
 ${/^https:\/\//.test(uploadUrl ?? '') ? `<p class="upload"><a href="${esc(uploadUrl)}">Neue Fotos hochladen</a>${deleteLink(uploadUrl) ? ` · <a href="${esc(deleteLink(uploadUrl))}">Fotos verwalten und löschen</a>` : ''}</p>\n` : ''}<dl>
 <dt>Fotos</dt><dd>${photos.length}${summary ? ` (${summary})` : ''}</dd>
 <dt>Stand</dt><dd>${esc(String(manifest.updated ?? "").replace("T", " ").replace(/:\d\dZ$/, " UTC"))}</dd>

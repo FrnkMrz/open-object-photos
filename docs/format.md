@@ -12,7 +12,7 @@ Ein Fotoverzeichnis ist eine Sammlung statischer Dateien. Jeder Webspace mit HTT
   z18/<x>/<y>/<id>.thumb.webp       Vorschau, längste Kante 480 px, ohne Metadaten
 ```
 
-`<x>/<y>` sind Web-Mercator-Kacheln der Zoomstufe 18 (wie bei Kartenkacheln, in Mitteleuropa etwa 100 × 100 m). Ein Foto liegt in der Zelle seiner GPS-Position. `<id>` sind die ersten 16 Hex-Zeichen des SHA-256 der Bilddatei.
+`<x>/<y>` sind Web-Mercator-Kacheln der Zoomstufe 18 (wie bei Kartenkacheln, in Mitteleuropa etwa 100 × 100 m). Ein Foto liegt immer in der Zelle der Kamera. Steht das fotografierte Objekt (`object`) in einer anderen Zelle, verweist `objectCells` im Manifest von dort hierher. `<id>` sind die ersten 16 Hex-Zeichen des SHA-256 der Bilddatei.
 
 Schemas: [manifest](../schema/manifest.schema.json), [Zellindex](../schema/cell-index.schema.json), [publisher.json](../schema/publisher.schema.json), [Registry](../schema/registry.schema.json).
 
@@ -35,6 +35,13 @@ Schemas: [manifest](../schema/manifest.schema.json), [Zellindex](../schema/cell-
 ```
 
 - `cells` nennt nur Zellen, in denen Fotos liegen, mit Anzahl je Art. Damit weiß eine App ohne weiteren Abruf, ob es in der Nähe Fotos gibt, und fragt leere Zellen nie an.
+- `objectCells` (optional): Verweise für Fotos, deren Objekt in einer anderen Zelle steht als die Kamera, z. B.
+  `"objectCells": { "139138/89523": { "139138/89519": { "viewpoint": 1 } } }`: Das Objekt steht in `139138/89523`, das Foto
+  liegt in `139138/89519`. Wer Fotos an einem Objekt sucht, lädt auch diese Zellen. Wer das Feld nicht kennt, findet die
+  Fotos wie bisher an der Kamera.
+- `kinds` (optional): eigene Arten des Herausgebers, z. B. `"kinds": { "bench": { "label": "Sitzbank", "radiusM": 30 } }`.
+  `label` ist Pflicht (höchstens 60 Zeichen), `radiusM` der Suchradius (1 bis 150). Eingebaute Arten stehen nie darin.
+- `bbox` umfasst Kamera- und Objektpositionen.
 - `test: true` markiert Testdaten. Apps zeigen sie nur auf ausdrücklichen Wunsch.
 - `contact` ist der Meldeweg (Mail-Adresse oder URL).
 - `imprintUrl` und `privacyUrl` (optional): Impressum und Datenschutzerklärung der veröffentlichenden Stelle, nur
@@ -56,8 +63,9 @@ Schemas: [manifest](../schema/manifest.schema.json), [Zellindex](../schema/cell-
 
 | Feld | Bedeutung |
 |---|---|
-| `kind` | `fire_hydrant`, `suction_point` (Ansaugpunkt, seit 07.12.2026), `water_tank` (Zisterne bzw. Löschwasserbehälter, OSM `emergency=water_tank`, seit 07.12.2026), `defibrillator` oder `fire_station`. Reader übergehen Arten, die sie nicht kennen. |
-| `lat`, `lon` | GPS-Position des Fotos (6 Nachkommastellen) |
+| `kind` | `fire_hydrant`, `suction_point` (Ansaugpunkt, seit 07.12.2026), `water_tank` (Zisterne bzw. Löschwasserbehälter, OSM `emergency=water_tank`, seit 07.12.2026), `defibrillator` oder `fire_station`. Dazu `photo` (allgemein) und eigene Arten aus `manifest.json` (seit 26.12.2026). Name: `^[a-z][a-z0-9_]{0,39}$`, nicht `all` oder `constructor`. Reader übergehen Arten, die sie nicht kennen. |
+| `lat`, `lon` | GPS-Position der Kamera (6 Nachkommastellen) |
+| `object` | Position des fotografierten Objekts, `{ "lat", "lon" }` (optional, seit 26.12.2026), höchstens 5 km von der Kamera |
 | `accuracy` | GPS-Genauigkeit in Metern (optional) |
 | `bearing` | Blickrichtung in Grad, 0 = Nord (optional) |
 | `date` | Aufnahmedatum ohne Uhrzeit (optional) |
@@ -70,7 +78,7 @@ Nicht enthalten, nirgends: Fotograf, Uhrzeit, Kamera, Gerät.
 Der Builder veröffentlicht **nichts**, sobald ein einziges Foto eine Regel verletzt:
 
 - JPEG, längste Kante 640 bis 2048 px.
-- EXIF enthält **nur**: Ausrichtung (IFD0) und GPS-Breite, -Länge, -Genauigkeit, -Blickrichtung, -Datum. GPS-Position ist Pflicht.
+- EXIF enthält **nur**: Ausrichtung (IFD0) und GPS-Breite, -Länge, -Genauigkeit, -Blickrichtung, -Datum, dazu die Objektposition (`GPSDestLatitude`/`GPSDestLongitude` mit `Ref`, alle vier Felder oder keins). GPS-Position ist Pflicht.
 - Kein EXIF-Kamerabereich (Kamera, Objektiv, Uhrzeit, Seriennummer), kein eingebettetes Vorschaubild (IFD1), kein XMP, kein IPTC, keine Kommentare, keine Zweitbilder (MPF), keine Daten nach dem Bildende.
 - Erlaubt sind außerdem JFIF-, ICC-Farbprofil- und Adobe-Segmente (keine Personendaten).
 
@@ -79,12 +87,14 @@ Der Builder veröffentlicht **nichts**, sobald ein einziges Foto eine Regel verl
 ## Quellordner für den Builder
 
 ```
-publisher.json                 { "publisher", "contact", "license", "licenseUrl"?, "imprintUrl"?, "privacyUrl"?, "test"? }
+publisher.json                 { "publisher", "contact", "license", "licenseUrl"?, "imprintUrl"?, "privacyUrl"?, "test"?, "kinds"? }
 photos/fire_hydrant/*.jpg
 photos/suction_point/*.jpg
 photos/water_tank/*.jpg
 photos/defibrillator/*.jpg
 photos/fire_station/*.jpg
+photos/photo/*.jpg             allgemeine Art
+photos/<eigene art>/*.jpg      nur, wenn in publisher.json unter "kinds" festgelegt
 ```
 
 ```bash
@@ -111,8 +121,9 @@ const hits = await reader.photosNear({ lat, lon, kind: 'fire_hydrant' });
 // [{ distanceM, directionDeg, thumbUrl, imageUrl, date, accuracyM, photoBearingDeg, publisher, license, licenseUrl, contact, … }]
 ```
 
-- Treffer im Umkreis von 30 m (`radiusM`), nächstes zuerst.
-- Geladen werden die Zellen im Umkreis von 100 m (`fetchRadiusM`, höchstens 150 m), aber nur solche mit Fotos laut Manifest.
+- Treffer im Umkreis von 30 m (`radiusM`, sonst der Radius des Herausgebers für die Art), nächstes zuerst. Gemessen wird bis zum Objekt, wenn seine Position bekannt ist, sonst bis zur Kamera.
+- Ohne `kind`/`kinds` nur die fünf Feuerwehr-Arten; `kinds: 'all'` liefert alle. Alles Weitere: [Eigene Arten und eigene Anwendungen](eigene-anwendungen.md).
+- Geladen werden die Zellen im Umkreis von 100 m (`fetchRadiusM`, höchstens 150 m), aber nur solche mit Fotos der gesuchten Arten laut Manifest.
 - Die Position wird nie übertragen; Abrufe ohne Cookies und Referrer.
 
 Alle Fotos eines Kartenausschnitts, etwa für eine Karte „Objekte ohne Foto“:
@@ -123,7 +134,7 @@ const { photos, cells, failedCells, failedPublishers } = await reader.photosInBo
 ```
 
 - Geladen werden alle Zellen, die das Rechteck berühren und laut Manifest Fotos der gesuchten Arten haben, höchstens 6 gleichzeitig. Die Liste kann deshalb Fotos knapp außerhalb des Rechtecks enthalten.
-- `failedCells` nennt Zellen, deren Index nicht geladen werden konnte. Dort ist unbekannt, ob Fotos liegen: Eine App darf Objekte in deren Nähe nicht als „ohne Foto“ zeigen.
+- `failedCells` nennt Zellen, deren Index nicht geladen werden konnte, und Zellen, deren Objekte von dort aus fotografiert wurden. Dort ist unbekannt, ob Fotos liegen: Eine App darf Objekte in deren Nähe nicht als „ohne Foto“ zeigen.
 - `failedPublishers` nennt Verzeichnisse, deren Gebiet das Rechteck berührt, deren Manifest aber fehlt (Fehler oder noch nicht geladen). In ihrem Gebiet gilt dasselbe.
 - Mehr als `MAX_BOUNDS_CELLS` (400) Zellabrufe: `TooManyCellsError`, bevor etwas abgerufen wird. Die App bittet dann, näher heranzuzoomen.
 - Ein Abbruch per `signal` wirft `AbortError`. Zellen teilen sich den Zwischenspeicher mit `photosNear`.

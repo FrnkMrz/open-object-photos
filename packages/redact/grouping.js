@@ -7,7 +7,7 @@
  * werden über ihre Git-Blob-Kennung zugeordnet, ohne sie zu laden. Wartende Fotos sind dort noch nicht drin.
  */
 import { distanceM } from '../core/geo.js';
-import { KIND_LABELS_DE } from './core.js';
+import { kindLabelDe } from './core.js';
 
 export const SAME_OBJECT_M = 30;
 const collator = new Intl.Collator('de', { sensitivity: 'base', numeric: true });
@@ -142,7 +142,7 @@ export function groupByPlace(photos, places) {
  * Fotos derselben Art, die höchstens SAME_OBJECT_M auseinander liegen (auch über Zwischenfotos verbunden),
  * vermutlich vom selben Objekt. Gruppen mit mehreren Fotos zuerst (nach Ort), dann Einzelfotos.
  */
-export function groupBySameObject(photos, places, maxM = SAME_OBJECT_M) {
+export function groupBySameObject(photos, places, maxM = SAME_OBJECT_M, kinds = undefined) {
   const located = [];
   const pending = [];
   const unknown = [];
@@ -175,7 +175,7 @@ export function groupBySameObject(photos, places, maxM = SAME_OBJECT_M) {
     const where = placeLabel(first.loc.place);
     // id aus Art und dem kleinsten Blob der Gruppe: bleibt beim Neuzeichnen gleich
     const key = list.map((x) => x.p.sha).sort()[0];
-    const g = leaf(`o:${first.p.kind}:${key}`, `${KIND_LABELS_DE[first.p.kind] ?? first.p.kind}${where ? ` · ${where}` : ''}`, list.map((x) => x.p));
+    const g = leaf(`o:${first.p.kind}:${key}`, `${kindLabelDe(first.p.kind, kinds)}${where ? ` · ${where}` : ''}`, list.map((x) => x.p));
     // Mittelpunkt der Gruppe (für einen Kartenlink: Gruppen am selben Ort heißen sonst gleich)
     g.pos = { lat: list.reduce((s, x) => s + x.loc.lat, 0) / list.length, lon: list.reduce((s, x) => s + x.loc.lon, 0) / list.length };
     groups.push(g);

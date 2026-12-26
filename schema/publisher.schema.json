@@ -12,6 +12,21 @@
     "licenseUrl": { "type": "string", "pattern": "^https://" },
     "imprintUrl": { "type": "string", "pattern": "^https://[^\\s<>\"'`]+$", "maxLength": 300, "description": "Impressum der veröffentlichenden Stelle (optional)" },
     "privacyUrl": { "type": "string", "pattern": "^https://[^\\s<>\"'`]+$", "maxLength": 300, "description": "Datenschutzerklärung der veröffentlichenden Stelle (optional)" },
-    "test": { "type": "boolean" }
+    "test": { "type": "boolean" },
+    "kinds": {
+      "type": "object",
+      "description": "Eigene Arten des Herausgebers: Name → Anzeigename und optional Suchradius in Metern. Eingebaut und hier nicht erlaubt: fire_hydrant, suction_point, water_tank, defibrillator, fire_station, photo",
+      "maxProperties": 50,
+      "propertyNames": { "pattern": "^(?!(?:all|constructor)$)[a-z][a-z0-9_]{0,39}$", "not": { "enum": ["fire_hydrant", "suction_point", "water_tank", "defibrillator", "fire_station", "photo"] } },
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["label"],
+        "properties": {
+          "label": { "type": "string", "minLength": 1, "maxLength": 60, "pattern": "\\S" },
+          "radiusM": { "type": "number", "minimum": 1, "maximum": 150 }
+        }
+      }
+    }
   }
 }

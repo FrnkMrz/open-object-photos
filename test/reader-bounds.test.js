@@ -223,7 +223,7 @@ describe('PhotoReader.photosInBounds', () => {
     const dir = directory({});
     const reader = await readerFor(dir, boundsOver(0, 0, 0, 0));
     await expect(reader.photosInBounds([1, 2, 0, 3])).rejects.toThrow('Ungültiges Rechteck');
-    await expect(reader.photosInBounds([0, 0, 1, 1], { kinds: ['bench'] })).rejects.toThrow('Unbekannte Art');
+    await expect(reader.photosInBounds([0, 0, 1, 1], { kinds: ['Bank!'] })).rejects.toThrow('Unbekannte Art');
     expect(await reader.photosInBounds([0, 0, 1, 1])).toEqual({ photos: [], cells: [], failedCells: [], failedPublishers: [] });
   });
 

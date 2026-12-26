@@ -16,6 +16,21 @@
     "imprintUrl": { "type": "string", "pattern": "^https://[^\\s<>\"'`]+$", "maxLength": 300, "description": "Impressum der veröffentlichenden Stelle (optional)" },
     "privacyUrl": { "type": "string", "pattern": "^https://[^\\s<>\"'`]+$", "maxLength": 300, "description": "Datenschutzerklärung der veröffentlichenden Stelle (optional)" },
     "test": { "type": "boolean", "description": "true: Testdaten, Apps zeigen sie nur auf ausdrücklichen Wunsch" },
+    "kinds": {
+      "type": "object",
+      "description": "Eigene Arten des Herausgebers: Name → Anzeigename und optional Suchradius in Metern. Eingebaut und hier nicht erlaubt: fire_hydrant, suction_point, water_tank, defibrillator, fire_station, photo",
+      "maxProperties": 50,
+      "propertyNames": { "pattern": "^(?!(?:all|constructor)$)[a-z][a-z0-9_]{0,39}$", "not": { "enum": ["fire_hydrant", "suction_point", "water_tank", "defibrillator", "fire_station", "photo"] } },
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["label"],
+        "properties": {
+          "label": { "type": "string", "minLength": 1, "maxLength": 60, "pattern": "\\S" },
+          "radiusM": { "type": "number", "minimum": 1, "maximum": 150 }
+        }
+      }
+    },
     "zoom": { "const": 18 },
     "bbox": {
       "type": "array",
@@ -37,15 +52,15 @@
       "additionalProperties": {
         "type": "object",
         "minProperties": 1,
-        "additionalProperties": false,
-        "properties": {
-          "fire_hydrant": { "type": "integer", "minimum": 1 },
-          "suction_point": { "type": "integer", "minimum": 1 },
-          "water_tank": { "type": "integer", "minimum": 1 },
-          "defibrillator": { "type": "integer", "minimum": 1 },
-          "fire_station": { "type": "integer", "minimum": 1 }
-        }
+        "propertyNames": { "pattern": "^(?!(?:all|constructor)$)[a-z][a-z0-9_]{0,39}$" },
+        "additionalProperties": { "type": "integer", "minimum": 1 }
       }
+    },
+    "objectCells": {
+      "type": "object",
+      "description": "Verweise (optional): Zelle, in der ein fotografiertes Objekt steht → Zellen der Kameras, in denen die Fotos liegen → Anzahl je Art. Nur, wenn Objekt und Kamera in verschiedenen Zellen sind",
+      "propertyNames": { "pattern": "^\\d+/\\d+$" },
+      "additionalProperties": { "allOf": [{ "$ref": "#/properties/cells" }, { "minProperties": 1 }] }
     }
   }
 }

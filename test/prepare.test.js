@@ -23,7 +23,17 @@ it('produces a reviewed AED file with the same metadata rules as the builder', a
   expect(checkPhotoMetadata(result.bytes).ok).toBe(true);
   expect(Buffer.from(result.bytes).includes('Example device')).toBe(false);
 });
+it('writes the object position only when given', async () => {
+  const jpeg = await sharp({ create: { width: 1600, height: 1067, channels: 3, background: 'white' } }).jpeg().toBuffer();
+  vi.stubGlobal('document', { createElement: () => ({ getContext: () => ({ drawImage() {}, fillRect() {} }), toBlob: fn => fn(new Blob([jpeg])) }) });
+  const meta = async info => checkPhotoMetadata((await preparePhoto({ ...inputs, info })).bytes).meta;
+  expect((await meta(inputs.info)).object).toBeNull();
+  const { object } = await meta({ ...inputs.info, object: { lat: 48.101, lon: 11.501 } });
+  expect(object.lat).toBeCloseTo(48.101, 6);
+  expect(object.lon).toBeCloseTo(11.501, 6);
+});
 it.each([
+  { info: { ...inputs.info, object: { lat: 11.5, lon: 48.1 } } },
   { checklist: { ...inputs.checklist, rights: 'false' } },
   { checklist: { ...inputs.checklist, plates: false } },
   { kind: 'other' }, { info: { lat: 0, lon: 0 } },

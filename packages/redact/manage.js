@@ -14,6 +14,7 @@
  * übrig, wird der Pull Request geschlossen und sein Zweig gelöscht.
  * Reine Logik ohne DOM; fetch wird übergeben (testbar).
  */
+import { readJpegMetadata } from '../core/jpeg-exif.js';
 import { extractSourceInfo, finalizeJpeg, KIND_LABELS_DE, KINDS, parseRepo, suggestFileName } from './core.js';
 import { isValidLatLon, parseCellKey } from '../core/geo.js';
 import { cleanPlace, formatOverrides, OVERRIDES_FILE, parseOverrides } from '../core/place-overrides.js';
@@ -309,7 +310,9 @@ export async function movePhoto({ token, repo, path, lat, lon, fetch, sleep = (m
   // 2. Alte Werte lesen, GPS neu schreiben. finalizeJpeg setzt nur die erlaubten Felder und prüft das Ergebnis.
   const old = extractSourceInfo(bytes);
   if (!old.hasGps) throw new SubmitError('Das Foto hat keine lesbare Position.');
-  const moved = finalizeJpeg(bytes, { lat, lon, accuracyM: old.accuracyM, bearingDeg: old.bearingDeg, date: old.date });
+  // Nur die Kamera wird verschoben: Eine Objektposition im Foto bleibt, wie sie ist
+  const { object } = readJpegMetadata(bytes);
+  const moved = finalizeJpeg(bytes, { lat, lon, object, accuracyM: old.accuracyM, bearingDeg: old.bearingDeg, date: old.date });
   // 3. Neuer Name aus Art, Datum und Prüfsumme der neuen Datei
   const kind = PHOTO_RE.exec(path)[1];
   const newPath = `photos/${kind}/${suggestFileName(kind, old.date, moved)}`;
