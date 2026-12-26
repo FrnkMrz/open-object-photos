@@ -45,7 +45,15 @@ it('binds state, PKCE and origin, returns only a short-lived user token once', a
   vi.stubGlobal('fetch', exchange);
   const result = await post('/finish',verifier);
   expect(await result.json()).toEqual({ access_token: token, expires_in: 28800 });
-  expect(exchange.mock.calls[0][1].body.get('code_verifier')).toBe(verifier);
+  const [url, options] = exchange.mock.calls[0];
+  const request = new Request(url, options);
+  expect(request.headers.get('user-agent')).toBe('open-object-photos');
+  expect(request.headers.get('content-type')).toBe('application/x-www-form-urlencoded');
+  expect(typeof options.body).toBe('string');
+  expect(Object.fromEntries(await request.formData())).toEqual({
+    client_id: env.CLIENT_ID, client_secret: env.CLIENT_SECRET, code: 'testcode',
+    redirect_uri: host + '/callback', code_verifier: verifier
+  });
   expect((await post('/finish',verifier)).status).toBe(202);
 });
 it('handles denial and expiry without exchanging codes', async () => {
@@ -56,4 +64,18 @@ it('handles denial and expiry without exchanging codes', async () => {
   await callback('code=testcode');
   vi.advanceTimersByTime(180001);
   expect((await post('/finish',verifier)).status).toBe(202);
+});
+
+it.each([
+  [async () => { throw new Error('private'); }, { error: 'exchange_unreachable' }],
+  [async () => new Response('private', { status: 403 }), { error: 'exchange_http', status: 403 }],
+  [async () => new Response('private'), { error: 'exchange_format' }]
+])('isolates exchange failures without forwarding sensitive data', async (send, expected) => {
+  const callback = await begin();
+  await callback('code=testcode');
+  vi.stubGlobal('fetch', send);
+  const result = await post('/finish', verifier);
+  expect(result.status).toBe(502);
+  expect(await result.json()).toEqual(expected);
+  expect((await post('/finish', verifier)).status).toBe(202);
 });
