@@ -79,6 +79,22 @@ node packages/builder/cli.js <quellordner> <zielordner>
 
 Ein Ordner, dessen Art nicht festgelegt ist, bricht den Lauf ab. So fällt ein Tippfehler auf, statt eine neue Art zu erzeugen.
 
+### Fotos einreichen
+
+Mit dem Eintrag `kinds` in `publisher.json` schaltest du die [Upload-Seite](https://frnkmrz.github.io/open-object-photos/upload/) und „Meine Fotos“ für dein Quell-Repo frei:
+
+| `publisher.json` | Auswahl auf den Seiten | Objektposition |
+|---|---|---|
+| ohne `kinds` | die fünf Feuerwehr-Arten, Hydrant vorgewählt | nein |
+| `"kinds": {}` | dazu die allgemeine Art „Foto“, Hydrant vorgewählt | ja |
+| `"kinds": { "bench": … }` | deine Arten zuerst, dann „Foto“ und die Feuerwehr-Arten, nichts vorgewählt | ja |
+
+**Reihenfolge bei einem bestehenden Quell-Repo:** zuerst die [Werkzeug-Version](anleitung.md#werkzeug-version) anheben, dann `kinds` eintragen. Eine ältere Version kennt das Feld nicht und bricht die Veröffentlichung ab. Genau deshalb bieten die Seiten ohne `kinds` nichts Neues an.
+
+Die Seiten lesen die Arten mit deinem Token aus dem Quell-Repo, ohne Token aus dem öffentlichen Verzeichnis. Beim Einreichen wird noch einmal geprüft, ob Art und Objektposition zugelassen sind.
+
+In eigenen Programmen nimmt `preparePhoto` die erlaubten Arten als `kinds` entgegen (ohne Angabe nur die Feuerwehr-Arten). `submitPhotos` liest sie selbst aus `publisher.json`.
+
 ### Was für alle Fotos gilt
 
 Freie Arten ändern nichts an den Schutzregeln:
@@ -113,11 +129,13 @@ Ein Foto kann zwei Positionen tragen:
 | Gebäude, Turm, Teich vom Weg aus | ja |
 | Aussicht: gesucht wird der Standort, nicht der Berg | nein, die Kamera ist der richtige Punkt |
 
-Regeln: Kamera und Objekt liegen höchstens 5 km auseinander (`MAX_OBJECT_DISTANCE_M`), sonst lehnt der Builder das Foto ab. „Position korrigieren“ auf „Meine Fotos“ verschiebt nur die Kamera, die Objektposition bleibt.
+Regeln: Kamera und Objekt liegen höchstens 5 km auseinander (`MAX_OBJECT_DISTANCE_M`), sonst lehnt der Builder das Foto ab. „Position korrigieren“ auf „Meine Fotos“ verschiebt nur die Kamera, „Objekt ändern“ nur das Objekt.
 
 ### Objektposition setzen
 
-Im Browser beim Vorbereiten des Fotos:
+**Auf der Upload-Seite:** neben „Tipp auf die Karte setzt:“ **„Objekt“** wählen und auf das Objekt tippen. **Bei veröffentlichten Fotos:** auf „Meine Fotos“ das Foto öffnen und **„Objekt setzen“** wählen. Beides ist [in der Anleitung](anleitung.md#objekt-auf-der-karte-setzen) beschrieben und braucht `kinds` in `publisher.json`.
+
+In eigenen Programmen, im Browser beim Vorbereiten des Fotos:
 
 ```js
 const file = await preparePhoto({
@@ -242,6 +260,6 @@ Wer Verzeichnisse mit einer festgelegten Werkzeug-Version veröffentlicht, muss 
 
 ## Noch nicht möglich
 
-- Die Upload-Seite, „Meine Fotos“, `preparePhoto` und `submitPhotos` kennen nur die fünf Feuerwehr-Arten. Fotos anderer Arten legst du bis dahin als bereinigtes JPEG selbst in den Ordner `photos/<art>/` des Quell-Repos, am besten per Pull Request.
-- Auf der Upload-Seite lässt sich noch keine Objektposition setzen.
+- Die Objektposition lässt sich nur bei neuen und bei veröffentlichten Fotos setzen, nicht bei eingereichten, die noch auf Freigabe warten.
+- Die Fotoseite des Verzeichnisses zeigt auf ihrer kleinen Karte nur den Aufnahmeort, nicht das Objekt.
 - Anzeigenamen gibt es in einer Sprache.

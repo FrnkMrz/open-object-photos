@@ -356,7 +356,7 @@ Hinter `Config.photos.enabled` (Notbremse, zunächst aus):
 
 ## 9. Phasen
 
-**Öffnung für andere Themen (seit 26.12.2026):** Schritt 1 (Kern: freie Arten, Objektposition, [Anleitung](eigene-anwendungen.md)) ist gebaut. Es folgen Schritt 2 (Upload-Seite und „Meine Fotos“ mit den Arten des Herausgebers und Setzen der Objektposition) und Schritt 3 (Beispielseite ohne Feuerwehrbezug).
+**Öffnung für andere Themen (seit 26.12.2026):** Schritt 1 (Kern: freie Arten, Objektposition, [Anleitung](eigene-anwendungen.md)) und Schritt 2 (Upload-Seite und „Meine Fotos“ mit den Arten des Herausgebers und Setzen der Objektposition, freigeschaltet durch `kinds` in `publisher.json`) sind gebaut. Es folgt Schritt 3 (Beispielseite ohne Feuerwehrbezug).
 
 | Phase | Inhalt | Ergebnis |
 |---|---|---|
