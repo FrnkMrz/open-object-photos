@@ -47,6 +47,7 @@ it('binds state, PKCE and origin, returns only a short-lived user token once', a
   expect(await result.json()).toEqual({ access_token: token, expires_in: 28800 });
   const [url, options] = exchange.mock.calls[0];
   const request = new Request(url, options);
+  expect(request.redirect).toBe('manual');
   expect(request.headers.get('user-agent')).toBe('open-object-photos');
   expect(request.headers.get('content-type')).toBe('application/x-www-form-urlencoded');
   expect(typeof options.body).toBe('string');
@@ -67,6 +68,7 @@ it('handles denial and expiry without exchanging codes', async () => {
 });
 
 it.each([
+  [async () => Response.redirect('https://example.org/private', 307), { error: 'exchange_http', status: 307 }],
   [async () => { throw new Error('private'); }, { error: 'exchange_unreachable' }],
   [async () => new Response('private', { status: 403 }), { error: 'exchange_http', status: 403 }],
   [async () => new Response('private'), { error: 'exchange_format' }]

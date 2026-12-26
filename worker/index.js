@@ -87,7 +87,7 @@ async function handle(request, env) {
   let exchange;
   try {
     exchange = await fetch('https://github.com/login/oauth/access_token', {
-      method: 'POST', redirect: 'error', body, headers: {
+      method: 'POST', redirect: 'manual', body, headers: {
         Accept: 'application/json', 'Content-Type': 'application/x-www-form-urlencoded',
         'User-Agent': 'open-object-photos'
       }
