@@ -124,6 +124,8 @@ const hits = await reader.photosNear({ lat, lon, kind: 'fire_hydrant' });
 - Treffer im Umkreis von 30 m (`radiusM`, sonst der Radius des Herausgebers für die Art), nächstes zuerst. Gemessen wird bis zum Objekt, wenn seine Position bekannt ist, sonst bis zur Kamera.
 - Ohne `kind`/`kinds` nur die fünf Feuerwehr-Arten; `kinds: 'all'` liefert alle. Alles Weitere: [Eigene Arten und eigene Anwendungen](eigene-anwendungen.md).
 - Geladen werden die Zellen im Umkreis von 100 m (`fetchRadiusM`, höchstens 150 m), aber nur solche mit Fotos der gesuchten Arten laut Manifest.
+- Ein Manifest, das sich nicht laden ließ, wird nicht von selbst erneut abgerufen. `loadManifestsFor(bounds, signal, { retryFailed: true })` versucht es noch einmal, etwa nach einer Kartenbewegung oder über einen Knopf.
+- Zellen, die sich nicht laden ließen, fehlen in `photosNear` ohne Fehler und stehen in `reader.errors`. Nach einem Abbruch per `signal` ist das Ergebnis unvollständig: vor dem Anzeigen `signal.aborted` prüfen.
 - Die Position wird nie übertragen; Abrufe ohne Cookies und Referrer.
 
 Alle Fotos eines Kartenausschnitts, etwa für eine Karte „Objekte ohne Foto“:

@@ -52,7 +52,7 @@ async function showPlaces() {
   const b = map.getBounds();
   const bounds = [b.getWest(), b.getSouth(), b.getEast(), b.getNorth()];
   try {
-    await reader.loadManifestsFor(bounds, signal);
+    await reader.loadManifestsFor(bounds, signal, { retryFailed: true });
     showKinds();
     const { photos, failedCells, failedPublishers } = await reader.photosInBounds(bounds, { kinds: onlyKind ? [onlyKind] : 'all', signal });
     // Mehrere Fotos desselben Objekts ergeben einen Punkt
@@ -110,14 +110,25 @@ async function ask(point, wanted) {
   L.circleMarker(point, { radius: 24, color: '#111', weight: 2, fill: false, interactive: false }).addTo(answer);
   status('Fotos werden gesucht …');
   try {
+    const errorsBefore = reader.errors.length;
+    const { lat, lon } = point;
+    await reader.loadManifestsFor([lon - 0.01, lat - 0.01, lon + 0.01, lat + 0.01], signal, { retryFailed: true });
+    if (!kinds.length && reader.availableKinds().length) {
+      showKinds(); // das Verzeichnis war bis eben nicht erreichbar: Arten und Punkte nachholen
+      showPlaces();
+    }
     // Ohne radiusM gilt der Suchradius, den der Herausgeber für die Art festgelegt hat (sonst 30 m)
-    const photos = await reader.photosNear({ lat: point.lat, lon: point.lon, kinds: wanted, signal });
+    const photos = await reader.photosNear({ lat, lon, kinds: wanted, signal });
+    if (signal.aborted) return; // ein neuerer Tipp ist dran
+    if (!photos.length && reader.errors.length > errorsBefore) throw new Error('keine Verbindung zum Verzeichnis. Tippe noch einmal.');
     status(photos.length ? `${photos.length} ${photos.length === 1 ? 'Foto' : 'Fotos'} an dieser Stelle` : 'Hier gibt es kein Foto. Tippe näher an einen Punkt.');
     $('results').replaceChildren(...photos.map(photoCard));
     for (const p of photos) if (p.object) showCamera(p);
     if (photos.length) $('results').firstChild.scrollIntoView({ block: 'nearest' });
   } catch (error) {
-    if (!signal.aborted) status(`Fotos nicht geladen: ${error.message}`);
+    if (signal.aborted) return;
+    asking = null; // die nächste Kartenbewegung darf den Hinweis ersetzen
+    status(`Fotos nicht geladen: ${error.message}`);
   }
 }
 

@@ -219,6 +219,53 @@ describe('PhotoReader.photosInBounds', () => {
     expect(cellUrls(dir)).toHaveLength(1);
   });
 
+  it('photosNear: ein abgebrochener Tipp nimmt dem nächsten das Ergebnis nicht weg', async () => {
+    const dir = directory({ '0,0': [photo('h1', 'fire_hydrant', centerOf(0, 0))] });
+    const reader = await readerFor(dir, boundsOver(0, 0, 0, 0));
+    const q = { ...centerOf(0, 0), kind: 'fire_hydrant', fetchRadiusM: 0 };
+    const ctrls = [1, 2, 3].map(() => new AbortController());
+    const taps = ctrls.map((c) => reader.photosNear({ ...q, signal: c.signal }));
+    ctrls[0].abort();
+    ctrls[1].abort();
+    expect((await taps[2]).map((p) => nameOf(p.id))).toEqual(['h1']);
+    expect(await taps[0]).toEqual([]);
+    expect(reader.errors).toEqual([]);
+  });
+
+  it('loadManifestsFor: bricht eine andere Abfrage das Manifest ab, wird es selbst geladen', async () => {
+    const dir = directory({ '0,0': [photo('h1', 'fire_hydrant', centerOf(0, 0))] });
+    const bounds = boundsOver(0, 0, 0, 0);
+    const reader = new PhotoReader({ publishers: [{ name: 'FF Test', url: DIR }], fetch: dir.fetch });
+    const ctrl = new AbortController();
+    const first = reader.loadManifestsFor(bounds, ctrl.signal);
+    const second = reader.loadManifestsFor(bounds, new AbortController().signal);
+    ctrl.abort();
+    await Promise.all([first, second]);
+    const r = await reader.photosInBounds(bounds);
+    expect(ids(r)).toEqual(['h1']);
+    expect(r.failedPublishers).toEqual([]);
+  });
+
+  it('loadManifestsFor: ein Fehler bleibt gemerkt, erst retryFailed versucht es erneut', async () => {
+    const dir = directory({ '0,0': [photo('h1', 'fire_hydrant', centerOf(0, 0))] });
+    const bounds = boundsOver(0, 0, 0, 0);
+    let calls = 0;
+    const fetch = (url, init) => (++calls === 1 ? Promise.reject(new TypeError('offline')) : dir.fetch(url, init));
+    const reader = new PhotoReader({ publishers: [{ name: 'FF Test', url: DIR }], fetch });
+    await reader.loadManifestsFor(bounds);
+    await reader.loadManifestsFor(bounds);
+    expect(calls).toBe(1);
+    expect((await reader.photosInBounds(bounds)).failedPublishers).toHaveLength(1);
+
+    await reader.loadManifestsFor(bounds, undefined, { retryFailed: true });
+    expect(calls).toBe(2);
+    const r = await reader.photosInBounds(bounds);
+    expect(ids(r)).toEqual(['h1']);
+    expect(r.failedPublishers).toEqual([]);
+    await reader.loadManifestsFor(bounds, undefined, { retryFailed: true }); // geladen: kein weiterer Abruf
+    expect(dir.urls.filter((u) => u.endsWith('manifest.json'))).toHaveLength(1);
+  });
+
   it('prüft Eingaben', async () => {
     const dir = directory({});
     const reader = await readerFor(dir, boundsOver(0, 0, 0, 0));
