@@ -37,3 +37,13 @@ Refresh-Token. Keine Request-URLs, Bodies oder Cookies protokollieren.
 Fotos gehen direkt an GitHub. Bei getrennten iOS-Fenstern muss die ursprüngliche
 App eventuell wieder in den Vordergrund geholt werden.
 [GitHub-Benutzerzugang](https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/generating-a-user-access-token-for-a-github-app)
+
+## Fehler beim Rücksprung
+
+Bei `/finish` mit Status 502 unterscheidet der Worker einen fehlgeschlagenen
+Abruf (`exchange_unreachable`), eine HTTP-Fehlerantwort (`exchange_http`
+mit Statusnummer) und unlesbares JSON (`exchange_format`). Er sendet das
+Formular an GitHub explizit URL-kodiert mit eigener Client-Kennung.
+Für die Diagnose nur den Fehlernamen und die Statusnummer verwenden.
+Keine Anmeldecodes, URLs mit Parametern, Cookies oder Token protokollieren.
+Nach einem Fehler die Anmeldung neu starten, da der Code nur einmal gilt.

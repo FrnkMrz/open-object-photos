@@ -82,13 +82,22 @@ async function handle(request, env) {
   if (result.status !== 200) return reply(202);
   const { code } = await result.json();
   if (!code) return reply(403);
-  const exchange = await fetch('https://github.com/login/oauth/access_token', {
-    method: 'POST', redirect: 'error', headers: { Accept: 'application/json' },
-    body: new URLSearchParams({ client_id: env.CLIENT_ID, client_secret: env.CLIENT_SECRET,
-      code, redirect_uri: callback, code_verifier: verifier })
-  });
-  if (!exchange.ok) return reply(502);
-  const token = await exchange.json();
+  const body = new URLSearchParams({ client_id: env.CLIENT_ID, client_secret: env.CLIENT_SECRET,
+    code, redirect_uri: callback, code_verifier: verifier }).toString();
+  let exchange;
+  try {
+    exchange = await fetch('https://github.com/login/oauth/access_token', {
+      method: 'POST', redirect: 'error', body, headers: {
+        Accept: 'application/json', 'Content-Type': 'application/x-www-form-urlencoded',
+        'User-Agent': 'open-object-photos'
+      }
+    });
+  } catch { return reply(502, { error: 'exchange_unreachable' }); }
+  // Never forward GitHub's body, which can contain credentials.
+  if (!exchange.ok) return reply(502, { error: 'exchange_http', status: exchange.status });
+  let token;
+  try { token = await exchange.json(); }
+  catch { return reply(502, { error: 'exchange_format' }); }
   if (!/^ghu_[a-zA-Z0-9_]{20,255}$/.test(token.access_token) || !(token.expires_in > 0 && token.expires_in <= 28800)) return reply(403);
   return reply(200, { access_token: token.access_token, expires_in: token.expires_in });
 }
