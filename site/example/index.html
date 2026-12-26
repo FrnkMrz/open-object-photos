@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="de">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <!-- Eigenes Fotoverzeichnis auf anderer Adresse: diese bei img-src und connect-src ergänzen -->
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' https://tile.openstreetmap.org; connect-src 'self'; base-uri 'self'; form-action 'none'" />
+    <meta name="referrer" content="no-referrer" />
+    <title>Beispiel: Spazierweg mit Fotos – open-object-photos</title>
+    <link rel="stylesheet" href="../manage/vendor/leaflet/leaflet.css" />
+    <link rel="stylesheet" href="example.css" />
+    <script defer src="../manage/vendor/leaflet/leaflet.js"></script>
+    <script type="module" src="example.js"></script>
+  </head>
+  <body>
+    <main>
+      <p><a href="../">← open-object-photos</a></p>
+      <h1>Spazierweg mit Fotos</h1>
+      <p>
+        Ein Beispiel für <strong>Fotos an beliebigen Orten</strong>: Bänke, Wegweiser, Bäume, ein Turm. Tippe auf einen Punkt oder
+        irgendwo auf die Karte, dann erscheinen die Fotos von dort. Verein, Orte und Bilder sind erfunden.
+      </p>
+
+      <div id="kinds" role="group" aria-label="Welche Fotos anzeigen?"></div>
+      <div class="view">
+        <div>
+          <div id="map" role="region" aria-label="Karte mit Fotopunkten"></div>
+          <p class="hint">Die Kartenbilder kommen von OpenStreetMap, der Server dort sieht deine IP-Adresse und den Kartenbereich. Der angetippte Punkt wird nicht übertragen.</p>
+        </div>
+        <section aria-labelledby="results-title">
+          <h2 id="results-title">Fotos</h2>
+          <p id="status" role="status">Fotos werden geladen …</p>
+          <ul id="results"></ul>
+        </section>
+      </div>
+
+      <h2>So baust du das nach</h2>
+      <ol>
+        <li><strong>Fotos veröffentlichen:</strong> eigene Arten festlegen und ein Fotoverzeichnis anlegen (<a href="https://github.com/FrnkMrz/open-object-photos/blob/main/docs/eigene-anwendungen.md#eigene-arten-festlegen">Anleitung</a>).</li>
+        <li><strong>Seite übernehmen:</strong> Diese Seite besteht aus drei kurzen Dateien (<a href="https://github.com/FrnkMrz/open-object-photos/tree/main/site/example">Quelltext</a>). Oben in <code>example.js</code> trägst du dein Verzeichnis und den Startpunkt ein.</li>
+        <li><strong>Oder nur die Abfrage nutzen:</strong> In einer bestehenden Anwendung reichen wenige Zeilen (<a href="https://github.com/FrnkMrz/open-object-photos/blob/main/docs/eigene-anwendungen.md#fotos-anzeigen">Fotos anzeigen</a>):</li>
+      </ol>
+      <pre tabindex="0"><code>const reader = new PhotoReader({ publishers: [{ name: 'Mein Verein', url: 'https://…/fotos/' }] });
+await reader.loadManifestsFor([west, sued, ost, nord]);
+const fotos = await reader.photosNear({ lat, lon, kinds: 'all' });</code></pre>
+    </main>
+  </body>
+</html>

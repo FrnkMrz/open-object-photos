@@ -1,0 +1,14 @@
+{
+  "publisher": "Wanderverein Musterdorf (Beispiel)",
+  "contact": "https://github.com/FrnkMrz/open-object-photos/issues",
+  "license": "CC0-1.0",
+  "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "test": true,
+  "kinds": {
+    "bench": { "label": "Sitzbank" },
+    "guidepost": { "label": "Wegweiser" },
+    "tower": { "label": "Turm", "radiusM": 60 },
+    "tree": { "label": "Baum" },
+    "viewpoint": { "label": "Aussichtspunkt", "radiusM": 80 }
+  }
+}

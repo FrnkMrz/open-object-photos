@@ -11,6 +11,7 @@ Offene Objektfotos für Hydranten, Ansaugpunkte, Zisternen, Defibrillatoren, Feu
 npm install
 npm test                  # Vitest
 npm run make:test-photos  # synthetische Testfotos neu erzeugen
+npm run make:example-photos  # Bilder der Beispielseite neu zeichnen
 npm run build:site        # Demo-Seite, Reader, Schemas, Registry und Testverzeichnis nach dist/site
 ```
 
@@ -18,7 +19,7 @@ npm run build:site        # Demo-Seite, Reader, Schemas, Registry und Testverzei
 
 Vor Ort liegt Schnee oder Laub, der Unterflurhydrant ist nicht zu sehen. Eine Karten-App wie [OpenFireMap](https://openfiremap.org) zeigt das Foto, das jemand genau an dieser Stelle aufgenommen hat: Schild, Bordstein, Umgebung. Gibt es dort kein Foto, passiert nichts.
 
-Dasselbe geht mit jedem Foto, das an einen Ort gehört. Herausgeber legen dafür eigene Arten fest, jede Anwendung wählt, welche sie zeigt: **[Eigene Arten und eigene Anwendungen](docs/eigene-anwendungen.md)**.
+Dasselbe geht mit jedem Foto, das an einen Ort gehört. Herausgeber legen dafür eigene Arten fest, jede Anwendung wählt, welche sie zeigt: **[Eigene Arten und eigene Anwendungen](docs/eigene-anwendungen.md)**. Zum Ausprobieren und Kopieren: [Spazierweg mit Fotos](https://frnkmrz.github.io/open-object-photos/example/).
 
 ## Grundsätze
 
@@ -37,6 +38,7 @@ Dasselbe geht mit jedem Foto, das an einen Ort gehört. Herausgeber legen dafür
 | `packages/reader/` | JS-Bibliothek für Apps: Fotos in der Nähe einer Position finden | Phase 1 ✓ |
 | `schema/`, `registry/` | JSON-Schemas, Liste bekannter Verzeichnisse | Phase 1 ✓ |
 | `template/` | Vorlage-Repository für Feuerwehren | Entwurf |
+| `site/example/` | Beispielseite ohne Feuerwehrbezug, zugleich Kopiervorlage | ✓ |
 | `packages/redact/`, `site/upload/` | Schwärzen und Bereinigen im Browser; Webseite [Foto bearbeiten](https://frnkmrz.github.io/open-object-photos/upload/) (Einreichen per Pull Request folgt in Phase 3) | Phase 2 ✓ |
 | `packages/redact/manage.js`, `site/manage/` | Webseite [Meine Fotos](https://frnkmrz.github.io/open-object-photos/manage/): Fotos im Quell-Repo ansehen und per Lösch-Pull-Request löschen | ✓ |
 | `packages/publish/`, `template/` | Freigabe-Prüfung über die GitHub-API, Veröffentlichung ohne Geschichte ins öffentliche Repo; Vorlage für das private Quell-Repo | Phase 3a ✓ |
@@ -47,7 +49,7 @@ Dasselbe geht mit jedem Foto, das an einen Ort gehört. Herausgeber legen dafür
 
 ## English summary
 
-Open photos of fire hydrants, suction points, water tanks, defibrillators and fire stations, matched only by GPS position. Publishers can define their own kinds (benches, viewpoints, …), and a photo can carry the position of the photographed object as well as the camera; see [docs/eigene-anwendungen.md](docs/eigene-anwendungen.md) (German). No OpenStreetMap tags, no central hosting: each fire brigade publishes a static photo directory (e.g. on GitHub Pages). Apps fetch only the ~100 m cells around a location; the exact position never leaves the device. House numbers, licence plates, name signs and faces are redacted; camera metadata is stripped, GPS is kept. Every photo is reviewed by a second person before publication. Status: phase 3b (web submission and approval-checked publishing); Hydrantenjäger integration is in progress. See [docs/plan.md](docs/plan.md) and [docs/format.md](docs/format.md) (German).
+Open photos of fire hydrants, suction points, water tanks, defibrillators and fire stations, matched only by GPS position. Publishers can define their own kinds (benches, viewpoints, …), and a photo can carry the position of the photographed object as well as the camera; see [docs/eigene-anwendungen.md](docs/eigene-anwendungen.md) (German) and the [live example](https://frnkmrz.github.io/open-object-photos/example/). No OpenStreetMap tags, no central hosting: each fire brigade publishes a static photo directory (e.g. on GitHub Pages). Apps fetch only the ~100 m cells around a location; the exact position never leaves the device. House numbers, licence plates, name signs and faces are redacted; camera metadata is stripped, GPS is kept. Every photo is reviewed by a second person before publication. Status: phase 3b (web submission and approval-checked publishing); Hydrantenjäger integration is in progress. See [docs/plan.md](docs/plan.md) and [docs/format.md](docs/format.md) (German).
 
 ## Lizenz
 

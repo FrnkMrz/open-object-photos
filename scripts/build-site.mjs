@@ -5,6 +5,8 @@
  *   schema/                           JSON-Schemas
  *   registry/publishers.json          bekannte Verzeichnisse
  *   examples/test/                    Testverzeichnis aus examples/test-source
+ *   example/                          Beispielseite ohne Feuerwehrbezug (Kopiervorlage)
+ *   examples/walk/                    ihr Fotoverzeichnis aus examples/walk-source
  * Zum Schluss bekommen Skript- und Stil-Verweise eine Version (?v=…), siehe asset-version.mjs.
  */
 import { cp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
@@ -42,7 +44,7 @@ const registry = JSON.parse(await readFile(path.join(out, 'registry/publishers.j
 const links = await setupLinks(registry.publishers, manageDir);
 await writeFile(managePage, (await readFile(managePage, 'utf8')).replace('<!-- setup-links -->', links));
 
-// Leaflet (BSD-2-Clause) für die Karte „Position korrigieren“ auf der Seite „Meine Fotos“ (selbst gehostet, kein CDN)
+// Leaflet (BSD-2-Clause) für die Karte „Position korrigieren“ auf der Seite „Meine Fotos“ und für die Beispielseite (selbst gehostet, kein CDN)
 const leafletDist = path.join(root, 'node_modules/leaflet/dist');
 const leafletOut = path.join(out, 'manage/vendor/leaflet');
 await mkdir(leafletOut, { recursive: true });
@@ -92,10 +94,11 @@ const { photoCount } = await buildDirectory({
   sourceDir: path.join(root, 'examples/test-source'),
   outDir: path.join(out, 'examples/test')
 });
-// Testverzeichnis und fremder Code (libheif) bleiben unverändert
+const walk = await buildDirectory({ sourceDir: path.join(root, 'examples/walk-source'), outDir: path.join(out, 'examples/walk') });
+// Foto-Verzeichnisse und fremder Code (libheif) bleiben unverändert
 const vendors = ['packages/redact/vendor', 'packages/scan/vendor', 'manage/vendor'].map((d) => path.join(out, d) + path.sep);
 const version = await versionAssets(out, {
   skip: (p) => p === path.join(out, 'examples') || p === path.join(out, 'models'),
   keep: (p) => vendors.some((v) => p.startsWith(v))
 });
-console.log(`Seite gebaut: ${out} (${photoCount} Testfotos, Version ${version})`);
+console.log(`Seite gebaut: ${out} (${photoCount} Testfotos, ${walk.photoCount} Beispielfotos, Version ${version})`);
