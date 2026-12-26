@@ -53,6 +53,7 @@ export async function saveItem(it) {
         sha: it.sha ?? null,
         fingerprint: it.fingerprint ?? null,
         pos: it.pos ?? null,
+        object: it.object ?? null,
         savedAt: Date.now()
       })
     );

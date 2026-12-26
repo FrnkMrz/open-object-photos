@@ -65,6 +65,7 @@ body.has-delbar main { padding-bottom: 6rem; }
 .dot { display: inline-block; width: 0.7rem; height: 0.7rem; border-radius: 50%; border: 2px solid #fff; box-shadow: 0 0 0 1px #0004; vertical-align: -0.1em; }
 .dot-cam { background: #2563eb; }
 .dot-obj { background: #dc2626; }
+.dot-target { background: #c2410c; border-radius: 0; transform: rotate(45deg) scale(0.85); }
 @media (max-width: 48rem) { .viewer-wrap { flex-direction: column; } .viewer-side { flex-basis: auto; width: 100%; } }
 
 .setup-code { display: block; width: min(100%, 22rem); height: auto; }

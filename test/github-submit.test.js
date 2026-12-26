@@ -239,7 +239,7 @@ describe('submitPhotos', () => {
     await expect(submitPhotos({ rightsConfirmed: true, token: 'x', repo: REPO, fetch, files })).rejects.toThrow(SubmitError);
     await expect(submitPhotos({ rightsConfirmed: true, token: TOKEN, repo: '../x', fetch, files })).rejects.toThrow(SubmitError);
     await expect(submitPhotos({ rightsConfirmed: true, token: TOKEN, repo: REPO, fetch, files: [] })).rejects.toThrow(SubmitError);
-    await expect(submitPhotos({ rightsConfirmed: true, token: TOKEN, repo: REPO, fetch, files: [photo('auto', 'a.jpg')] })).rejects.toThrow(SubmitError);
+    await expect(submitPhotos({ rightsConfirmed: true, token: TOKEN, repo: REPO, fetch, files: [photo('Auto/x', 'a.jpg')] })).rejects.toThrow(SubmitError);
     await expect(submitPhotos({ rightsConfirmed: true, token: TOKEN, repo: REPO, fetch, files: [photo('fire_hydrant', '../a.jpg')] })).rejects.toThrow(SubmitError);
     expect(fetch.calls).toEqual([]);
   });

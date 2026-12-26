@@ -72,3 +72,16 @@ export const THUMB_LONG_EDGE_PX = 480;
 export const MAX_PHOTOS_SHOWN = 6;
 
 export const MAX_PHOTOS_PER_OBJECT = Object.freeze({ fire_hydrant: 3, suction_point: 3, water_tank: 3, defibrillator: 3, fire_station: 5 });
+
+/** Eigene Arten eines Herausgebers; ungültige Einträge werden übergangen, eingebaute nie umbenannt. */
+export function parseCustomKinds(json) {
+  const out = Object.create(null);
+  if (!json || typeof json !== 'object' || Array.isArray(json)) return out;
+  for (const [k, def] of Object.entries(json)) {
+    if (!isKind(k) || KINDS.includes(k) || k === GENERAL_KIND) continue;
+    if (typeof def?.label !== 'string' || !def.label.trim() || def.label.length > MAX_KIND_LABEL_LENGTH) continue;
+    const radiusOk = Number.isFinite(def.radiusM) && def.radiusM >= 1 && def.radiusM <= MAX_FETCH_RADIUS_M;
+    out[k] = { label: def.label.trim(), radiusM: radiusOk ? def.radiusM : null };
+  }
+  return out;
+}

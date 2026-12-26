@@ -13,9 +13,8 @@ import {
   getDevicePosition,
   githubUploadUrl,
   GPS_WARN_ACCURACY_M,
-  KIND_LABELS_DE,
-  KINDS,
   loadPhoto,
+  MAX_PHOTOS_PER_OBJECT,
   objectLimitMessage,
   parseLatLonText,
   parseRepo,
@@ -27,12 +26,15 @@ import {
   summarizeBatch,
   validateBeforeSave
 } from '../packages/redact/browser.js';
-import { parseToken, submitPhotos } from '../packages/redact/github.js';
-import { PhotoReader } from '../packages/reader/index.js';
+import { loadPublisherKinds, parseToken, submitPhotos } from '../packages/redact/github.js';
+import { labelFor, publisherKinds, startKind } from '../packages/redact/kinds.js';
+import { bearingDeg, distanceM } from '../packages/core/geo.js';
+import { compassLabelDe, PhotoReader } from '../packages/reader/index.js';
 import { countText, coverage, hintBoxes, MIN_COVER, remainingBlocks, suggestRects } from '../packages/scan/suggest.js';
 import { objectSymbol } from './map-symbols.js';
 import { loadSaved, removeSaved, saveItem } from './saved.js';
 import { createScanQueue } from './scan-queue.js';
+import { objectPositionProblem } from '../packages/core/jpeg-exif.js';
 
 const $ = (id) => document.getElementById(id);
 // Auswahlfelder: Kamera, ein Foto (wie bisher, ohne Mehrfachauswahl: der iOS-Dialog bleibt der einfache) und mehrere Fotos
@@ -46,7 +48,11 @@ if (isDesktop) $('files-label').classList.remove('secondary');
 
 const state = {
   photo: null, // { bitmap, width, height, source }
-  kind: 'fire_hydrant', // jedes neue Foto startet mit Hydrant (nie die Art des vorigen Fotos übernehmen)
+  kinds: publisherKinds(null), // Arten des Herausgebers (kinds.js); bis sie geladen sind: nur die Feuerwehr-Arten
+  kind: 'fire_hydrant', // jedes neue Foto startet mit startKind() (nie die Art des vorigen Fotos übernehmen)
+  kindChosen: false, // Art des offenen Fotos selbst gewählt (oder schon übernommen)
+  object: null, // { lat, lon } des fotografierten Objekts, freiwillig (nur wenn state.kinds.open)
+  mapSets: 'camera', // was ein Tipp auf die Karte setzt: 'camera' oder 'object'
   pos: null, // { lat, lon, accuracyM, origin: 'photo'|'device'|'manual' }
   rects: [],
   drag: null,
@@ -229,8 +235,9 @@ function showScan() {
 
 // Veröffentlichte Fotos am Objekt zählen (nur im eigenen Verzeichnis): öffentliche Registry neben dieser Seite, Verzeichnisse auf GitHub Pages
 let reader = null;
+const directoryReader = () => new PhotoReader({ registryUrl: new URL('../registry/publishers.json', location.href).href });
 async function publishedAt({ lat, lon, kind }) {
-  reader ??= new PhotoReader({ registryUrl: new URL('../registry/publishers.json', location.href).href });
+  reader ??= directoryReader();
   const d = 0.002; // ≈ 200 m: Manifeste rund um die Position
   await reader.loadManifestsFor([lon - d, lat - d, lon + d, lat + d]);
   if (!reader.hasPhotosNear({ lat, lon, kind })) return 0;
@@ -343,6 +350,7 @@ $('access-save').addEventListener('click', () => {
   store.set(TOKEN_KEY, $('remember').checked ? state.token : null);
   showAccess();
   $('access-forget').focus();
+  loadKinds();
 });
 $('access-forget').addEventListener('click', () => {
   state.token = null;
@@ -383,9 +391,8 @@ function fallbackBox(files, urls) {
   const d = document.createElement('details');
   d.append(Object.assign(document.createElement('summary'), { textContent: 'Ohne Token: Datei herunterladen und bei GitHub hochladen' }));
   const repo = currentRepo();
-  for (const kind of KINDS) {
+  for (const kind of new Set(files.map((f) => f.kind))) {
     const group = files.filter((f) => f.kind === kind);
-    if (!group.length) continue;
     const p = document.createElement('p');
     for (const f of group) {
       const url = URL.createObjectURL(new Blob([f.bytes], { type: 'image/jpeg' }));
@@ -398,7 +405,7 @@ function fallbackBox(files, urls) {
           href: githubUploadUrl(repo, kind),
           target: '_blank',
           rel: 'noopener noreferrer',
-          textContent: `Upload-Seite für ${KIND_LABELS_DE[kind]} öffnen`
+          textContent: `Upload-Seite für ${labelFor(state.kinds, kind)} öffnen`
         })
       );
     }
@@ -419,26 +426,91 @@ function prLink(url, number) {
 
 // --- Aufbau ----------------------------------------------------------------
 
-for (const kind of KINDS) {
-  const b = document.createElement('button');
-  b.type = 'button';
-  b.className = 'secondary';
-  b.textContent = KIND_LABELS_DE[kind];
-  b.dataset.kind = kind;
-  b.setAttribute('aria-pressed', String(kind === state.kind));
-  b.addEventListener('click', () => {
-    setKind(kind);
-    if (state.pos) syncPositionMap(state.pos);
-    refreshErrors();
-    checkLimit();
-  });
-  $('kinds').append(b);
+function renderKinds() {
+  $('kinds').replaceChildren(
+    ...state.kinds.offered.map((kind) => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'secondary';
+      b.textContent = labelFor(state.kinds, kind);
+      b.dataset.kind = kind;
+      b.setAttribute('aria-pressed', String(kind === state.kind));
+      b.addEventListener('click', () => {
+        state.kindChosen = true;
+        setKind(kind);
+        if (state.pos) syncPositionMap(state.pos);
+        refreshErrors();
+        checkLimit();
+      });
+      return b;
+    })
+  );
 }
 
+/** kind null: noch keine Art gewählt (Herausgeber mit eigenen Arten). */
 function setKind(kind) {
   state.kind = kind;
   for (const x of $('kinds').children) x.setAttribute('aria-pressed', String(x.dataset.kind === kind));
-  $('legend-object').innerHTML = objectSymbol(kind);
+  const symbol = objectSymbol(kind);
+  $('legend-object').innerHTML = symbol;
+  $('legend-osm').hidden = !symbol; // nur für Feuerwehr-Arten zeigt die Karte Objekte aus OpenStreetMap
+}
+
+/** Arten übernehmen: Knöpfe neu bauen, Objektposition ein- oder ausblenden, Vorauswahl anpassen. */
+function useKinds(kinds) {
+  state.kinds = kinds;
+  renderKinds();
+  if (!kinds.offered.includes(state.kind) || !state.kindChosen) {
+    state.kindChosen = false;
+    setKind(startKind(kinds));
+  }
+  for (const el of document.querySelectorAll('.object-only')) el.hidden = !kinds.open;
+  const own = Object.values(kinds.custom).map((d) => d.label);
+  $('lead-kinds').textContent = own.length ? own.join(', ') : LEAD_KINDS;
+  if (!kinds.open) {
+    state.object = null;
+    state.mapSets = 'camera';
+  }
+  showObject();
+  if (state.photo) {
+    syncPositionMap(state.pos);
+    refreshErrors();
+    checkLimit();
+  }
+  renderBatch();
+}
+const LEAD_KINDS = $('lead-kinds').textContent;
+
+/**
+ * Arten des eingetragenen Quell-Repos laden: mit Token aus publisher.json (gilt), sonst aus dem öffentlichen
+ * Verzeichnis (Registry). Klappt beides nicht, bleiben die Feuerwehr-Arten; das Einreichen prüft ohnehin noch einmal.
+ */
+let kindsFor = null; // zuletzt angefragtes Repo samt Zugang, gegen doppelte und überholte Abfragen
+let kindsRepo = null; // Repo, dessen Arten gerade gelten
+async function loadKinds() {
+  const repo = currentRepo();
+  const key = `${repo?.toLowerCase()} ${Boolean(state.token)}`;
+  if (key === kindsFor) return;
+  kindsFor = key;
+  let kinds = null;
+  if (repo && state.token) kinds = await loadPublisherKinds({ token: state.token, repo });
+  if (repo && !kinds) {
+    try {
+      const known = await directoryReader().loadRegistry();
+      const url = linkedDirectory(repo) ?? known.find((p) => p.sourceRepo === repo.toLowerCase())?.url;
+      const res = url ? await fetch(new URL('manifest.json', url), { credentials: 'omit', cache: 'no-cache' }) : null;
+      if (res?.ok) kinds = publisherKinds(await res.json());
+    } catch {
+      /* kein Verzeichnis erreichbar */
+    }
+  }
+  if (key !== kindsFor) return; // inzwischen anderes Repo oder anderer Zugang
+  if (!kinds) {
+    kindsFor = null; // beim nächsten Anlass erneut versuchen
+    if (repo && repo === kindsRepo) return; // schon bekannte Arten desselben Repos behalten
+  }
+  kindsRepo = kinds ? repo : null;
+  useKinds(kinds ?? publisherKinds(null));
 }
 
 for (const item of CHECKLIST_DE) {
@@ -505,11 +577,17 @@ async function onFile(file, fromCamera) {
   for (const c of CHECKLIST_DE) $(`chk-${c.id}`).checked = state.checklist[c.id];
   state.pos = null;
   $('pos-text').value = '';
+  state.object = null;
+  state.mapSets = 'camera';
   state.limitMsg = null;
   const it = state.batch?.items[state.batch.index];
-  // Art je Foto: schon übernommene behalten ihre Art, alle anderen starten mit Hydrant. Die Art des vorigen Fotos
+  // Art je Foto: schon übernommene behalten ihre Art, alle anderen starten mit startKind() (Hydrant oder gar keine). Die Art des vorigen Fotos
   // mitzunehmen war eine Falle: Einmal „Feuerwache“ getippt, und die ganze Sammlung wurde als Wache eingereicht.
-  setKind(it && (it.status === 'done' || it.status === 'sent') && it.kind ? it.kind : 'fire_hydrant');
+  const taken = it && (it.status === 'done' || it.status === 'sent') && state.kinds.offered.includes(it.kind);
+  state.kindChosen = Boolean(taken);
+  setKind(taken ? it.kind : startKind(state.kinds));
+  if (state.kinds.open && it?.object) state.object = { ...it.object };
+  showObject();
   state.dupNote = it?.note ?? null;
   $('work').hidden = false;
   syncPositionMap(null, { centerMap: true });
@@ -639,7 +717,7 @@ function renderBatch() {
   $('batch-nav').hidden = !b;
   $('save').textContent = b ? 'Übernehmen und weiter' : 'Foto einreichen';
   if (!b) return renderQuickbar();
-  const sum = summarizeBatch(b.items);
+  const sum = summarizeBatch(b.items, state.kinds.custom);
   $('batch-status').textContent =
     `Foto ${b.index + 1} von ${sum.total} · ${sum.done} bereit · ${sum.sent} eingereicht · ${sum.skipped} übersprungen` +
     (sum.duplicate ? ` · ${sum.duplicate} doppelt` : '') +
@@ -650,7 +728,7 @@ function renderBatch() {
       const li = document.createElement('li');
       if (i === b.index) li.setAttribute('aria-current', 'true');
       const btn = Object.assign(document.createElement('button'), { type: 'button', className: `secondary ${it.status}` });
-      btn.textContent = `${it.file?.name || it.name || 'Foto'} – ${STATUS_DE[it.status]}${it.kind && (it.status === 'done' || it.status === 'sent') ? ` (${KIND_LABELS_DE[it.kind]})` : ''}${scanLabel(it)}`;
+      btn.textContent = `${it.file?.name || it.name || 'Foto'} – ${STATUS_DE[it.status]}${it.kind && (it.status === 'done' || it.status === 'sent') ? ` (${labelFor(state.kinds, it.kind)})` : ''}${scanLabel(it)}`;
       if (it.note) btn.title = it.note;
       btn.disabled = state.busy || it.status === 'sent' || !it.file; // wiederhergestellt: nur noch einreichen
       btn.addEventListener('click', () => openItem(i));
@@ -688,7 +766,7 @@ function renderQuickbar() {
         : sc === 'queued' || sc === 'running'
           ? 'Prüfung läuft'
           : null;
-  const kindLabel = KIND_LABELS_DE[state.kind] ?? 'Art wählen';
+  const kindLabel = state.kind ? labelFor(state.kinds, state.kind) : 'Art wählen';
   info.replaceChildren(
     `Foto ${b.index + 1} von ${sum.total} · `,
     state.kind === 'fire_hydrant' ? kindLabel : Object.assign(document.createElement('strong'), { className: 'kind-other', textContent: kindLabel }),
@@ -865,6 +943,7 @@ function usePosition(pos, { centerMap = false } = {}) {
   const item = state.batch?.items[state.batch.index];
   if (item) item.pos = { ...pos };
   showPosition();
+  showObject(); // Weg vom Objekt zur Kamera
   syncPositionMap(pos, { centerMap });
   refreshErrors();
   checkLimit();
@@ -883,14 +962,16 @@ async function checkLimit() {
     refreshErrors();
     return null;
   }
+  // Gezählt wird am Objekt, wenn seine Position gesetzt ist, sonst an der Kamera
+  const at = state.object ?? pos;
   const cur = state.batch?.items[state.batch.index] ?? null;
   const others = (state.batch?.items ?? [])
     .filter((it) => it !== cur && (it.status === 'done' || it.status === 'sent') && it.pos)
-    .map((it) => ({ ...it.pos, kind: it.kind }));
-  const pending = countAtObject({ lat: pos.lat, lon: pos.lon, kind }, others);
+    .map((it) => ({ ...(it.object ?? it.pos), kind: it.kind }));
+  const pending = countAtObject({ lat: at.lat, lon: at.lon, kind }, others);
   let published = 0;
   try {
-    published = await publishedAt({ lat: pos.lat, lon: pos.lon, kind });
+    if (Object.hasOwn(MAX_PHOTOS_PER_OBJECT, kind)) published = await publishedAt({ lat: at.lat, lon: at.lon, kind });
   } catch {
     /* Verzeichnis nicht erreichbar: nur die Sammlung zählt */
   }
@@ -926,8 +1007,63 @@ function showPosition(message) {
   }
 }
 
+// --- Objektposition (freiwillig) -------------------------------------------------
+
+/** Objekt setzen oder (null) entfernen. */
+function useObject(object, { centerMap = false } = {}) {
+  state.object = object;
+  const item = state.batch?.items[state.batch.index];
+  if (item) item.object = object ? { ...object } : null;
+  showObject();
+  syncPositionMap(state.pos, { centerMap });
+  refreshErrors();
+  checkLimit();
+}
+
+/** Knöpfe, Eingabefeld und Statuszeile passend zu state.object und state.mapSets. */
+function showObject() {
+  const o = state.object;
+  for (const v of ['camera', 'object']) $(`map-sets-${v}`).setAttribute('aria-pressed', String(state.mapSets === v));
+  $('object-text').value = o ? `${o.lat.toFixed(6)}, ${o.lon.toFixed(6)}` : '';
+  $('object-remove').disabled = !o;
+  const el = $('object-status');
+  el.className = 'status';
+  if (!o) {
+    el.textContent = 'Kein Objekt gesetzt: Das Foto zählt an der Kameraposition.';
+    return;
+  }
+  const problem = state.pos ? objectPositionProblem(state.pos, o) : null;
+  el.classList.add(problem ? 'warn' : 'ok');
+  el.textContent = problem ? `${problem}.` : state.pos ? wayText(o, state.pos) : 'Objekt gesetzt, die Kameraposition fehlt noch.';
+}
+
+/** „Objekt gesetzt. Die Kamera stand 120 m östlich davon.“ */
+function wayText(object, camera) {
+  const m = distanceM(object.lat, object.lon, camera.lat, camera.lon);
+  return m < 1 ? 'Objekt gesetzt, an derselben Stelle wie die Kamera.' : `Objekt gesetzt. Die Kamera stand ${Math.round(m)} m ${compassLabelDe(bearingDeg(object.lat, object.lon, camera.lat, camera.lon))} davon.`;
+}
+
+for (const v of ['camera', 'object']) {
+  $(`map-sets-${v}`).addEventListener('click', () => {
+    state.mapSets = v;
+    showObject();
+  });
+}
+$('object-remove').addEventListener('click', () => useObject(null));
+$('object-manual').addEventListener('click', () => {
+  const p = parseLatLonText($('object-text').value);
+  if (!p) {
+    $('object-status').className = 'status warn';
+    $('object-status').textContent = 'Koordinaten nicht erkannt. Beispiel: 49.45395, 11.07755';
+    return;
+  }
+  useObject(p, { centerMap: true });
+});
+
 let positionMap = null;
 let positionMarker = null;
+let objectPin = null; // Objekt laut einreichender Person (objectMarkers: Objekte aus OpenStreetMap)
+let objectLine = null;
 let objectMarkers = [];
 let objectMarkerSeq = 0;
 let leafletLoading = null;
@@ -980,7 +1116,19 @@ async function syncPositionMap(pos, { centerMap = false } = {}) {
             zIndexOffset: 1000, // immer über den Objektsymbolen, sonst wäre es dort nicht zu sehen
             icon: L.divIcon({ className: 'move-cross', html: '<span></span>', iconSize: [44, 44], iconAnchor: [22, 22] })
           });
+          objectPin = L.marker(initial, {
+            draggable: true,
+            title: 'Objekt verschieben',
+            zIndexOffset: 900,
+            icon: L.divIcon({ className: 'object-pin', html: '<span></span>', iconSize: [44, 44], iconAnchor: [22, 22] })
+          });
+          objectPin.on('dragend', () => {
+            const { lat, lng } = objectPin.getLatLng();
+            useObject({ lat, lon: lng });
+          });
+          objectLine = L.polyline([], { color: '#c2410c', weight: 2, dashArray: '6 5', interactive: false });
           map.on('click', (event) => {
+            if (state.mapSets === 'object') return useObject({ lat: event.latlng.lat, lon: event.latlng.lng });
             positionMarker.setLatLng(event.latlng);
             setMapPosition(event.latlng);
           });
@@ -1003,10 +1151,30 @@ async function syncPositionMap(pos, { centerMap = false } = {}) {
       if (centerMap) positionMap.setView(fallback, 6);
     }
     positionMap.invalidateSize();
+    syncObjectPin(pos, centerMap);
     await syncObjectMarkers(positionMap, pos, seq);
   } catch {
     if (seq === state.loadSeq) el.textContent = 'Karte nicht verfügbar. Position weiterhin über Koordinaten oder Geräteposition setzen.';
   }
+}
+
+/** Objekt und gestrichelte Linie zur Kamera zeichnen oder entfernen. */
+function syncObjectPin(pos, centerMap) {
+  const o = state.object;
+  if (!o) {
+    positionMap.removeLayer(objectPin);
+    positionMap.removeLayer(objectLine);
+    return;
+  }
+  objectPin.setLatLng([o.lat, o.lon]).addTo(positionMap);
+  if (!pos) {
+    positionMap.removeLayer(objectLine);
+    if (centerMap) positionMap.setView([o.lat, o.lon], 18);
+    return;
+  }
+  const both = [[o.lat, o.lon], [pos.lat, pos.lon]];
+  objectLine.setLatLngs(both).addTo(positionMap);
+  if (centerMap) positionMap.fitBounds(both, { maxZoom: 18, padding: [40, 40] });
 }
 
 const OBJECT_TAGS = Object.freeze({
@@ -1016,13 +1184,6 @@ const OBJECT_TAGS = Object.freeze({
   defibrillator: ['emergency', 'defibrillator'],
   fire_station: ['amenity', 'fire_station']
 });
-
-function distanceBetweenMeters(a, b) {
-  const meanLat = ((a.lat + b.lat) / 2) * Math.PI / 180;
-  const dx = (b.lon - a.lon) * Math.cos(meanLat) * 111320;
-  const dy = (b.lat - a.lat) * 111320;
-  return Math.hypot(dx, dy);
-}
 
 // Suchradius für Objekte auf der kleinen Karte (Meter). Wachen fotografiert man aus größerer Entfernung, und ihr Punkt in
 // OpenStreetMap kann mitten im Gebäude liegen: 60 m wie in OpenFireMap (Config.photos.radiusM.fire_station).
@@ -1047,10 +1208,10 @@ async function syncObjectMarkers(map, pos, photoSeq) {
     if (request !== objectMarkerSeq || photoSeq !== state.loadSeq || !state.pos) return;
 
     const nearby = points
-      .map((point) => ({ ...point, distance: distanceBetweenMeters(pos, point) }))
+      .map((point) => ({ ...point, distance: distanceM(pos.lat, pos.lon, point.lat, point.lon) }))
       .filter((point) => point.distance <= objectRadiusM(state.kind))
       .sort((a, b) => a.distance - b.distance);
-    const label = KIND_LABELS_DE[state.kind] ?? state.kind;
+    const label = labelFor(state.kinds, state.kind);
     // Legende zeigt das Symbol des nächsten Objekts, z. B. „U“ beim Unterflurhydranten
     if (nearby.length) $('legend-object').innerHTML = objectSymbol(state.kind, nearby[0].tags);
     for (const point of nearby) {
@@ -1205,8 +1366,10 @@ window.addEventListener('resize', () => {
 function currentErrors() {
   const errors = validateBeforeSave({
     kind: state.kind,
+    kinds: state.kinds.offered,
     lat: state.pos?.lat,
     lon: state.pos?.lon,
+    object: state.object,
     checklist: state.checklist,
     width: state.photo?.width,
     height: state.photo?.height
@@ -1240,6 +1403,7 @@ async function renderCurrent(rects) {
   const info = {
     lat: state.pos.lat,
     lon: state.pos.lon,
+    object: state.object,
     accuracyM: state.pos.accuracyM,
     bearingDeg: state.pos.origin === 'photo' ? s.bearingDeg : null,
     date: s.date
@@ -1251,6 +1415,7 @@ async function renderCurrent(rects) {
 function describe({ bytes, width, height, info }) {
   const kept = [
     `Position ${info.lat.toFixed(6)}, ${info.lon.toFixed(6)}`,
+    info.object ? `Objektposition ${info.object.lat.toFixed(6)}, ${info.object.lon.toFixed(6)}` : null,
     Number.isFinite(info.accuracyM) ? `Genauigkeit ±${Math.round(info.accuracyM)} m` : null,
     Number.isFinite(info.bearingDeg) ? `Blickrichtung ${Math.round(info.bearingDeg)}°` : null,
     info.date ? `Datum ${info.date}${state.photo.source.dateFromFile ? ' (Dateidatum)' : ''}` : null
@@ -1314,6 +1479,7 @@ $('save').addEventListener('click', async () => {
         savedName: out.name,
         bytes: out.bytes,
         pos: { ...state.pos },
+        object: out.info.object ? { ...out.info.object } : null,
         rects: rb?.open.length ? null : takenRects,
         note: item.status === 'duplicate' ? item.note : null
       });
@@ -1380,7 +1546,8 @@ $('save').addEventListener('click', async () => {
       sha: r.sha,
       fingerprint: r.fingerprint,
       hasGps: true,
-      pos: r.pos
+      pos: r.pos,
+      object: r.object ?? null
     })),
     index: 0
   };
@@ -1390,3 +1557,9 @@ $('save').addEventListener('click', async () => {
   );
   renderBatch();
 })();
+
+// --- Arten des Herausgebers ------------------------------------------------------
+
+useKinds(state.kinds); // sofort bedienbar, die Arten kommen gleich nach
+loadKinds();
+$('repo').addEventListener('change', loadKinds);

@@ -14,8 +14,8 @@
       <p class="hint back" id="back-wrap" hidden><a id="back-link" href="#">← Fotoverzeichnis</a></p>
       <h1>Foto bearbeiten</h1>
       <p class="lead">
-        Für Fotos von Hydranten, Ansaugpunkten, Zisternen, Defibrillatoren und Feuerwachen. Bearbeitet wird <strong>nur in diesem Browser</strong>.
-        Hochgeladen wird erst das bereinigte Foto, mit einem Knopf direkt als Pull Request in das Quell-Repo deiner Wehr.
+        Für Fotos: <span id="lead-kinds">Hydranten, Ansaugpunkte, Zisternen, Defibrillatoren und Feuerwachen</span>. Bearbeitet wird <strong>nur in diesem Browser</strong>.
+        Hochgeladen wird erst das bereinigte Foto, mit einem Knopf direkt als Pull Request in das Quell-Repo eures Fotoverzeichnisses.
         Dort prüft eine zweite Person, bevor etwas veröffentlicht wird.
       </p>
       <p class="hint"><a id="manage-link" href="../manage/">Meine Fotos</a>: eingereichte Fotos ansehen und löschen.</p>
@@ -74,7 +74,7 @@
         <p class="hint">Gleich nach der Auswahl prüft die Seite jedes Foto auf Gesichter, Personen, Kfz-Kennzeichen und anzügliche Inhalte, im Hintergrund und nur in diesem Browser.
           Funde sind beim Öffnen schon geschwärzt. Beim ersten Mal lädt die Seite dafür einmalig die Prüfmodelle (rund 130 MB).
           Gleichzeitig erscheint eine Karte mit Kameraposition und, wenn in den OpenStreetMap-Daten vorhanden, dem nahen Objekt. Dafür werden Kartenkacheln von OpenStreetMap und OpenFireMap geladen; beide erhalten deine IP-Adresse und die angefragten Kartenbereiche. Das Foto wird nicht übertragen.</p>
-        <p class="hint">Je Objekt nimmt die Seite höchstens 3 Fotos an (Feuerwache: 5), veröffentlichte Fotos zählen mit.</p>
+        <p class="hint">Je Feuerwehr-Objekt nimmt die Seite höchstens 3 Fotos an (Feuerwache: 5), veröffentlichte Fotos zählen mit.</p>
         <p class="hint">Tipp: 3 bis 8 m vom Objekt entfernt stehen, Objekt und Umgebung (Bordstein, Laterne, Schild) ins Bild.</p>
       </section>
 
@@ -112,7 +112,16 @@
               <p class="hint">Das blaue Fadenkreuz zeigt, wo die Kamera stand. Objekte aus OpenStreetMap haben dieselben Symbole wie auf OpenFireMap.</p>
               <div class="map-legend" aria-label="Kartenzeichen">
                 <span><span class="map-legend-icon" aria-hidden="true"><svg width="28" height="28" viewBox="0 0 44 44"><g fill="none" stroke="white" stroke-width="5"><path d="M22 0V44M0 22H44"/><circle cx="22" cy="22" r="7"/></g><g fill="none" stroke="#2563eb" stroke-width="2"><path d="M22 0V44M0 22H44"/><circle cx="22" cy="22" r="7"/></g></svg></span> Kameraposition</span>
-                <span><span id="legend-object" class="map-legend-icon" aria-hidden="true"></span> passendes Objekt</span>
+                <span class="object-only" hidden><span class="map-legend-icon object-pin-sample" aria-hidden="true"></span> Objekt, von dir gesetzt</span>
+                <span id="legend-osm"><span id="legend-object" class="map-legend-icon" aria-hidden="true"></span> passendes Objekt laut OpenStreetMap</span>
+              </div>
+              <div class="object-only" hidden>
+                <div class="row map-sets" role="group" aria-label="Was setzt ein Tipp auf die Karte?">
+                  <span class="hint">Tipp auf die Karte setzt:</span>
+                  <button type="button" id="map-sets-camera" class="secondary" aria-pressed="true">Kamera</button>
+                  <button type="button" id="map-sets-object" class="secondary" aria-pressed="false">Objekt</button>
+                </div>
+                <p class="hint">„Objekt“ wählen, wenn das Foto dort erscheinen soll, wo das fotografierte Objekt steht (orange Raute).</p>
               </div>
               <p class="hint">Fadenkreuz ziehen oder auf die Karte tippen, um die Kameraposition zu korrigieren. Ein Objekt ist nur sichtbar, wenn es in OpenStreetMap erfasst und in der geladenen Region verfügbar ist.</p>
               <div id="position-map" class="position-map" role="application" aria-label="Karte mit Objekt- und Kameraposition"></div>
@@ -139,6 +148,18 @@
               <input id="pos-text" inputmode="decimal" placeholder="49.45395, 11.07755" autocomplete="off" />
             </label>
             <button type="button" id="pos-manual" class="secondary">Übernehmen</button>
+          </div>
+          <div class="object-only" hidden>
+            <h3>Objekt (freiwillig)</h3>
+            <p class="hint">Lohnt sich, wenn du weiter weg standest, z. B. bei einem Gebäude oder Turm: Dann erscheint das Foto am Objekt statt an deinem Standort. Oben bei der Karte „Objekt“ wählen und auf das Objekt tippen. Diese Position wird mit dem Foto veröffentlicht.</p>
+            <p id="object-status" class="status" role="status"></p>
+            <div class="row">
+              <label class="grow">Objekt von Hand (Breite, Länge)
+                <input id="object-text" inputmode="decimal" placeholder="49.45395, 11.07755" autocomplete="off" />
+              </label>
+              <button type="button" id="object-manual" class="secondary">Übernehmen</button>
+              <button type="button" id="object-remove" class="secondary" disabled>Objekt entfernen</button>
+            </div>
           </div>
         </section>
 

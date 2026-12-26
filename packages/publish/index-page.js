@@ -77,7 +77,7 @@ function allPhotos(cells) {
 function groupingInput(photos, places) {
   const lookup = {
     cells: places?.cells && typeof places.cells === 'object' ? places.cells : {},
-    files: Object.fromEntries(photos.map((p) => [p.id, { cell: p.cell, lat: p.lat, lon: p.lon }]))
+    files: Object.fromEntries(photos.map((p) => [p.id, { cell: p.cell, lat: p.lat, lon: p.lon, object: p.object }]))
   };
   return { lookup, grouped: photos.map((p) => ({ ...p, sha: p.id, state: 'published' })) };
 }
@@ -159,7 +159,7 @@ export function deleteLink(uploadUrl, p = null) {
   u.searchParams.delete('back');
   u.searchParams.delete('move');
   if (p) {
-    if (!/^[a-z_]+$/.test(p.kind ?? '') || !/^[0-9a-f]{16}$/.test(p.id ?? '')) return null;
+    if (!isKind(p.kind) || !/^[0-9a-f]{16}$/.test(p.id ?? '')) return null;
     u.searchParams.set('delete', `${p.kind}.${p.id}`);
     if (p.date) u.searchParams.set('date', p.date);
     if (hasPos(p)) {
@@ -278,10 +278,8 @@ export function renderIndexPage(manifest, cells, { uploadUrl, places, mapAssets 
                 );
               })()
             : '';
-        // „Meine Fotos“ kennt bisher nur die Feuerwehr-Arten: für andere keine Links, die dort ins Leere führen
-        const managed = KINDS.includes(p.kind);
-        const fix = managed ? positionLink(uploadUrl, p) : null;
-        const remove = managed ? deleteLink(uploadUrl, p) : null;
+        const fix = positionLink(uploadUrl, p);
+        const remove = deleteLink(uploadUrl, p);
         photoPopups.set(
           id,
           `<div popover id="${id}" class="photopop"><p><b>${esc(title)}</b></p>` +

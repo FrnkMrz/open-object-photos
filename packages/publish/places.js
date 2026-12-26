@@ -141,7 +141,7 @@ export async function buildPlaces({ published, previous = {}, overrides = {}, fe
   for (const p of published) {
     const cell = cellKey(cellOf(p.lat, p.lon, CELL_ZOOM));
     keys.add(cell);
-    files[gitBlobSha(p.bytes)] = { cell, kind: p.kind, lat: p.lat, lon: p.lon };
+    files[gitBlobSha(p.bytes)] = { cell, kind: p.kind, lat: p.lat, lon: p.lon, ...(p.object ? { object: { lat: p.object.lat, lon: p.object.lon } } : {}) };
   }
   const cells = {};
   const todo = [];

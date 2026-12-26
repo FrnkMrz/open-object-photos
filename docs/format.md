@@ -39,7 +39,7 @@ Schemas: [manifest](../schema/manifest.schema.json), [Zellindex](../schema/cell-
   `"objectCells": { "139138/89523": { "139138/89519": { "viewpoint": 1 } } }`: Das Objekt steht in `139138/89523`, das Foto
   liegt in `139138/89519`. Wer Fotos an einem Objekt sucht, lädt auch diese Zellen. Wer das Feld nicht kennt, findet die
   Fotos wie bisher an der Kamera.
-- `kinds` (optional): eigene Arten des Herausgebers, z. B. `"kinds": { "bench": { "label": "Sitzbank", "radiusM": 30 } }`.
+- `kinds` (optional, darf leer sein): zeigt, dass der Herausgeber andere Arten und Objektpositionen zulässt, und nennt seine eigenen Arten, z. B. `"kinds": { "bench": { "label": "Sitzbank", "radiusM": 30 } }`.
   `label` ist Pflicht (höchstens 60 Zeichen), `radiusM` der Suchradius (1 bis 150). Eingebaute Arten stehen nie darin.
 - `bbox` umfasst Kamera- und Objektpositionen.
 - `test: true` markiert Testdaten. Apps zeigen sie nur auf ausdrücklichen Wunsch.

@@ -176,7 +176,9 @@ describe('Freie Arten', () => {
     expect(html).not.toContain('Bank <b>');
     expect(html).toContain('id="k-bench"');
     expect(html).toContain('Fotos, zugeordnet über ihre Position.');
-    expect(html).not.toContain('Position korrigieren');
+    // „Meine Fotos“ kennt jetzt alle Arten
+    expect(html).toContain('move=bench.');
+    expect(html).toContain('delete=bench.');
     const fire = page([photo('a', 'fire_hydrant')]);
     expect(fire).toContain('Position korrigieren');
     expect(fire).toContain('Fotos von Hydranten');

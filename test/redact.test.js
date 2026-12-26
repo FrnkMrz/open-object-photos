@@ -161,7 +161,7 @@ describe('Einreichen über GitHub', () => {
   it('githubUploadUrl zeigt auf den Ordner der Art', () => {
     expect(githubUploadUrl('ff-rollhofen/fotos-quelle', 'fire_hydrant')).toBe('https://github.com/ff-rollhofen/fotos-quelle/upload/main/photos/fire_hydrant');
     expect(() => githubUploadUrl('x', 'fire_hydrant')).toThrow();
-    expect(() => githubUploadUrl('a/b', 'auto')).toThrow();
+    expect(() => githubUploadUrl('a/b', '../auto')).toThrow();
     expect(() => githubUploadUrl('a/b', 'fire_hydrant', '../x')).toThrow();
   });
 });

@@ -5,10 +5,10 @@
  * Ergebnis ist immer ein JPEG, das checkPhotoMetadata() besteht: nur GPS-Position, Genauigkeit,
  * Blickrichtung, Datum (ohne Uhrzeit) und Ausrichtung = 1. Alles andere aus dem Original fällt weg.
  */
-import { DEFAULT_MATCH_RADIUS_M, GENERAL_KIND, KINDS, MAX_PHOTOS_PER_OBJECT, MIN_LONG_EDGE_PX } from '../core/constants.js';
+import { DEFAULT_MATCH_RADIUS_M, GENERAL_KIND, isKind, KINDS, MAX_PHOTOS_PER_OBJECT, MIN_LONG_EDGE_PX } from '../core/constants.js';
 import { distanceM, isValidLatLon } from '../core/geo.js';
 import { isHeif, readHeifMetadata } from '../core/heif.js';
-import { buildExifSegment, checkPhotoMetadata, parseJpeg, readJpegMetadata, rewriteJpeg } from '../core/jpeg-exif.js';
+import { buildExifSegment, checkPhotoMetadata, objectPositionProblem, parseJpeg, readJpegMetadata, rewriteJpeg } from '../core/jpeg-exif.js';
 
 export { DEFAULT_MATCH_RADIUS_M, KINDS, MAX_PHOTOS_PER_OBJECT };
 
@@ -44,7 +44,7 @@ export const CHECKLIST_DE = Object.freeze([
   { id: 'persons', text: 'Keine erkennbare Person, kein Gesicht' },
   { id: 'plates', text: 'Kein lesbares Kfz-Kennzeichen' },
   { id: 'addresses', text: 'Keine lesbare Hausnummer, kein Name, keine Adresse, kein Klingelschild' },
-  { id: 'object', text: 'Das Objekt (Hydrant, Ansaugpunkt, Zisterne, Defibrillator oder Wache) ist zu sehen' },
+  { id: 'object', text: 'Das fotografierte Objekt ist zu sehen' },
   // Rechtebestätigung: nie vorausgefüllt, gilt nach dem Abhaken für die ganze Sitzung (confirm: true)
   { id: 'rights', confirm: true, text: RIGHTS_TEXT }
 ]);
@@ -137,15 +137,18 @@ export function scaleRects(rects, scale) {
 /**
  * Prüft die Angaben vor dem Speichern. Liefert eine Liste deutscher Fehlermeldungen (leer = ok).
  * width/height: Größe des Fotos; zu kleine Fotos lehnt die Veröffentlichung ab (MIN_LONG_EDGE_PX), darum schon hier.
- * @param {{kind?:string, lat?:number|null, lon?:number|null, checklist?:Record<string,boolean>, width?:number, height?:number}} s
+ * kinds: erlaubte Arten (ohne Angabe die Feuerwehr-Arten); object: Position des fotografierten Objekts, freiwillig.
+ * @param {{kind?:string|null, kinds?:readonly string[], lat?:number|null, lon?:number|null, object?:{lat:number,lon:number}|null, checklist?:Record<string,boolean>, width?:number, height?:number}} s
  */
-export function validateBeforeSave({ kind, lat, lon, checklist = {}, width, height }) {
+export function validateBeforeSave({ kind, kinds = KINDS, lat, lon, object = null, checklist = {}, width, height }) {
   const errors = [];
   if (width && height && Math.max(width, height) < MIN_LONG_EDGE_PX) {
     errors.push(`Foto zu klein (${width}×${height} px, mindestens ${MIN_LONG_EDGE_PX} px an der langen Seite). Bitte das Original statt einer verkleinerten Kopie wählen.`);
   }
-  if (!KINDS.includes(kind)) errors.push('Bitte die Art wählen.');
+  if (!kinds.includes(kind)) errors.push('Bitte die Art wählen.');
   if (!isValidLatLon(lat, lon) || (lat === 0 && lon === 0)) errors.push('Position fehlt: aus dem Foto, vom Gerät oder von Hand eintragen.');
+  const problem = object ? objectPositionProblem({ lat, lon }, object) : null;
+  if (problem) errors.push(`${problem}. Bitte das Objekt neu setzen oder entfernen.`);
   const missing = CHECKLIST_DE.filter((c) => !c.confirm && !checklist[c.id]);
   if (missing.length) errors.push(`Checkliste nicht vollständig (${missing.length} offen).`);
   if (!checklist.rights) errors.push('Bitte bestätigen, dass du die Fotos selbst aufgenommen hast und sie unter der Lizenz des Verzeichnisses freigibst.');
@@ -210,7 +213,7 @@ export function parseRepo(text) {
 export function githubUploadUrl(repo, kind, branch = 'main') {
   const r = parseRepo(repo);
   if (!r) throw new Error('Ungültiges Repo (Form: konto/repo)');
-  if (!KINDS.includes(kind)) throw new Error(`Unbekannte Art "${kind}"`);
+  if (!isKind(kind)) throw new Error(`Unbekannte Art "${kind}"`);
   if (!/^[A-Za-z0-9._/-]{1,100}$/.test(branch) || branch.includes('..')) throw new Error('Ungültiger Zweig');
   return `https://github.com/${r}/upload/${branch}/photos/${kind}`;
 }
@@ -225,18 +228,26 @@ export function parseLatLonText(text) {
   return isValidLatLon(lat, lon) && !(lat === 0 && lon === 0) ? { lat, lon } : null;
 }
 
+/** Vorkommende Arten: erst die Feuerwehr-Arten in fester Reihenfolge, dann die übrigen nach Anzeigename. */
+export function kindsInOrder(kinds, custom) {
+  const used = new Set(kinds);
+  const others = [...used].filter((k) => !KINDS.includes(k) && isKind(k)).sort((a, b) => kindLabelDe(a, custom).localeCompare(kindLabelDe(b, custom), 'de'));
+  return [...KINDS.filter((k) => used.has(k)), ...others];
+}
+
 /**
  * Sammelmodus: Stand der Liste und bereite (bereinigte, noch nicht eingereichte) Dateien je Art.
  * Status: open = noch zu bearbeiten, done = bereinigt und bereit, sent = eingereicht, skipped = übersprungen,
  * duplicate = doppelt (beim Auswählen aussortiert).
  * @param {Array<{status:'open'|'done'|'sent'|'skipped'|'duplicate', kind?:string|null, savedName?:string|null}>} items
+ * @param {Record<string,{label?:string}>} [custom]  eigene Arten des Herausgebers (Beschriftung)
  * @returns {{ total:number, done:number, sent:number, skipped:number, duplicate:number, open:number, byKind:Array<{kind:string, label:string, names:string[]}> }}
  */
-export function summarizeBatch(items) {
+export function summarizeBatch(items, custom) {
   const count = (s) => items.filter((i) => i.status === s).length;
-  const byKind = KINDS.map((kind) => ({
+  const byKind = kindsInOrder(items.map((i) => i.kind), custom).map((kind) => ({
     kind,
-    label: KIND_LABELS_DE[kind],
+    label: kindLabelDe(kind, custom),
     names: items.filter((i) => i.status === 'done' && i.kind === kind && i.savedName).map((i) => i.savedName)
   })).filter((g) => g.names.length);
   return { total: items.length, done: count('done'), sent: count('sent'), skipped: count('skipped'), duplicate: count('duplicate'), open: count('open'), byKind };

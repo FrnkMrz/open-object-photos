@@ -12,7 +12,10 @@
  * die Freigabe-Prüfung beim Veröffentlichen bleibt unverändert.
  * Reine Logik ohne DOM; fetch wird übergeben (testbar).
  */
-import { KIND_LABELS_DE, KINDS, parseRepo } from './core.js';
+import { isKind, KINDS } from '../core/constants.js';
+import { readJpegMetadata } from '../core/jpeg-exif.js';
+import { kindLabelDe, kindsInOrder, parseRepo } from './core.js';
+import { publisherKinds } from './kinds.js';
 
 export class SubmitError extends Error {}
 
@@ -42,9 +45,8 @@ export function bytesToBase64(bytes) {
 }
 
 /** Titel des Pull Requests, z. B. „Fotos: 3 × Hydrant, 1 × Feuerwache“. */
-export function pullRequestTitle(files) {
-  const counts = KINDS.map((k) => [k, files.filter((f) => f.kind === k).length]).filter(([, n]) => n);
-  const parts = counts.map(([k, n]) => `${n} × ${KIND_LABELS_DE[k]}`);
+export function pullRequestTitle(files, custom) {
+  const parts = kindsInOrder(files.map((f) => f.kind), custom).map((k) => `${files.filter((f) => f.kind === k).length} × ${kindLabelDe(k, custom)}`);
   return `${files.length === 1 ? 'Foto' : 'Fotos'}: ${parts.join(', ')}`;
 }
 
@@ -93,17 +95,52 @@ function messageFor(status, what, data) {
   return `GitHub meldet Fehler ${status} (${what}).${tail}`;
 }
 
-/** Lizenz aus publisher.json im Hauptzweig (für den Vermerk im Pull Request); null, wenn nicht lesbar. */
-async function readLicense(api, base) {
+/** publisher.json eines Zweigs (ohne Angabe: Hauptzweig); null, wenn nicht lesbar. */
+async function readPublisher(api, base) {
   try {
-    const res = await api('GET', `/contents/publisher.json?ref=${encodeURIComponent(base)}`, null, 'publisher.json lesen');
+    const res = await api('GET', `/contents/publisher.json${base ? `?ref=${encodeURIComponent(base)}` : ''}`, null, 'publisher.json lesen');
     if (!res.ok || typeof res.data?.content !== 'string') return null;
     const bin = atob(res.data.content.replace(/\s/g, ''));
     const json = JSON.parse(new TextDecoder().decode(Uint8Array.from(bin, (c) => c.charCodeAt(0))));
-    return typeof json.license === 'string' && /^[A-Za-z0-9.+-]{1,40}$/.test(json.license) ? json.license : null;
+    return json && typeof json === 'object' ? json : null;
   } catch {
     return null;
   }
+}
+
+/** Lizenz für den Vermerk im Pull Request; null, wenn sie fehlt oder unbrauchbar ist. */
+const licenseOf = (p) => (typeof p?.license === 'string' && /^[A-Za-z0-9.+-]{1,40}$/.test(p.license) ? p.license : null);
+
+/**
+ * Erlaubte Arten aus publisher.json des Quell-Repos (siehe kinds.js); null, wenn die Datei nicht lesbar ist.
+ * @param {{ token:string, repo:string, fetch?:typeof fetch }} o
+ */
+export async function loadPublisherKinds({ token, repo, fetch }) {
+  const tok = parseToken(token);
+  const r = parseRepo(repo);
+  if (!tok || !r) return null;
+  const publisher = await readPublisher(githubApi({ token: tok, repo: r, fetch }).api);
+  return publisher ? publisherKinds(publisher) : null;
+}
+
+/** Trägt die bereinigte Datei eine Objektposition? */
+function hasObjectPosition(bytes) {
+  try {
+    return Boolean(readJpegMetadata(bytes).object);
+  } catch {
+    return false; // kein lesbares JPEG: das meldet die Prüfung im Pull Request
+  }
+}
+
+/** Andere Arten und Objektpositionen nur, wenn der Herausgeber sie zulässt: sonst scheitert später seine Veröffentlichung. */
+function assertAllowed(files, publisher) {
+  const special = files.filter((f) => !KINDS.includes(f.kind) || hasObjectPosition(f.bytes));
+  if (!special.length) return;
+  if (!publisher) throw new SubmitError('Die erlaubten Arten ließen sich nicht prüfen (publisher.json im Quell-Repo nicht lesbar). Bitte erneut versuchen.');
+  const allowed = publisherKinds(publisher);
+  const wrong = special.find((f) => !allowed.offered.includes(f.kind));
+  if (wrong) throw new SubmitError(`Die Art "${kindLabelDe(wrong.kind, allowed.custom)}" ist in publisher.json des Quell-Repos nicht vorgesehen. Bitte eine andere Art wählen.`);
+  if (!allowed.open) throw new SubmitError('Dieses Quell-Repo nimmt noch keine Objektposition an (in publisher.json fehlt "kinds"). Bitte die Objektposition entfernen.');
 }
 
 /**
@@ -200,7 +237,7 @@ export async function submitPhotos({
     throw new SubmitError('Bitte zuerst bestätigen, dass du die Fotos selbst aufgenommen hast und sie unter der Lizenz des Verzeichnisses freigibst.');
   }
   for (const f of files) {
-    if (!KINDS.includes(f.kind)) throw new SubmitError(`Unbekannte Art "${f.kind}"`);
+    if (!isKind(f.kind)) throw new SubmitError(`Unbekannte Art "${f.kind}"`);
     if (!/^[A-Za-z0-9_-]+\.jpg$/.test(f.name)) throw new SubmitError(`Ungültiger Dateiname "${f.name}"`);
   }
 
@@ -212,7 +249,9 @@ export async function submitPhotos({
   const ref = await get(`/git/ref/heads/${encodeURIComponent(base)}`, 'Hauptzweig lesen');
   const baseSha = ref.data.object.sha;
   const commit = await get(`/git/commits/${baseSha}`, 'Stand lesen');
-  const license = await readLicense(api, base);
+  const publisher = await readPublisher(api, base);
+  const license = licenseOf(publisher);
+  assertAllowed(files, publisher);
   const baseTree = commit.data.tree.sha;
 
   const branch = requestId ? `foto/${requestId.toLowerCase()}` : branchName(now);
@@ -318,7 +357,7 @@ export async function submitPhotos({
   const pr = await api(
     'POST',
     '/pulls',
-    { title: pullRequestTitle(sent), head: branch, base, body },
+    { title: pullRequestTitle(sent, publisherKinds(publisher).custom), head: branch, base, body },
     'Pull Request anlegen'
   );
   if (!pr.ok) {
