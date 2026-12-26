@@ -47,3 +47,7 @@ Formular an GitHub explizit URL-kodiert mit eigener Client-Kennung.
 Für die Diagnose nur den Fehlernamen und die Statusnummer verwenden.
 Keine Anmeldecodes, URLs mit Parametern, Cookies oder Token protokollieren.
 Nach einem Fehler die Anmeldung neu starten, da der Code nur einmal gilt.
+
+Beim Token-Austausch nutzt der Worker `redirect: 'manual'`. Damit folgt er
+keiner Weiterleitung und behandelt auch 3xx als Fehler. Der Modus `error`
+wird mit dem eingestellten Kompatibilitätsdatum ohne Zusatzflag abgelehnt.
