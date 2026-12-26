@@ -4,9 +4,11 @@
 // Ortsnamen kommen aus places.json im öffentlichen Verzeichnis (raw.githubusercontent.com, ohne Token); von Hand gewählte
 // Orte (orte.json im Quell-Repo) gehen vor.
 import { REPO_KEY, TOKEN_KEY, readLogin } from '../access-storage.js';
-import { boxAround, KIND_LABELS_DE, KINDS, OSM_TAGS, parseMoveTarget, parseRepo } from '../packages/redact/core.js';
+import { boxAround, kindsInOrder, KINDS, OSM_TAGS, parseMoveTarget, parseRepo } from '../packages/redact/core.js';
 import { parseToken } from '../packages/redact/github.js';
-import { changePhotoKind, changePlace, deletePhotos, listPhotos, loadPlaceOverrides, movePhoto, photoBytes, withdrawPhotos } from '../packages/redact/manage.js';
+import { changePhotoKind, changePlace, deletePhotos, listPhotos, loadPlaceOverrides, movePhoto, photoBytes, setObjectPosition, withdrawPhotos } from '../packages/redact/manage.js';
+import { labelFor, publisherKinds } from '../packages/redact/kinds.js';
+import { isKind } from '../packages/core/constants.js';
 import { readJpegMetadata } from '../packages/core/jpeg-exif.js';
 import { openViewer } from './viewer.js';
 import { firstPath, groupByDate, groupByPlace, groupBySameObject, locate, placeChoices, placeLabel } from '../packages/redact/grouping.js';
@@ -37,6 +39,7 @@ const publicRepo = parseRepo(new URLSearchParams(location.search).get('public') 
 
 const state = {
   photos: [],
+  kinds: publisherKinds(null), // Arten des Herausgebers, kommen mit der Fotoliste
   filter: 'all',
   view: VIEWS.some(([v]) => v === read(VIEW_KEY)) ? read(VIEW_KEY) : 'date',
   places: null, // null: lädt noch, false: nicht verfügbar
@@ -48,6 +51,8 @@ const state = {
   queued: new Set(),
   info: new Map() // Pfad → Versprechen mit Bild-Adresse, Position und Kennung (je Foto nur einmal geladen)
 };
+
+const labelOf = (kind) => labelFor(state.kinds, kind);
 
 function status(text, kind) {
   $('status').className = `status ${kind ?? ''}`;
@@ -92,12 +97,15 @@ function photoInfo(p, bytes = null) {
 /** Link zu OpenFireMap: veröffentlichte Fotos öffnen dort gleich das Foto, eingereichte nur die Stelle. */
 function mapLinkOf(meta, id, kind) {
   if (!meta) return null;
-  const query = id ? `?photo=${kind}.${id}` : '';
-  return { href: `${MAP_URL}${query}#18/${meta.lat.toFixed(6)}/${meta.lon.toFixed(6)}`, text: id ? 'Auf der Karte zeigen' : 'Stelle auf der Karte' };
+  const known = id && KINDS.includes(kind); // OpenFireMap zeigt nur Fotos der Feuerwehr-Arten
+  const query = known ? `?photo=${kind}.${id}` : '';
+  return { href: `${MAP_URL}${query}#18/${meta.lat.toFixed(6)}/${meta.lon.toFixed(6)}`, text: known ? 'Auf der Karte zeigen' : 'Stelle auf der Karte' };
 }
 
 // Nicht verschiebbar, solange schon eine Löschung oder Korrektur auf Freigabe wartet (sonst zwei Kopien nach dem Mergen)
 const canMove = (p) => p.state === 'published' && !p.deletePending && !p.movePending && !p.kindPending;
+// Neue Objektpositionen nur, wenn der Herausgeber sie zulässt; eine vorhandene lässt sich immer entfernen
+const canSetObject = (p, meta) => canMove(p) && (state.kinds.open || Boolean(meta.object));
 // Die Art lässt sich auch bei eingereichten Fotos ändern (im offenen Pull Request)
 const canChangeKind = (p) => p.state === 'pending' || canMove(p);
 // Den Ort gibt es erst nach der Veröffentlichung (places.json); er hängt an der Stelle, nicht an der Datei
@@ -206,22 +214,19 @@ async function showPhoto(p, { edit = false, target = null } = {}) {
       edit,
       target,
       info: (x) => photoInfo(x),
-      title: (x) => `${KIND_LABELS_DE[x.kind]} ${x.date ? x.date.split('-').reverse().join('.') : ''}`.trim(),
+      title: (x) => `${labelOf(x.kind)} ${x.date ? x.date.split('-').reverse().join('.') : ''}`.trim(),
       mapLink: (x, d) => mapLinkOf(d.meta, d.id, x.kind),
       canMove,
+      canSetObject,
+      canPlaceObject: () => state.kinds.open,
       canChangeKind,
       canChangePlace,
       placeForm: (x) => placeForm([x]),
       onPlace: (x, place) => savePlace([x], place),
-      kinds: KINDS.map((k) => [k, KIND_LABELS_DE[k]]),
+      kinds: state.kinds.offered.map((k) => [k, labelOf(k)]),
       objects: (x, meta) => (OSM_TAGS[x.kind] ? { tag: OSM_TAGS[x.kind], bbox: boxAround(meta.lat, meta.lon) } : null),
-      onSave: async (x, pos) => {
-        const r = await movePhoto({ token, repo, path: x.path, lat: pos.lat, lon: pos.lon });
-        x.movePending = { pr: r.pr, prUrl: r.prUrl }; // vor dem Zurückkehren: die Großansicht blendet „Position korrigieren“ dann aus
-        const li = state.cards.get(x.path);
-        if (li) addBadge(li.querySelector('.text') ?? li, 'Positionskorrektur wartet auf Freigabe · ', x.movePending);
-        return r;
-      },
+      onSave: async (x, pos) => markMoved(x, await movePhoto({ token, repo, path: x.path, lat: pos.lat, lon: pos.lon })),
+      onObject: async (x, object) => markMoved(x, await setObjectPosition({ token, repo, path: x.path, object })),
       onKind: async (x, kind) => {
         const r = await changePhotoKind({ token, repo, path: x.path, kind, pr: x.state === 'pending' ? x.pr : null });
         if (r.pending) renamePending(x, r.newPath, kind);
@@ -236,6 +241,14 @@ async function showPhoto(p, { edit = false, target = null } = {}) {
   } catch (e) {
     status(e.message, 'warn');
   }
+}
+
+/** Neue Kamera- oder Objektposition wartet: Hinweis an der Karte; die Großansicht blendet die Knöpfe dann aus. */
+function markMoved(x, r) {
+  x.movePending = { pr: r.pr, prUrl: r.prUrl };
+  const li = state.cards.get(x.path);
+  if (li) addBadge(li.querySelector('.text') ?? li, 'Positionskorrektur wartet auf Freigabe · ', x.movePending);
+  return r;
 }
 
 /** Eingereichtes Foto liegt jetzt unter neuem Pfad: alles, was sich den Pfad merkt, umziehen und die Liste neu zeichnen. */
@@ -272,8 +285,8 @@ const observer = new IntersectionObserver(
 // --- Anzeige -------------------------------------------------------------------
 
 function renderFilters() {
-  const counts = Object.fromEntries(KINDS.map((k) => [k, state.photos.filter((p) => p.kind === k).length]));
-  const options = [['all', `Alle (${state.photos.length})`], ...KINDS.filter((k) => counts[k]).map((k) => [k, `${KIND_LABELS_DE[k]} (${counts[k]})`])];
+  const present = kindsInOrder(state.photos.map((p) => p.kind), state.kinds.custom);
+  const options = [['all', `Alle (${state.photos.length})`], ...present.map((k) => [k, `${labelOf(k)} (${state.photos.filter((p) => p.kind === k).length})`])];
   if (!options.some(([k]) => k === state.filter)) state.filter = 'all';
   $('filters').hidden = state.photos.length === 0;
   $('filters').replaceChildren(
@@ -320,7 +333,7 @@ function card(p) {
   const label = document.createElement('label');
   // Klick aufs Bild öffnet die Großansicht; ausgewählt (zum Löschen) wird nur über das Kästchen darunter
   const thumb = Object.assign(document.createElement('button'), { type: 'button', className: 'thumb', textContent: 'Lädt …' });
-  thumb.setAttribute('aria-label', `Foto groß anzeigen: ${KIND_LABELS_DE[p.kind]}${p.date ? ` ${p.date}` : ''}`);
+  thumb.setAttribute('aria-label', `Foto groß anzeigen: ${labelOf(p.kind)}${p.date ? ` ${p.date}` : ''}`);
   thumb.addEventListener('click', () => showPhoto(p));
   const meta = Object.assign(document.createElement('div'), { className: 'meta' });
   const box = Object.assign(document.createElement('input'), { type: 'checkbox' });
@@ -332,7 +345,7 @@ function card(p) {
   });
   const text = Object.assign(document.createElement('span'), { className: 'text' });
   // Wie in der Galerie: kurze Zeile unter dem Bild, das Kästchen davor wählt zum Löschen aus
-  text.append(`${KIND_LABELS_DE[p.kind]} · ${p.date ? p.date.split('-').reverse().join('.') : 'ohne Datum'}`);
+  text.append(`${labelOf(p.kind)} · ${p.date ? p.date.split('-').reverse().join('.') : 'ohne Datum'}`);
   if (p.state === 'pending') {
     li.classList.add('pending');
     const badge = Object.assign(document.createElement('span'), { className: 'badge' });
@@ -459,7 +472,7 @@ function renderGrid() {
   if (state.view !== 'date' && state.places === false) {
     note.textContent = 'Ortsnamen sind noch nicht verfügbar (sie entstehen bei der nächsten Veröffentlichung).';
   }
-  const groups = state.view === 'date' ? groupByDate(photos) : state.view === 'place' ? groupByPlace(photos, places) : groupBySameObject(photos, places);
+  const groups = state.view === 'date' ? groupByDate(photos) : state.view === 'place' ? groupByPlace(photos, places) : groupBySameObject(photos, places, undefined, state.kinds.custom);
   if (!state.open) state.open = new Set(firstPath(groups));
   $('grid').replaceChildren(...groups.map((g) => groupEl(g, 0)));
 }
@@ -489,6 +502,7 @@ async function load() {
   try {
     const r = await listPhotos({ token, repo });
     state.photos = r.photos;
+    state.kinds = r.kinds;
     state.selected.clear();
     renderFilters();
     renderViews();
@@ -508,8 +522,8 @@ async function load() {
  */
 async function selectRequestedDelete() {
   const q = new URLSearchParams(location.search);
-  const want = /^([a-z_]+)\.([0-9a-f]{16})$/.exec(q.get('delete') ?? '');
-  if (!want || !KINDS.includes(want[1])) return;
+  const want = /^([a-z][a-z0-9_]*)\.([0-9a-f]{16})$/.exec(q.get('delete') ?? '');
+  if (!want || !isKind(want[1])) return;
   const date = /^\d{4}-\d{2}-\d{2}$/.test(q.get('date') ?? '') ? q.get('date') : null;
   const candidates = state.photos.filter((p) => p.state === 'published' && p.kind === want[1] && (!date || p.date === date));
   if (!candidates.length) return status('Das Foto aus dem Link liegt nicht (mehr) im Quell-Repo.', 'warn');
@@ -547,8 +561,8 @@ async function selectRequestedDelete() {
  */
 async function openRequestedMove() {
   const q = new URLSearchParams(location.search);
-  const want = /^([a-z_]+)\.([0-9a-f]{16})$/.exec(q.get('move') ?? '');
-  if (!want || !KINDS.includes(want[1])) return;
+  const want = /^([a-z][a-z0-9_]*)\.([0-9a-f]{16})$/.exec(q.get('move') ?? '');
+  if (!want || !isKind(want[1])) return;
   const date = /^\d{4}-\d{2}-\d{2}$/.test(q.get('date') ?? '') ? q.get('date') : null;
   const lat = Number(q.get('lat'));
   const lon = Number(q.get('lon'));

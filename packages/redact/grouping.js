@@ -60,12 +60,13 @@ export function groupByDate(photos) {
   return out;
 }
 
-/** Ort eines Fotos aus places.json: { cell, lat, lon, place } oder null. */
+/** Ort eines Fotos aus places.json: { cell, lat, lon, place } oder null. lat/lon: das Objekt, wenn bekannt, sonst die Kamera. */
 export function locate(photo, places) {
   const f = places?.files?.[photo.sha];
   if (!f || typeof f.cell !== 'string') return null;
   const place = places.cells?.[f.cell];
-  return { cell: f.cell, lat: f.lat, lon: f.lon, place: place && typeof place === 'object' ? place : null };
+  const at = Number.isFinite(f.object?.lat) && Number.isFinite(f.object?.lon) ? f.object : f;
+  return { cell: f.cell, lat: at.lat, lon: at.lon, place: place && typeof place === 'object' ? place : null };
 }
 
 const placeName = (pl) => pl?.municipality || pl?.locality || '';

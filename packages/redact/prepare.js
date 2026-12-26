@@ -4,14 +4,15 @@ import { CHECKLIST_DE, suggestFileName, validateBeforeSave } from './core.js';
 
 /** Prepare one reviewed photo without choosing a host, repository or transport.
  * info.lat/lon is the camera; info.object ({ lat, lon }, optional) is the photographed object.
+ * kinds: allowed kinds; default are the built-in fire service kinds.
  * The caller owns the bitmap and must close it after use. Coordinates are explicit.
  */
-export async function preparePhoto({ bitmap, kind, info, checklist, rects = [] }) {
+export async function preparePhoto({ bitmap, kind, kinds, info, checklist, rects = [] }) {
   const { width, height } = bitmap || {};
   if (![width, height].every(n => Number.isInteger(n) && n > 0)) throw new TypeError('Bild fehlt.');
   const { lat, lon, object, accuracyM, bearingDeg, date } = info || {};
   const decisions = Object.fromEntries(CHECKLIST_DE.map(({ id }) => [id, checklist?.[id] === true]));
-  const errors = validateBeforeSave({ kind, lat, lon, width, height, checklist: decisions });
+  const errors = validateBeforeSave({ kind, kinds, lat, lon, width, height, checklist: decisions });
   if (errors.length) throw new Error(errors.join(' '));
   if (object != null) {
     const problem = objectPositionProblem({ lat, lon }, object);

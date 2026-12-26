@@ -16,8 +16,8 @@ import {
   KINDS,
   MAX_BOUNDS_CELLS,
   MAX_FETCH_RADIUS_M,
-  MAX_KIND_LABEL_LENGTH,
-  MAX_PHOTOS_SHOWN
+  MAX_PHOTOS_SHOWN,
+  parseCustomKinds
 } from '../core/constants.js';
 import { bboxIntersects, bearingDeg, cellBounds, cellKey, cellsInRadius, distanceM, isValidLatLon, parseCellKey } from '../core/geo.js';
 
@@ -48,19 +48,6 @@ function isBbox(b) {
 
 function withSlash(url) {
   return url.endsWith('/') ? url : `${url}/`;
-}
-
-/** Eigene Arten eines Herausgebers; ungültige Einträge werden übergangen, eingebaute nie umbenannt. */
-function parseKinds(json) {
-  const out = Object.create(null);
-  if (!json || typeof json !== 'object' || Array.isArray(json)) return out;
-  for (const [k, def] of Object.entries(json)) {
-    if (!isKind(k) || KINDS.includes(k) || k === GENERAL_KIND) continue;
-    if (typeof def?.label !== 'string' || !def.label.trim() || def.label.length > MAX_KIND_LABEL_LENGTH) continue;
-    const radiusOk = Number.isFinite(def.radiusM) && def.radiusM >= 1 && def.radiusM <= MAX_FETCH_RADIUS_M;
-    out[k] = { label: def.label.trim(), radiusM: radiusOk ? def.radiusM : null };
-  }
-  return out;
 }
 
 /**
@@ -108,7 +95,7 @@ export function parseManifest(json) {
     test: json.test === true,
     bbox: json.bbox ?? null, // null = leeres Verzeichnis
     updated: json.updated,
-    kinds: parseKinds(json.kinds),
+    kinds: parseCustomKinds(json.kinds),
     cells,
     objectCells
   };

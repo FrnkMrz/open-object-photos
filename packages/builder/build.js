@@ -280,7 +280,7 @@ export async function buildDirectory({ sourceDir, outDir, now = new Date(), log 
   }
   const kept = checked.filter((e) => !skip.has(e.rel));
   // Für places.json: Quellpfad, Bytes und Position jedes veröffentlichten Fotos (Bytes = veröffentlichte Datei)
-  const published = kept.map((e) => ({ rel: e.rel, kind: e.kind, lat: e.lat, lon: e.lon, bytes: e.bytes }));
+  const published = kept.map((e) => ({ rel: e.rel, kind: e.kind, lat: e.lat, lon: e.lon, ...(e.object ? { object: e.object } : {}), bytes: e.bytes }));
   const entries = kept.map(({ rel, hash, imageData: _i, addedAt: _a, ...e }) => e);
   if (!entries.length && !allowEmpty) throw new BuildError('Keine Fotos gefunden');
 
@@ -336,7 +336,7 @@ export async function buildDirectory({ sourceDir, outDir, now = new Date(), log 
     ...(publisher.licenseUrl ? { licenseUrl: publisher.licenseUrl } : {}),
     ...Object.fromEntries(LEGAL_URL_FIELDS.filter((k) => publisher[k]).map((k) => [k, publisher[k]])),
     ...(publisher.test ? { test: true } : {}),
-    ...(publisher.kinds && Object.keys(publisher.kinds).length
+    ...(publisher.kinds // auch leer: zeigt, dass der Herausgeber andere Arten und Objektpositionen zulässt
       ? { kinds: Object.fromEntries(Object.entries(publisher.kinds).map(([k, d]) => [k, { label: d.label.trim(), ...(d.radiusM ? { radiusM: d.radiusM } : {}) }])) }
       : {}),
     zoom: CELL_ZOOM,

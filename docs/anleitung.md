@@ -84,6 +84,7 @@ Am **iPhone** vor Ort am besten „Foto aufnehmen“: Fotos aus der Mediathek, d
 
 1. Am iPhone „Foto aufnehmen“ oder „Foto aus Mediathek“. Am Computer gibt es nur **„Fotos wählen“** (eins oder mehrere).
 2. Art: Hydrant ist bei jedem Foto vorgewählt, sonst Ansaugpunkt, Zisterne, Defibrillator oder Feuerwache wählen. Die Wahl gilt nur für dieses Foto.
+   Hat euer Verzeichnis eigene Arten, stehen sie vorn und nichts ist vorgewählt: Dann wählst du die Art bei jedem Foto selbst.
    Vor dem Einreichen nennt der Knopf die Arten, z. B. „25 Fotos einreichen (24 × Hydrant, 1 × Feuerwache)“.
 3. Position: aus dem Foto (bevorzugt), sonst „Aktuelle Position des Geräts“ direkt am Objekt, sonst von Hand.
    Während die automatische Prüfung läuft, erscheint bei der Vorschau eine kleine Karte: Marker ziehen oder auf die Karte tippen,
@@ -112,7 +113,7 @@ Originalname sind entfernt. Das Original verlässt das Gerät nie.
 3. Am Ende in der Sammlung **„N Fotos einreichen“**: alle Fotos landen in einem Pull Request (ein Commit, die Fotos
    werden parallel hochgeladen, 25 Fotos dauern so nur wenige Sekunden).
 
-**Höchstens 3 Fotos je Objekt** (Feuerwache: 5). Die Zuordnung läuft nur über GPS: Fotos derselben Art im Umkreis von 30 m
+**Höchstens 3 Fotos je Feuerwehr-Objekt** (Feuerwache: 5); für eigene Arten und „Foto“ gibt es keine Grenze. Die Zuordnung läuft nur über GPS: Fotos derselben Art im Umkreis von 30 m
 gelten als dasselbe Objekt. Gezählt werden schon veröffentlichte Fotos und die in dieser Sammlung. Ist die Grenze erreicht,
 nimmt die Seite das Foto nicht an: überspringen oder ein schlechteres Foto vorher aus dem Quell-Repo löschen.
 
@@ -241,12 +242,32 @@ Punkt übernimmt die Seite nicht. Die roten Punkte setzen voraus, dass die Pipel
 
 Die Datei bekommt dabei einen neuen Namen und eine neue Kennung (beides hängt am Inhalt). Alte Links auf das Foto laufen darum ins Leere.
 
+## Objekt auf der Karte setzen
+
+Standest du weiter weg (z. B. bei einem Gebäude, Turm oder Teich), kannst du zusätzlich angeben, **wo das fotografierte Objekt steht**. Das Foto erscheint dann am Objekt statt an deinem Standort. Bei einem Hydranten aus wenigen Metern ist das nicht nötig.
+
+Die Knöpfe dafür gibt es nur, wenn euer Verzeichnis es zulässt (`kinds` in `publisher.json`, siehe [Fotos einreichen](eigene-anwendungen.md#fotos-einreichen)).
+
+**Bei einem neuen Foto (Bearbeiten-Seite):**
+
+1. Bei der Karte neben „Tipp auf die Karte setzt:“ **„Objekt“** wählen.
+2. Auf das Objekt tippen. Es erscheint eine orange Raute, eine gestrichelte Linie führt zur Kamera (blaues Fadenkreuz). Beide lassen sich ziehen.
+3. Unter „4. Position“ steht, wie weit die Kamera entfernt war. Dort kannst du die Koordinaten auch eintippen oder das Objekt wieder entfernen.
+
+**Bei einem veröffentlichten Foto („Meine Fotos“):**
+
+1. Aufs Foto tippen und **„Objekt setzen“** wählen, bei vorhandenem Objekt „Objekt ändern“.
+2. Auf der Karte auf das Objekt tippen, dann **„Objekt speichern“**. „Objekt entfernen“ nimmt die Angabe wieder heraus.
+3. Es entsteht ein Pull Request (Zweig `position/…`), der wie eine Positionskorrektur auf die Freigabe einer zweiten Person wartet.
+
+Kamera und Objekt dürfen höchstens 5 km auseinander liegen. Die Objektposition wird mit dem Foto öffentlich.
+
 ## Art eines Fotos ändern
 
 Ist ein Foto falsch zugeordnet (z. B. als Hydrant statt als Feuerwache):
 
 1. Auf der Seite **„Meine Fotos“** aufs Foto tippen und in der Großansicht **„Art ändern“** wählen.
-2. Die richtige Art auswählen, **„Art speichern“**.
+2. Die richtige Art auswählen (zur Wahl stehen die Arten eures Verzeichnisses), **„Art speichern“**.
 3. Bei einem **veröffentlichten** Foto entsteht ein Pull Request (Zweig `art/…`), der wie eine Positionskorrektur auf Freigabe wartet. Ein **eingereichtes** Foto wird direkt in seinem offenen Pull Request geändert; war der schon freigegeben, braucht er die Freigabe erneut.
 
 Bild, Position und Datum bleiben gleich, nur Ordner und Dateiname ändern sich. Solange für ein Foto eine Änderung oder Löschung wartet, nimmt die Seite keine zweite an.
