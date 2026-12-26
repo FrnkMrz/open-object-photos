@@ -232,6 +232,24 @@ describe('PhotoReader.photosInBounds', () => {
     expect(reader.errors).toEqual([]);
   });
 
+  it('schon abgebrochen: kein Zellabruf und keine unbehandelte Ablehnung', async () => {
+    const dir = directory({ '0,0': [photo('h1', 'fire_hydrant', centerOf(0, 0))] });
+    const reader = await readerFor(dir, boundsOver(0, 0, 0, 0));
+    const unhandled = [];
+    const note = (error) => unhandled.push(error);
+    process.on('unhandledRejection', note);
+    try {
+      const q = { ...centerOf(0, 0), kind: 'fire_hydrant', fetchRadiusM: 0 };
+      expect(await reader.photosNear({ ...q, signal: AbortSignal.abort() })).toEqual([]);
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      expect(unhandled).toEqual([]);
+      expect(cellUrls(dir)).toEqual([]);
+      expect(await reader.photosNear(q)).toHaveLength(1);
+    } finally {
+      process.off('unhandledRejection', note);
+    }
+  });
+
   it('loadManifestsFor: bricht eine andere Abfrage das Manifest ab, wird es selbst geladen', async () => {
     const dir = directory({ '0,0': [photo('h1', 'fire_hydrant', centerOf(0, 0))] });
     const bounds = boundsOver(0, 0, 0, 0);

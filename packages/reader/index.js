@@ -418,6 +418,7 @@ export class PhotoReader {
    */
   async #sharedCellIndex(m, key, signal) {
     for (let i = 0; ; i++) {
+      signal?.throwIfAborted(); // vor dem Abruf: sonst liefe er ins Leere und niemand finge seinen Fehler ab
       try {
         return await untilAborted(this.#cellIndex(m, key, signal), signal);
       } catch (error) {
