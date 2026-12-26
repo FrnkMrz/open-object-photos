@@ -1,0 +1,27 @@
+:root { color-scheme: light dark; font-family: system-ui, sans-serif; line-height: 1.5; --accent: #1d4ed8; }
+body { margin: 0; }
+main { max-width: 68rem; margin: 0 auto; padding: 1rem 1rem 3rem; }
+h1 { margin: 0.25rem 0; }
+h2 { font-size: 1.15rem; margin: 1.75rem 0 0.25rem; }
+h3 { font-size: 1rem; margin: 0.5rem 0 0; }
+.hint { font-size: 0.88rem; opacity: 0.85; }
+#kinds { display: flex; flex-wrap: wrap; gap: 0.5rem; min-height: 2.75rem; margin: 1rem 0 0.75rem; }
+#kinds button { font: inherit; min-height: 2.75rem; padding: 0.4rem 0.9rem; border: 2px solid #8888; border-radius: 0.4rem; background: transparent; color: inherit; cursor: pointer; }
+#kinds button[aria-pressed="true"] { background: var(--accent); color: #fff; }
+.view { display: grid; grid-template-columns: 3fr 2fr; gap: 1.25rem; }
+.view > * { min-width: 0; }
+.view h2 { margin-top: 0; }
+#map { height: 32rem; border-radius: 0.4rem; z-index: 0; }
+#status { margin: 0.25rem 0 0.75rem; }
+#results { list-style: none; margin: 0; padding: 0; display: grid; gap: 1.25rem; }
+#results img { display: block; width: 100%; height: auto; border-radius: 0.4rem; }
+#results p { margin: 0.1rem 0; }
+/* Fotopunkt: Anfangsbuchstabe der Art, Tippfläche 44 px */
+.place { display: grid; place-items: center; }
+.place span { display: grid; place-items: center; width: 28px; height: 28px; border: 2px solid #fff; border-radius: 50%; box-shadow: 0 1px 4px #0008; color: #fff; font-weight: 700; font-size: 14px; line-height: 1; }
+.place:focus-visible, #kinds button:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; border-radius: 0.4rem; }
+pre { overflow-x: auto; padding: 0.75rem; border: 1px solid #8886; border-radius: 0.4rem; font-size: 0.85rem; }
+@media (max-width: 48rem) {
+  .view { grid-template-columns: 1fr; }
+  #map { height: 50vh; min-height: 16rem; }
+}

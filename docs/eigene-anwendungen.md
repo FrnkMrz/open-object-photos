@@ -2,12 +2,15 @@
 
 Open Object Photos ist für Hydranten entstanden, funktioniert aber für **jedes Foto, das an einen Ort gehört**: Sitzbänke, Aussichtspunkte, Wegweiser, Bäume. Diese Anleitung zeigt, wie du solche Fotos veröffentlichst und in deiner Anwendung anzeigst.
 
+**Zum Ausprobieren:** [Spazierweg mit Fotos](https://frnkmrz.github.io/open-object-photos/example/), eine Karte mit Bänken, Bäumen und einem Turm. Verein, Orte und Bilder sind erfunden.
+
 | Du willst … | Abschnitt |
 |---|---|
 | das Prinzip verstehen | [So funktioniert es](#so-funktioniert-es) |
 | eigene Fotos veröffentlichen | [Eigene Arten festlegen](#eigene-arten-festlegen) |
 | Fotos von Dingen zeigen, die weiter weg stehen | [Kamera und Objekt](#kamera-und-objekt) |
 | Fotos in einer App oder Webseite anzeigen | [Fotos anzeigen](#fotos-anzeigen) |
+| eine fertige Karte übernehmen | [Fertige Vorlage](#fertige-vorlage) |
 | eine bestehende Einbindung aktualisieren | [Verträglichkeit](#verträglichkeit) |
 
 Genaue Dateibeschreibung: [format.md](format.md). Fotos im Browser schwärzen und einreichen: [integration.md](integration.md). Einrichtung der Repos, Freigabe und Löschen: [anleitung.md](anleitung.md).
@@ -193,6 +196,27 @@ Der Reader ist ein ES-Modul ohne Abhängigkeiten. Diese Seite zeigt alle Fotos a
 ```
 
 Für den Betrieb kopierst du `packages/reader` und `packages/core` besser aus einem festen Commit in dein Projekt, wie es [integration.md](integration.md#versionen-und-aktualisierung) beschreibt. Statt einzelner `publishers` geht auch `registryUrl`, die Liste aller eingetragenen Verzeichnisse.
+
+### Fertige Vorlage
+
+Die Beispielseite ist zugleich eine Kopiervorlage. Sie zeigt Punkte im Kartenausschnitt, Fotos zu einem Punkt oder einer beliebigen Stelle, den Weg zur Kamera und eine Auswahl der Arten.
+
+| Kopieren | Zweck |
+|---|---|
+| `site/example/` | die Seite: `index.html`, `example.js`, `example.css` |
+| `packages/reader/`, `packages/core/` | Suche im Fotoverzeichnis |
+| `node_modules/leaflet/dist/` nach `manage/vendor/leaflet/` | Karte (Leaflet, kein CDN), mit `npm install` geladen |
+
+Die Ordner bleiben zueinander so liegen, sonst die Pfade in `index.html` und `example.js` anpassen. Danach:
+
+1. In `example.js` bei `DIRECTORY` Name und Adresse deines Verzeichnisses eintragen, `test: true` und `includeTest: true` entfernen.
+2. Bei `START` Position und Zoom deiner Karte eintragen.
+3. Liegt das Verzeichnis auf einer anderen Adresse, diese in `index.html` in der `Content-Security-Policy` bei `img-src` **und** `connect-src` ergänzen, z. B. `https://verein.github.io`.
+4. Seite über einen Webserver öffnen, zum Testen z. B. `npx serve`. Ein Doppelklick auf die Datei reicht nicht, weil Browser dann keine Module laden.
+
+Die Kartenbilder kommen direkt von OpenStreetMap. Beachte deren [Nutzungsregeln](https://operations.osmfoundation.org/policies/tiles/) und nenne den Dienst in deiner Datenschutzerklärung.
+
+Die Bilder zeichnet `npm run make:example-photos`, das Quellverzeichnis `examples/walk-source/` zeigt ein `publisher.json` mit eigenen Arten.
 
 ### Welche Arten?
 

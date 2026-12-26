@@ -25,6 +25,7 @@ export { GENERAL_KIND, KINDS, DEFAULT_MATCH_RADIUS_M, DEFAULT_FETCH_RADIUS_M, MA
 
 /** Gleichzeitige Zellabrufe in photosInBounds(). */
 const BOUNDS_CONCURRENCY = 6;
+const SHARED_RETRIES = 5; // so oft lädt eine Abfrage selbst neu, wenn andere den gemeinsamen Abruf abbrechen
 
 /** photosInBounds(): Der Ausschnitt berührt mehr Fotozellen als erlaubt; nichts wurde abgerufen. */
 export class TooManyCellsError extends Error {
@@ -195,11 +196,19 @@ export class PhotoReader {
 
   /**
    * Lädt die Manifeste aller Verzeichnisse, deren Gebiet den Kartenausschnitt berührt.
+   * Ein fehlgeschlagenes Manifest wird gemerkt und nicht von selbst erneut abgerufen, damit ein totes Verzeichnis
+   * nicht bei jeder Kartenbewegung angefragt wird. retryFailed: true versucht es noch einmal.
    * @param {BBox} bounds
+   * @param {AbortSignal} [signal]
+   * @param {{retryFailed?: boolean}} [options]
    */
-  async loadManifestsFor(bounds, signal) {
+  async loadManifestsFor(bounds, signal, { retryFailed = false } = {}) {
     const publishers = await this.loadRegistry(signal);
-    await Promise.all(this.#relevantPublishers(publishers, bounds).map((p) => this.#loadManifest(p, signal)));
+    await Promise.all(this.#relevantPublishers(publishers, bounds).map(async (p) => {
+      await this.#loadManifest(p, signal, retryFailed);
+      // Kein Eintrag: Eine andere Abfrage hatte den gemeinsamen Abruf angestoßen und abgebrochen, also selbst laden
+      for (let i = 0; i < SHARED_RETRIES && !this.manifests.has(p.url) && !signal?.aborted; i++) await this.#loadManifest(p, signal);
+    }));
   }
 
   #relevantPublishers(publishers, bounds) {
@@ -210,10 +219,9 @@ export class PhotoReader {
     );
   }
 
-  #loadManifest(p, signal) {
+  #loadManifest(p, signal, retryFailed = false) {
     const known = this.manifests.get(p.url);
-    if (known?.status === 'ok' || known?.status === 'error') return known.promise;
-    if (known?.status === 'loading') return known.promise;
+    if (known && !(retryFailed && known.status === 'error' && !known.skipped)) return known.promise;
     const entry = { status: 'loading' };
     entry.promise = this.#getJson(new URL('manifest.json', p.url).href, signal)
       .then((json) => {
@@ -286,6 +294,8 @@ export class PhotoReader {
    * radiusM: ohne Angabe der Radius, den der Herausgeber für die Art festgelegt hat, sonst 30 m.
    * order 'distance' (Standard): nächstes zuerst. order 'newest': neuestes Aufnahmedatum zuerst (ohne Datum zuletzt),
    * bei gleichem Tag das nähere; so zum Anzeigen gedacht, mit limit = MAX_PHOTOS_SHOWN.
+   * Nach einem Abbruch über signal ist das Ergebnis leer oder unvollständig: signal.aborted prüfen, bevor es angezeigt wird.
+   * Nicht ladbare Zellen fehlen im Ergebnis und stehen in reader.errors.
    * @param {{lat:number, lon:number, kind?:string, kinds?:string[]|'all', radiusM?:number, fetchRadiusM?:number, order?:'distance'|'newest', limit?:number, signal?:AbortSignal}} q
    */
   async photosNear({ lat, lon, kind, kinds, radiusM, fetchRadiusM = DEFAULT_FETCH_RADIUS_M, order = 'distance', limit, signal }) {
@@ -365,19 +375,11 @@ export class PhotoReader {
         const { m, key, usedBy } = jobs[next++];
         let list;
         try {
-          // Die Zelle kann schon von einer anderen Abfrage geladen werden (ohne dieses signal): Abbruch selbst beachten
-          list = await untilAborted(this.#cellIndex(m, key, signal), signal);
+          list = await this.#sharedCellIndex(m, key, signal);
         } catch (error) {
           if (signal?.aborted) throw signal.reason ?? error;
-          // Abbruch durch eine andere Abfrage, die dieselbe Zelle angestoßen hatte: einmal selbst laden
-          try {
-            if (error?.name !== 'AbortError') throw error;
-            list = await untilAborted(this.#cellIndex(m, key, signal), signal);
-          } catch (again) {
-            if (signal?.aborted) throw signal.reason ?? again;
-            for (const k of [key, ...usedBy]) failed.add(k); // auch dort, wo die Objekte stehen, ist nichts bekannt
-            continue;
-          }
+          for (const k of [key, ...usedBy]) failed.add(k); // auch dort, wo die Objekte stehen, ist nichts bekannt
+          continue;
         }
         for (const p of list) if (wanted(p.kind)) photos.push(photoResult(p, m, key));
       }
@@ -410,9 +412,24 @@ export class PhotoReader {
     return this.cellIndexes.get(cacheKey);
   }
 
-  /** Wie #cellIndex, ein Fehler ergibt eine leere Zelle (photosNear: fehlende Zellen stören die Anzeige nicht). */
+  /**
+   * Wie #cellIndex, für mehrere Abfragen zugleich: Der eigene Abbruch wirkt sofort, auch wenn eine andere Abfrage
+   * die Zelle lädt. Bricht dagegen die andere ab, die den Abruf angestoßen hatte, wird die Zelle selbst geladen.
+   */
+  async #sharedCellIndex(m, key, signal) {
+    for (let i = 0; ; i++) {
+      signal?.throwIfAborted(); // vor dem Abruf: sonst liefe er ins Leere und niemand finge seinen Fehler ab
+      try {
+        return await untilAborted(this.#cellIndex(m, key, signal), signal);
+      } catch (error) {
+        if (signal?.aborted || error?.name !== 'AbortError' || i >= SHARED_RETRIES) throw error;
+      }
+    }
+  }
+
+  /** Wie #sharedCellIndex, ein Fehler ergibt eine leere Zelle (photosNear: fehlende Zellen stören die Anzeige nicht). */
   #loadCell(m, key, signal) {
-    return this.#cellIndex(m, key, signal).catch(() => []);
+    return this.#sharedCellIndex(m, key, signal).catch(() => []);
   }
 }
 

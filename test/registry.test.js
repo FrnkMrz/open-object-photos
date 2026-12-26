@@ -24,7 +24,7 @@ describe('Registry und Vorlagen', () => {
 
   it('publisher.json in Vorlage und Beispiel passen zum Schema', async () => {
     const validate = ajv.compile(await json('../schema/publisher.schema.json'));
-    for (const p of ['../template/publisher.json', '../examples/test-source/publisher.json']) {
+    for (const p of ['../template/publisher.json', '../examples/test-source/publisher.json', '../examples/walk-source/publisher.json']) {
       expect(validate(await json(p)), `${p}: ${JSON.stringify(validate.errors)}`).toBe(true);
     }
   });
