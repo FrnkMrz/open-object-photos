@@ -7,6 +7,9 @@
  *  - Aufnahme-Werkzeug (Phase 2) und Testfotos: ein JPEG bereinigen und genau diese Felder neu schreiben.
  */
 
+import { MAX_OBJECT_DISTANCE_M } from './constants.js';
+import { distanceM, isValidLatLon } from './geo.js';
+
 export class JpegError extends Error {}
 
 const TEXT = new TextDecoder('latin1');
@@ -120,6 +123,11 @@ export const TAG = Object.freeze({
   GPS_LON: 0x04,
   GPS_IMG_DIRECTION_REF: 0x10,
   GPS_IMG_DIRECTION: 0x11,
+  // Zielpunkt laut EXIF („GPSDest…“): die Position des fotografierten Objekts
+  GPS_DEST_LAT_REF: 0x13,
+  GPS_DEST_LAT: 0x14,
+  GPS_DEST_LON_REF: 0x15,
+  GPS_DEST_LON: 0x16,
   GPS_DATE_STAMP: 0x1d,
   GPS_H_POSITIONING_ERROR: 0x1f
 });
@@ -222,7 +230,7 @@ export function readTiffMetadata(tiffBytes) {
   return fieldsFromTiff(readTiff(tiffBytes));
 }
 
-/** Position, Genauigkeit, Blickrichtung, Datum und Ausrichtung aus einem gelesenen TIFF-Block. */
+/** Position von Kamera und Objekt, Genauigkeit, Blickrichtung, Datum und Ausrichtung aus einem gelesenen TIFF-Block. */
 function fieldsFromTiff(tiff) {
   const gps = tiff?.gps;
   const str = (tag) => (gps?.get(tag)?.type === 2 ? gps.get(tag).value : null);
@@ -230,12 +238,15 @@ function fieldsFromTiff(tiff) {
     const v = gps?.get(tag)?.value;
     return Array.isArray(v) && Array.isArray(v[0]) ? rationalToNumber(v[0]) : null;
   };
+  const objectLat = gps ? dmsToDecimal(gps.get(TAG.GPS_DEST_LAT), str(TAG.GPS_DEST_LAT_REF)) : null;
+  const objectLon = gps ? dmsToDecimal(gps.get(TAG.GPS_DEST_LON), str(TAG.GPS_DEST_LON_REF)) : null;
   const dateStamp = str(TAG.GPS_DATE_STAMP);
   const orientationEntry = tiff?.ifd0.get(TAG.ORIENTATION);
   return {
     tiff,
     lat: gps ? dmsToDecimal(gps.get(TAG.GPS_LAT), str(TAG.GPS_LAT_REF)) : null,
     lon: gps ? dmsToDecimal(gps.get(TAG.GPS_LON), str(TAG.GPS_LON_REF)) : null,
+    object: isValidLatLon(objectLat, objectLon) ? { lat: objectLat, lon: objectLon } : null,
     accuracyM: num(TAG.GPS_H_POSITIONING_ERROR),
     bearingDeg: num(TAG.GPS_IMG_DIRECTION),
     date: dateStamp && /^\d{4}:\d{2}:\d{2}$/.test(dateStamp) ? dateStamp.replaceAll(':', '-') : null,
@@ -248,6 +259,8 @@ function fieldsFromTiff(tiff) {
 /** Segmente, die ein veröffentlichtes Foto haben darf. Alles andere wird abgelehnt. */
 export const ALLOWED_SEGMENT_KINDS = Object.freeze(new Set(['jfif', 'exif', 'icc', 'adobe', 'other']));
 export const ALLOWED_IFD0_TAGS = Object.freeze(new Set([TAG.ORIENTATION, TAG.GPS_IFD]));
+/** Objektposition: nur alle vier Felder zusammen sind gültig. */
+const OBJECT_TAGS = [TAG.GPS_DEST_LAT_REF, TAG.GPS_DEST_LAT, TAG.GPS_DEST_LON_REF, TAG.GPS_DEST_LON];
 export const ALLOWED_GPS_TAGS = Object.freeze(
   new Set([
     TAG.GPS_VERSION,
@@ -257,12 +270,27 @@ export const ALLOWED_GPS_TAGS = Object.freeze(
     TAG.GPS_LON,
     TAG.GPS_IMG_DIRECTION_REF,
     TAG.GPS_IMG_DIRECTION,
+    ...OBJECT_TAGS,
     TAG.GPS_DATE_STAMP,
     TAG.GPS_H_POSITIONING_ERROR
   ])
 );
 
 const hex = (n) => `0x${n.toString(16).padStart(4, '0')}`;
+
+const validHemispheres = (gps) => /^[NS]$/.test(gps.get(TAG.GPS_DEST_LAT_REF)?.value) && /^[EW]$/.test(gps.get(TAG.GPS_DEST_LON_REF)?.value);
+
+/**
+ * Passt die Objektposition zur Kameraposition? Liefert eine deutsche Fehlermeldung oder null.
+ * @param {{lat:number, lon:number}} camera
+ * @param {{lat:number, lon:number}|null} object
+ */
+export function objectPositionProblem(camera, object) {
+  if (!object || !isValidLatLon(object.lat, object.lon) || (object.lat === 0 && object.lon === 0)) return 'Objektposition ungültig';
+  if (!isValidLatLon(camera.lat, camera.lon)) return null; // meldet schon die Prüfung der GPS-Position
+  const d = distanceM(object.lat, object.lon, camera.lat, camera.lon);
+  return d > MAX_OBJECT_DISTANCE_M ? `Objektposition ${Math.round(d)} m von der Kamera entfernt (höchstens ${MAX_OBJECT_DISTANCE_M} m)` : null;
+}
 
 /**
  * Prüft ein Foto gegen die Metadaten-Regeln.
@@ -302,6 +330,11 @@ export function checkPhotoMetadata(bytes) {
     errors.push('GPS-Position ungültig');
   }
   if (meta.lat === 0 && meta.lon === 0) errors.push('GPS-Position 0/0 (Platzhalter)');
+  const objectTags = OBJECT_TAGS.filter((t) => meta.tiff?.gps?.has(t)).length;
+  if (objectTags) {
+    const problem = objectTags < OBJECT_TAGS.length || !validHemispheres(meta.tiff.gps) ? 'Objektposition unvollständig oder ungültig' : objectPositionProblem(meta, meta.object);
+    if (problem) errors.push(problem);
+  }
 
   return { ok: errors.length === 0, errors, meta };
 }
@@ -319,8 +352,9 @@ function toDms(value) {
 
 /**
  * Baut ein vollständiges APP1-EXIF-Segment (Marker + Länge + Inhalt), Byte-Reihenfolge Motorola.
- * Enthält nur Ausrichtung und GPS (Position, Genauigkeit, Blickrichtung, Datum ohne Uhrzeit).
- * @param {{ lat:number, lon:number, accuracyM?:number, bearingDeg?:number, date?:string, orientation?:number }} info
+ * Enthält nur Ausrichtung und GPS (Position der Kamera, auf Wunsch des Objekts, Genauigkeit, Blickrichtung, Datum
+ * ohne Uhrzeit). lat/lon ist immer die Kamera, object das fotografierte Objekt.
+ * @param {{ lat:number, lon:number, object?:{lat:number, lon:number}|null, accuracyM?:number, bearingDeg?:number, date?:string, orientation?:number }} info
  */
 export function buildExifSegment(info) {
   const { lat, lon } = info;
@@ -329,6 +363,12 @@ export function buildExifSegment(info) {
   }
   if (info.date !== undefined && !/^\d{4}-\d{2}-\d{2}$/.test(info.date)) {
     throw new JpegError('buildExifSegment: Datum muss JJJJ-MM-TT sein');
+  }
+
+  const object = info.object ?? null;
+  if (object) {
+    const problem = objectPositionProblem({ lat, lon }, object);
+    if (problem) throw new JpegError(`buildExifSegment: ${problem}`);
   }
 
   // Einträge: [tag, type, count, Bytes des Werts]
@@ -345,6 +385,14 @@ export function buildExifSegment(info) {
     const b = ((info.bearingDeg % 360) + 360) % 360;
     gpsEntries.push([TAG.GPS_IMG_DIRECTION_REF, 2, 2, ascii('T')]);
     gpsEntries.push([TAG.GPS_IMG_DIRECTION, 5, 1, rationals([[Math.round(b * 100), 100]])]);
+  }
+  if (object) {
+    gpsEntries.push(
+      [TAG.GPS_DEST_LAT_REF, 2, 2, ascii(object.lat < 0 ? 'S' : 'N')],
+      [TAG.GPS_DEST_LAT, 5, 3, rationals(toDms(object.lat))],
+      [TAG.GPS_DEST_LON_REF, 2, 2, ascii(object.lon < 0 ? 'W' : 'E')],
+      [TAG.GPS_DEST_LON, 5, 3, rationals(toDms(object.lon))]
+    );
   }
   if (info.date) gpsEntries.push([TAG.GPS_DATE_STAMP, 2, 11, ascii(info.date.replaceAll('-', ':'))]);
   if (Number.isFinite(info.accuracyM) && info.accuracyM >= 0) {

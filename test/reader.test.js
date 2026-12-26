@@ -239,7 +239,7 @@ describe('PhotoReader', () => {
         cell: '1/2',
         photos: [
           { id: '../../etc/passwd', kind: 'fire_hydrant', lat: 1, lon: 1, w: 1, h: 1 },
-          { id: '0123456789abcdef', kind: 'unbekannt', lat: 1, lon: 1, w: 1, h: 1 },
+          { id: '0123456789abcdef', kind: 'Un gültig', lat: 1, lon: 1, w: 1, h: 1 },
           { id: '0123456789abcdef', kind: 'fire_hydrant', lat: 200, lon: 1, w: 1, h: 1 },
           { id: '0123456789abcdef', kind: 'fire_hydrant', lat: 1, lon: 1, w: 1, h: 1 }
         ]

@@ -242,8 +242,8 @@ describe('withdrawPhotos', () => {
 
 describe('movePhoto (Position korrigieren)', () => {
   /** Falsche API wie oben, nur liefert sie ein echtes JPEG mit GPS und nimmt neue Blobs an. */
-  async function setup(opts) {
-    const original = await gpsJpeg({ lat: 49.429, lon: 11.039669, bearingDeg: 209.5, date: '2026-12-06' });
+  async function setup(opts, extra = {}) {
+    const original = await gpsJpeg({ lat: 49.429, lon: 11.039669, bearingDeg: 209.5, date: '2026-12-06', ...extra });
     const inner = fakeGitHub(opts);
     const fetch = async (url, init = {}) => {
       const path = url.replace(`https://api.github.com/repos/${REPO}`, '');
@@ -285,6 +285,16 @@ describe('movePhoto (Position korrigieren)', () => {
     // Eigener Zweig, kein Merge (zweite Person muss freigeben)
     expect(fetch.calls.find((c) => c.path === '/git/refs' && c.method === 'POST').body.ref).toMatch(/^refs\/heads\/position\/20261211-150000-/);
     expect(fetch.calls.some((c) => c.method === 'PUT')).toBe(false);
+  });
+
+  it('verschiebt nur die Kamera, eine Objektposition bleibt erhalten', async () => {
+    const fetch = await setup(undefined, { object: { lat: 49.4295, lon: 11.0402 } });
+    await movePhoto({ token: TOKEN, repo: REPO, path: `photos/fire_hydrant/${H}`, lat: 49.4301, lon: 11.04, fetch });
+    const blob = fetch.calls.find((c) => c.path === '/git/blobs' && c.method === 'POST');
+    const meta = readJpegMetadata(Uint8Array.from(Buffer.from(blob.body.content, 'base64')));
+    expect(meta.lat).toBeCloseTo(49.4301, 5);
+    expect(meta.object.lat).toBeCloseTo(49.4295, 6);
+    expect(meta.object.lon).toBeCloseTo(11.0402, 6);
   });
 
   it('lehnt unbekannte Pfade und ungültige Positionen ab', async () => {

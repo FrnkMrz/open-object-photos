@@ -5,7 +5,7 @@
  * Ergebnis ist immer ein JPEG, das checkPhotoMetadata() besteht: nur GPS-Position, Genauigkeit,
  * Blickrichtung, Datum (ohne Uhrzeit) und Ausrichtung = 1. Alles andere aus dem Original fällt weg.
  */
-import { DEFAULT_MATCH_RADIUS_M, KINDS, MAX_PHOTOS_PER_OBJECT, MIN_LONG_EDGE_PX } from '../core/constants.js';
+import { DEFAULT_MATCH_RADIUS_M, GENERAL_KIND, KINDS, MAX_PHOTOS_PER_OBJECT, MIN_LONG_EDGE_PX } from '../core/constants.js';
 import { distanceM, isValidLatLon } from '../core/geo.js';
 import { isHeif, readHeifMetadata } from '../core/heif.js';
 import { buildExifSegment, checkPhotoMetadata, parseJpeg, readJpegMetadata, rewriteJpeg } from '../core/jpeg-exif.js';
@@ -156,7 +156,7 @@ export function validateBeforeSave({ kind, lat, lon, checklist = {}, width, heig
  * Macht aus dem neu kodierten Canvas-JPEG das veröffentlichbare Foto: entfernt alles, setzt nur die
  * erlaubten EXIF-Felder und prüft das Ergebnis mit denselben Regeln wie der Builder.
  * @param {Uint8Array} canvasJpeg  Ergebnis von canvas.toBlob('image/jpeg')
- * @param {{lat:number, lon:number, accuracyM?:number|null, bearingDeg?:number|null, date?:string|null}} info
+ * @param {{lat:number, lon:number, object?:{lat:number, lon:number}|null, accuracyM?:number|null, bearingDeg?:number|null, date?:string|null}} info
  * @returns {Uint8Array}
  */
 export function finalizeJpeg(canvasJpeg, info) {
@@ -164,6 +164,7 @@ export function finalizeJpeg(canvasJpeg, info) {
   const exif = buildExifSegment({
     lat: info.lat,
     lon: info.lon,
+    ...(info.object ? { object: info.object } : {}), // Position des fotografierten Objekts, nur wenn ausdrücklich gesetzt
     orientation: 1, // das Bild ist schon aufrecht gezeichnet
     ...(Number.isFinite(info.accuracyM) ? { accuracyM: info.accuracyM } : {}),
     ...(Number.isFinite(info.bearingDeg) ? { bearingDeg: info.bearingDeg } : {}),
@@ -298,6 +299,17 @@ export function objectLimitMessage(kind, published, pending) {
   if (!max || published + pending < max) return null;
   const parts = [published ? `${published} veröffentlicht` : null, pending ? `${pending} in dieser Sammlung` : null].filter(Boolean);
   return `An diesem Objekt (${KIND_LABELS_DE[kind]}, Umkreis ${DEFAULT_MATCH_RADIUS_M} m) gibt es schon ${published + pending} Fotos (${parts.join(', ')}). Mehr als ${max} nimmt die Seite nicht an: Foto überspringen.`;
+}
+
+/**
+ * Anzeigename einer Art. custom: eigene Arten des Herausgebers (manifest.kinds). Unbekannte Arten: der Name selbst.
+ * @param {string} kind
+ * @param {Record<string,{label?:string}>} [custom]
+ */
+export function kindLabelDe(kind, custom) {
+  if (KIND_LABELS_DE[kind]) return KIND_LABELS_DE[kind];
+  if (kind === GENERAL_KIND) return 'Foto';
+  return (custom && Object.hasOwn(custom, kind) && custom[kind]?.label) || kind;
 }
 
 /** OSM-Merkmal je Fotoart: damit suchen Fotoseite und „Meine Fotos“ das Objekt selbst (roter Punkt) in OpenStreetMap. */

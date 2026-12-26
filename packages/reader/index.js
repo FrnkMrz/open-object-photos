@@ -11,14 +11,17 @@ import {
   DEFAULT_FETCH_RADIUS_M,
   DEFAULT_MATCH_RADIUS_M,
   FORMAT,
+  GENERAL_KIND,
+  isKind,
   KINDS,
   MAX_BOUNDS_CELLS,
   MAX_FETCH_RADIUS_M,
+  MAX_KIND_LABEL_LENGTH,
   MAX_PHOTOS_SHOWN
 } from '../core/constants.js';
 import { bboxIntersects, bearingDeg, cellBounds, cellKey, cellsInRadius, distanceM, isValidLatLon, parseCellKey } from '../core/geo.js';
 
-export { KINDS, DEFAULT_MATCH_RADIUS_M, DEFAULT_FETCH_RADIUS_M, MAX_BOUNDS_CELLS, MAX_PHOTOS_SHOWN };
+export { GENERAL_KIND, KINDS, DEFAULT_MATCH_RADIUS_M, DEFAULT_FETCH_RADIUS_M, MAX_BOUNDS_CELLS, MAX_PHOTOS_SHOWN };
 
 /** Gleichzeitige Zellabrufe in photosInBounds(). */
 const BOUNDS_CONCURRENCY = 6;
@@ -47,6 +50,36 @@ function withSlash(url) {
   return url.endsWith('/') ? url : `${url}/`;
 }
 
+/** Eigene Arten eines Herausgebers; ungültige Einträge werden übergangen, eingebaute nie umbenannt. */
+function parseKinds(json) {
+  const out = Object.create(null);
+  if (!json || typeof json !== 'object' || Array.isArray(json)) return out;
+  for (const [k, def] of Object.entries(json)) {
+    if (!isKind(k) || KINDS.includes(k) || k === GENERAL_KIND) continue;
+    if (typeof def?.label !== 'string' || !def.label.trim() || def.label.length > MAX_KIND_LABEL_LENGTH) continue;
+    const radiusOk = Number.isFinite(def.radiusM) && def.radiusM >= 1 && def.radiusM <= MAX_FETCH_RADIUS_M;
+    out[k] = { label: def.label.trim(), radiusM: radiusOk ? def.radiusM : null };
+  }
+  return out;
+}
+
+/**
+ * Welche Arten sind gefragt? Ohne Angabe nur die Feuerwehr-Arten (KINDS), wie vor den freien Arten: Eine bestehende
+ * App bekommt so nie ungefragt andere Fotos. 'all' = alle Arten, auch allgemeine und eigene.
+ * @returns {(kind:string) => boolean}
+ */
+function kindFilter({ kind, kinds }) {
+  if (kind !== undefined && kinds !== undefined) throw new Error('Nur kind oder kinds angeben');
+  if (kinds === 'all') return () => true;
+  const list = kind !== undefined ? [kind] : (kinds ?? KINDS);
+  if (!Array.isArray(list)) throw new Error('kinds: Liste oder "all" erwartet');
+  for (const k of list) if (!isKind(k)) throw new Error(`Unbekannte Art: ${k}`);
+  return (k) => list.includes(k);
+}
+
+/** Suchradius einer Art: vom Herausgeber festgelegt, sonst der Standard. */
+const radiusOf = (m, kind) => m.kinds[kind]?.radiusM ?? DEFAULT_MATCH_RADIUS_M;
+
 /** Prüft ein Manifest; wirft bei Fehlern. */
 export function parseManifest(json) {
   if (!json || json.format !== FORMAT) throw new Error(`Unbekanntes Format: ${json?.format}`);
@@ -61,7 +94,7 @@ export function parseManifest(json) {
   for (const [key, counts] of Object.entries(json.cells)) {
     if (!CELL_RE.test(key) || !counts || typeof counts !== 'object') continue;
     const clean = {};
-    for (const k of KINDS) if (Number.isInteger(counts[k]) && counts[k] > 0) clean[k] = counts[k];
+    for (const [k, n] of Object.entries(counts)) if (isKind(k) && Number.isInteger(n) && n > 0) clean[k] = n;
     if (Object.keys(clean).length) cells.set(key, clean);
   }
   return {
@@ -72,22 +105,30 @@ export function parseManifest(json) {
     test: json.test === true,
     bbox: json.bbox ?? null, // null = leeres Verzeichnis
     updated: json.updated,
+    kinds: parseKinds(json.kinds),
     cells
   };
 }
 
+const validPoint = (o) => Boolean(o) && isValidLatLon(o.lat, o.lon);
+
+/** Bezugspunkt eines Fotos: das fotografierte Objekt, sonst (Position unbekannt) die Kamera. */
+const anchorOf = (p) => p.object ?? p;
+
 /** Prüft einen Zellindex; ungültige Einträge werden verworfen. */
 export function parseCellIndex(json, expectedKey) {
   if (!json || json.cell !== expectedKey || !Array.isArray(json.photos)) throw new Error(`Zellindex ${expectedKey} ungültig`);
-  return json.photos.filter(
+  return json.photos
+    .filter(
     (p) =>
       p &&
       ID_RE.test(p.id) &&
-      KINDS.includes(p.kind) &&
+      isKind(p.kind) &&
       isValidLatLon(p.lat, p.lon) &&
       Number.isInteger(p.w) &&
       Number.isInteger(p.h)
-  );
+    )
+    .map((p) => (p.object === undefined || validPoint(p.object) ? p : { ...p, object: undefined })); // unbrauchbare Objektposition: Foto zählt an der Kamera
 }
 
 export class PhotoReader {
@@ -167,7 +208,7 @@ export class PhotoReader {
           throw new Error('Testverzeichnis');
         }
         entry.status = 'ok';
-        entry.manifest = { ...manifest, baseUrl: p.url };
+        entry.manifest = { ...manifest, baseUrl: p.url, usedKinds: new Set([...manifest.cells.values()].flatMap((c) => Object.keys(c))) };
       })
       .catch((error) => {
         if (error?.name === 'AbortError') {
@@ -189,30 +230,60 @@ export class PhotoReader {
   /**
    * Ohne Netzabruf: Könnte es Fotos dieser Art im Umkreis geben? (Grundlage: Manifest-Zellen,
    * die den Kreis berühren. Ob ein Foto wirklich im Umkreis liegt, klärt photosNear().)
+   * kind, kinds und radiusM wie bei photosNear().
    */
-  hasPhotosNear({ lat, lon, kind, radiusM = DEFAULT_MATCH_RADIUS_M }) {
-    if (!isValidLatLon(lat, lon)) return false;
-    const keys = cellsInRadius(lat, lon, radiusM).map(cellKey);
-    return this.#loadedManifests().some((m) => keys.some((k) => (kind ? m.cells.get(k)?.[kind] : m.cells.has(k))));
+  hasPhotosNear({ lat, lon, kind, kinds, radiusM }) {
+    if (!isValidLatLon(lat, lon) || (kind && !isKind(kind))) return false;
+    const wanted = kindFilter({ kind: kind || undefined, kinds });
+    const cache = new Map();
+    const keysFor = (r) => {
+      if (!cache.has(r)) cache.set(r, cellsInRadius(lat, lon, r).map(cellKey));
+      return cache.get(r);
+    };
+    return this.#loadedManifests().some((m) =>
+      [...m.usedKinds].some((k) => wanted(k) && keysFor(radiusM ?? radiusOf(m, k)).some((key) => m.cells.get(key)?.[k]))
+    );
+  }
+
+  /**
+   * Arten, zu denen die geladenen Verzeichnisse Fotos haben, z. B. für eine Auswahl in der App. label und radiusM
+   * sind null, wenn der Herausgeber nichts festgelegt hat (eingebaute Arten übersetzt die App selbst).
+   * Legen mehrere Herausgeber dieselbe Art fest, gilt hier der erste; an jedem Foto steht der eigene (kindLabel).
+   * @returns {Array<{kind:string, label:string|null, radiusM:number|null}>}
+   */
+  availableKinds() {
+    const out = new Map();
+    for (const m of this.#loadedManifests()) {
+      for (const k of m.usedKinds) {
+        const def = m.kinds[k];
+        if (!out.get(k)?.label) out.set(k, { kind: k, label: def?.label ?? null, radiusM: def?.radiusM ?? null });
+      }
+    }
+    return [...out.values()];
   }
 
   /**
    * Fotos im Umkreis eines Suchpunkts, aus allen geladenen Verzeichnissen zusammen.
-   * Lädt dazu die Zellen im Abrufradius, die laut Manifest Fotos enthalten.
+   * Lädt dazu die Zellen im Abrufradius, die laut Manifest Fotos der gesuchten Arten enthalten.
+   * kind: eine Art. kinds: mehrere Arten oder 'all'. Ohne beides: die Feuerwehr-Arten (KINDS).
+   * Gemessen wird bis zum fotografierten Objekt, wenn seine Position bekannt ist, sonst bis zur Kamera
+   * (distanceM, directionDeg). lat/lon am Ergebnis ist immer die Kamera.
+   * radiusM: ohne Angabe der Radius, den der Herausgeber für die Art festgelegt hat, sonst 30 m.
    * order 'distance' (Standard): nächstes zuerst. order 'newest': neuestes Aufnahmedatum zuerst (ohne Datum zuletzt),
    * bei gleichem Tag das nähere; so zum Anzeigen gedacht, mit limit = MAX_PHOTOS_SHOWN.
-   * @param {{lat:number, lon:number, kind?:string, radiusM?:number, fetchRadiusM?:number, order?:'distance'|'newest', limit?:number, signal?:AbortSignal}} q
+   * @param {{lat:number, lon:number, kind?:string, kinds?:string[]|'all', radiusM?:number, fetchRadiusM?:number, order?:'distance'|'newest', limit?:number, signal?:AbortSignal}} q
    */
-  async photosNear({ lat, lon, kind, radiusM = DEFAULT_MATCH_RADIUS_M, fetchRadiusM = DEFAULT_FETCH_RADIUS_M, order = 'distance', limit, signal }) {
+  async photosNear({ lat, lon, kind, kinds, radiusM, fetchRadiusM = DEFAULT_FETCH_RADIUS_M, order = 'distance', limit, signal }) {
     if (!isValidLatLon(lat, lon)) throw new Error('Ungültige Position');
-    if (kind !== undefined && !KINDS.includes(kind)) throw new Error(`Unbekannte Art: ${kind}`);
-    const fetchRadius = Math.min(Math.max(fetchRadiusM, radiusM), MAX_FETCH_RADIUS_M);
-    const keys = cellsInRadius(lat, lon, fetchRadius).map(cellKey);
+    const wanted = kindFilter({ kind, kinds });
 
     const jobs = [];
     for (const m of this.#loadedManifests()) {
-      for (const key of keys) {
-        if (!m.cells.has(key)) continue;
+      const radii = [...m.usedKinds].filter(wanted).map((k) => radiusM ?? radiusOf(m, k));
+      if (!radii.length) continue;
+      const fetchRadius = Math.min(Math.max(fetchRadiusM, ...radii), MAX_FETCH_RADIUS_M);
+      for (const key of cellsInRadius(lat, lon, fetchRadius).map(cellKey)) {
+        if (!Object.keys(m.cells.get(key) ?? {}).some(wanted)) continue;
         jobs.push(this.#loadCell(m, key, signal).then((photos) => photos.map((p) => ({ p, m, key }))));
       }
     }
@@ -220,13 +291,14 @@ export class PhotoReader {
 
     const results = [];
     for (const { p, m, key } of loaded) {
-      if (kind && p.kind !== kind) continue;
-      const d = distanceM(lat, lon, p.lat, p.lon);
-      if (d > radiusM) continue;
+      if (!wanted(p.kind)) continue;
+      const at = anchorOf(p);
+      const d = distanceM(lat, lon, at.lat, at.lon);
+      if (d > (radiusM ?? radiusOf(m, p.kind))) continue;
       results.push(
         photoResult(p, m, key, {
           distanceM: Math.round(d * 10) / 10,
-          directionDeg: d < 0.5 ? null : Math.round(bearingDeg(lat, lon, p.lat, p.lon))
+          directionDeg: d < 0.5 ? null : Math.round(bearingDeg(lat, lon, at.lat, at.lon))
         })
       );
     }
@@ -248,19 +320,19 @@ export class PhotoReader {
    * Vorher loadManifestsFor() für das Rechteck aufrufen.
    *
    * @param {BBox} bounds  [west, süd, ost, nord]
-   * @param {{kinds?:string[], maxCells?:number, signal?:AbortSignal}} [options]
+   * @param {{kinds?:string[]|'all', maxCells?:number, signal?:AbortSignal}} [options]
    * @returns {Promise<{photos:object[], cells:string[], failedCells:string[], failedPublishers:{url:string, name:string, bbox:BBox|null}[]}>}
    * @throws {TooManyCellsError} mehr als maxCells Zellabrufe nötig (vor jedem Abruf)
    */
   async photosInBounds(bounds, { kinds = KINDS, maxCells = MAX_BOUNDS_CELLS, signal } = {}) {
     if (!isBbox(bounds)) throw new Error('Ungültiges Rechteck');
-    for (const k of kinds) if (!KINDS.includes(k)) throw new Error(`Unbekannte Art: ${k}`);
+    const wanted = kindFilter({ kinds });
     signal?.throwIfAborted();
 
     const jobs = [];
     for (const m of this.#loadedManifests()) {
       for (const [key, counts] of m.cells) {
-        if (!kinds.some((k) => counts[k])) continue;
+        if (!Object.keys(counts).some(wanted)) continue;
         const c = cellBounds(parseCellKey(key));
         if (bboxIntersects([c.west, c.south, c.east, c.north], bounds)) jobs.push({ m, key });
       }
@@ -290,7 +362,7 @@ export class PhotoReader {
             continue;
           }
         }
-        for (const p of list) if (kinds.includes(p.kind)) photos.push(photoResult(p, m, key));
+        for (const p of list) if (wanted(p.kind)) photos.push(photoResult(p, m, key));
       }
     };
     await Promise.all(Array.from({ length: Math.min(BOUNDS_CONCURRENCY, jobs.length) }, worker));
@@ -350,11 +422,18 @@ function untilAborted(promise, signal) {
 /** Ein Foto, wie Apps es bekommen (Adressen, Herausgeber, Lizenz); extra z. B. Abstand und Richtung. */
 function photoResult(p, m, key, extra = {}) {
   const base = new URL(`z${CELL_ZOOM}/${key}/`, m.baseUrl);
+  const o = p.object ?? null;
+  const cameraM = o ? distanceM(o.lat, o.lon, p.lat, p.lon) : null;
   return {
     id: p.id,
     kind: p.kind,
+    kindLabel: m.kinds[p.kind]?.label ?? null, // nur bei eigenen Arten des Herausgebers
     lat: p.lat,
     lon: p.lon,
+    // Fotografiertes Objekt (null = unbekannt) und der Weg von dort zur Kamera
+    object: o ? { lat: o.lat, lon: o.lon } : null,
+    cameraDistanceM: o ? Math.round(cameraM * 10) / 10 : null,
+    cameraDirectionDeg: o && cameraM >= 0.5 ? Math.round(bearingDeg(o.lat, o.lon, p.lat, p.lon)) % 360 : null,
     accuracyM: Number.isFinite(p.accuracy) ? p.accuracy : null,
     photoBearingDeg: Number.isFinite(p.bearing) ? p.bearing : null,
     date: typeof p.date === 'string' ? p.date : null,

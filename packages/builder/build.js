@@ -3,7 +3,7 @@
  *
  * Quelle:
  *   <quelle>/publisher.json                Angaben der veröffentlichenden Stelle
- *   <quelle>/photos/<art>/<name>.jpg       Fotos, Art = fire_hydrant | suction_point | water_tank | defibrillator | fire_station
+ *   <quelle>/photos/<art>/<name>.jpg       Fotos, Art = KINDS, photo oder eigene Art aus publisher.json
  *
  * Ziel (wird vollständig neu geschrieben):
  *   <ziel>/manifest.json
@@ -23,7 +23,12 @@ import sharp from 'sharp';
 import {
   CELL_ZOOM,
   FORMAT,
+  GENERAL_KIND,
+  isKind,
   KINDS,
+  MAX_CUSTOM_KINDS,
+  MAX_FETCH_RADIUS_M,
+  MAX_KIND_LABEL_LENGTH,
   MAX_LONG_EDGE_PX,
   MIN_LONG_EDGE_PX,
   THUMB_LONG_EDGE_PX
@@ -60,6 +65,51 @@ export function safeHttpsUrl(value) {
   return value;
 }
 
+/** Arten ohne Eintrag in publisher.json: die Feuerwehr-Arten und die allgemeine Art. */
+const BUILTIN_KINDS = Object.freeze([...KINDS, GENERAL_KIND]);
+
+/** Prüft die eigenen Arten: { "<art>": { "label": "Sitzbank", "radiusM"?: 30 } } */
+function validateCustomKinds(kinds) {
+  if (kinds === undefined) return [];
+  if (!kinds || typeof kinds !== 'object' || Array.isArray(kinds)) return ['publisher.json: "kinds" muss ein Objekt sein'];
+  const problems = [];
+  const entries = Object.entries(kinds);
+  if (entries.length > MAX_CUSTOM_KINDS) problems.push(`publisher.json: höchstens ${MAX_CUSTOM_KINDS} eigene Arten`);
+  for (const [k, def] of entries) {
+    const at = `publisher.json: Art "${k}"`;
+    if (!isKind(k)) problems.push(`${at}: ungültiger Name (Kleinbuchstaben, Ziffern, _, höchstens 40 Zeichen; "all" ist reserviert)`);
+    if (BUILTIN_KINDS.includes(k)) problems.push(`${at}: ist schon eingebaut und lässt sich nicht neu festlegen`);
+    if (!def || typeof def !== 'object' || Array.isArray(def)) {
+      problems.push(`${at}: Angaben fehlen (mindestens "label")`);
+      continue;
+    }
+    if (typeof def.label !== 'string' || !def.label.trim() || def.label.length > MAX_KIND_LABEL_LENGTH) {
+      problems.push(`${at}: "label" fehlt oder ist länger als ${MAX_KIND_LABEL_LENGTH} Zeichen`);
+    }
+    if (def.radiusM !== undefined && !(Number.isFinite(def.radiusM) && def.radiusM >= 1 && def.radiusM <= MAX_FETCH_RADIUS_M)) {
+      problems.push(`${at}: "radiusM" muss zwischen 1 und ${MAX_FETCH_RADIUS_M} liegen`);
+    }
+    for (const f of Object.keys(def)) if (f !== 'label' && f !== 'radiusM') problems.push(`${at}: unbekanntes Feld "${f}"`);
+  }
+  return problems;
+}
+
+/** Alle Arten, die ein Herausgeber verwenden darf: eingebaute und seine eigenen. */
+export function allowedKinds(publisher) {
+  const custom = publisher?.kinds;
+  const own = custom && typeof custom === 'object' && !Array.isArray(custom) ? Object.keys(custom).filter(isKind) : [];
+  return [...new Set([...BUILTIN_KINDS, ...own])];
+}
+
+/** Erlaubte Arten eines Quellordners; ohne lesbare publisher.json nur die eingebauten (den Fehler meldet buildDirectory). */
+async function allowedKindsOf(sourceDir) {
+  try {
+    return allowedKinds(JSON.parse(await readFile(path.join(sourceDir, 'publisher.json'), 'utf8')));
+  } catch {
+    return allowedKinds(null);
+  }
+}
+
 /** Prüft publisher.json (ohne Schema-Bibliothek, damit der Builder schlank bleibt). */
 export function validatePublisher(p) {
   const problems = [];
@@ -74,7 +124,8 @@ export function validatePublisher(p) {
   for (const k of LEGAL_URL_FIELDS) {
     if (p?.[k] !== undefined && !safeHttpsUrl(p[k])) problems.push(`publisher.json: "${k}" muss eine vollständige https://-Adresse sein`);
   }
-  const known = new Set(['publisher', 'contact', 'license', 'licenseUrl', 'test', ...LEGAL_URL_FIELDS]);
+  problems.push(...validateCustomKinds(p?.kinds));
+  const known = new Set(['publisher', 'contact', 'license', 'licenseUrl', 'test', 'kinds', ...LEGAL_URL_FIELDS]);
   for (const k of Object.keys(p || {})) if (!known.has(k)) problems.push(`publisher.json: unbekanntes Feld "${k}"`);
   return problems;
 }
@@ -83,11 +134,12 @@ export function validatePublisher(p) {
  * Prüft ein einzelnes Foto und liefert den Verzeichniseintrag.
  * @param {Uint8Array} bytes
  * @param {string} kind
+ * @param {readonly string[]} [kinds]  erlaubte Arten (allowedKinds), sonst nur die eingebauten
  */
-export function inspectPhoto(bytes, kind) {
+export function inspectPhoto(bytes, kind, kinds = BUILTIN_KINDS) {
   const { ok, errors, meta } = checkPhotoMetadata(bytes);
   const problems = [...errors];
-  if (!KINDS.includes(kind)) problems.push(`Unbekannte Art "${kind}"`);
+  if (!kinds.includes(kind)) problems.push(`Unbekannte Art "${kind}"`);
   if (meta) {
     const { width, height } = meta.jpeg;
     const longEdge = Math.max(width, height);
@@ -104,6 +156,7 @@ export function inspectPhoto(bytes, kind) {
     kind,
     lat: round(meta.lat, 6),
     lon: round(meta.lon, 6),
+    ...(meta.object ? { object: { lat: round(meta.object.lat, 6), lon: round(meta.object.lon, 6) } } : {}),
     ...(Number.isFinite(meta.accuracyM) ? { accuracy: round(meta.accuracyM, 1) } : {}),
     ...(Number.isFinite(meta.bearingDeg) ? { bearing: round(meta.bearingDeg % 360, 1) } : {}),
     ...(meta.date ? { date: meta.date } : {}),
@@ -134,7 +187,12 @@ async function assertSafeOutDir(sourceDir, outDir) {
   }
 }
 
+/**
+ * Alle Fotos eines Quellordners. Die eigenen Arten liest die Funktion selbst aus publisher.json, damit Builder,
+ * Inhaltsprüfung und Freigabe-Prüfung immer dieselben Fotos sehen: Was hier fehlt, würde sonst ungeprüft bleiben.
+ */
 export async function listPhotos(sourceDir) {
+  const kinds = await allowedKindsOf(sourceDir);
   const photosDir = path.join(sourceDir, 'photos');
   const found = [];
   const problems = [];
@@ -147,11 +205,11 @@ export async function listPhotos(sourceDir) {
   for (const d of kindsDirs) {
     if (d.name.startsWith('.')) continue;
     if (!d.isDirectory()) {
-      problems.push(`photos/${d.name}: Dateien gehören in einen Unterordner je Art (${KINDS.join(', ')})`);
+      problems.push(`photos/${d.name}: Dateien gehören in einen Unterordner je Art (${kinds.join(', ')})`);
       continue;
     }
-    if (!KINDS.includes(d.name)) {
-      problems.push(`photos/${d.name}: unbekannte Art (erlaubt: ${KINDS.join(', ')})`);
+    if (!kinds.includes(d.name)) {
+      problems.push(`photos/${d.name}: unbekannte Art (erlaubt: ${kinds.join(', ')}; eigene Arten in publisher.json unter "kinds" festlegen)`);
       continue;
     }
     for (const f of await readdir(path.join(photosDir, d.name), { withFileTypes: true })) {
@@ -195,12 +253,13 @@ export async function buildDirectory({ sourceDir, outDir, now = new Date(), log 
   const { found, problems: listProblems } = await listPhotos(sourceDir);
   problems.push(...listProblems);
 
+  const kinds = allowedKinds(publisher);
   const checked = [];
   const invalid = [];
   for (const p of found) {
     if (exclude.has(p.rel)) continue;
     const bytes = new Uint8Array(await readFile(p.file));
-    const result = inspectPhoto(bytes, p.kind);
+    const result = inspectPhoto(bytes, p.kind, kinds);
     if (result.problems.length) {
       if (skipInvalid) invalid.push({ rel: p.rel, problems: result.problems });
       else problems.push(...result.problems.map((msg) => `${p.rel}: ${msg}`));
@@ -230,7 +289,9 @@ export async function buildDirectory({ sourceDir, outDir, now = new Date(), log 
 
   const cells = new Map();
   for (const e of entries) {
-    const key = cellKey(cellOf(e.lat, e.lon, CELL_ZOOM));
+    // Bezugspunkt ist das Objekt, wenn seine Position bekannt ist, sonst die Kamera
+    const at = e.object ?? e;
+    const key = cellKey(cellOf(at.lat, at.lon, CELL_ZOOM));
     if (!cells.has(key)) cells.set(key, []);
     cells.get(key).push(e);
   }
@@ -256,8 +317,9 @@ export async function buildDirectory({ sourceDir, outDir, now = new Date(), log 
     log(`z${CELL_ZOOM}/${key}: ${list.length} Foto(s)`);
   }
 
-  const lats = entries.map((e) => e.lat);
-  const lons = entries.map((e) => e.lon);
+  const points = entries.flatMap((e) => (e.object ? [e, e.object] : [e]));
+  const lats = points.map((p) => p.lat);
+  const lons = points.map((p) => p.lon);
   const manifest = {
     format: FORMAT,
     publisher: publisher.publisher.trim(),
@@ -266,6 +328,9 @@ export async function buildDirectory({ sourceDir, outDir, now = new Date(), log 
     ...(publisher.licenseUrl ? { licenseUrl: publisher.licenseUrl } : {}),
     ...Object.fromEntries(LEGAL_URL_FIELDS.filter((k) => publisher[k]).map((k) => [k, publisher[k]])),
     ...(publisher.test ? { test: true } : {}),
+    ...(publisher.kinds && Object.keys(publisher.kinds).length
+      ? { kinds: Object.fromEntries(Object.entries(publisher.kinds).map(([k, d]) => [k, { label: d.label.trim(), ...(d.radiusM ? { radiusM: d.radiusM } : {}) }])) }
+      : {}),
     zoom: CELL_ZOOM,
     ...(entries.length ? { bbox: [Math.min(...lons), Math.min(...lats), Math.max(...lons), Math.max(...lats)] } : {}),
     updated: now.toISOString().replace(/\.\d{3}Z$/, 'Z'),

@@ -13,7 +13,7 @@ Es braucht **zwei Repos**:
 ## Aufbau
 
 ```
-publisher.json              Wer veröffentlicht, Kontakt für Meldungen, Bildlizenz, optional Impressum/Datenschutz
+publisher.json              Wer veröffentlicht, Kontakt für Meldungen, Bildlizenz, optional Impressum/Datenschutz und eigene Arten
                             (imprintUrl, privacyUrl: https-Adressen, erscheinen auf der öffentlichen Übersichtsseite)
 reviewers.json              Wer freigeben darf (GitHub-Namen), befristete Ausnahmen
 photos/fire_hydrant/*.jpg   Hydranten

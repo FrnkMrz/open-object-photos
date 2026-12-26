@@ -1,6 +1,6 @@
 # open-object-photos
 
-Offene Objektfotos für Hydranten, Ansaugpunkte, Zisternen, Defibrillatoren und Feuerwachen, zugeordnet nur über die GPS-Position.
+Offene Objektfotos für Hydranten, Ansaugpunkte, Zisternen, Defibrillatoren, Feuerwachen und eigene Arten wie Sitzbänke oder Aussichtspunkte, zugeordnet nur über die GPS-Position.
 
 > **Status: Phase 3.** Format, Builder, Reader, die Seite zum Schwärzen (auch iPhone-Fotos im HEIC-Format), Einreichen über GitHubs Upload-Seite und die Veröffentlichung mit Freigabe-Prüfung laufen. Pilotbetrieb mit `ff-rollhofen`. Anleitung für Wehren: [docs/anleitung.md](docs/anleitung.md).
 > Plan: [docs/plan.md](docs/plan.md) · Format: [docs/format.md](docs/format.md) · Demo mit Testdaten: <https://frnkmrz.github.io/open-object-photos/>
@@ -17,6 +17,8 @@ npm run build:site        # Demo-Seite, Reader, Schemas, Registry und Testverzei
 ## Worum es geht
 
 Vor Ort liegt Schnee oder Laub, der Unterflurhydrant ist nicht zu sehen. Eine Karten-App wie [OpenFireMap](https://openfiremap.org) zeigt das Foto, das jemand genau an dieser Stelle aufgenommen hat: Schild, Bordstein, Umgebung. Gibt es dort kein Foto, passiert nichts.
+
+Dasselbe geht mit jedem Foto, das an einen Ort gehört. Herausgeber legen dafür eigene Arten fest, jede Anwendung wählt, welche sie zeigt: **[Eigene Arten und eigene Anwendungen](docs/eigene-anwendungen.md)**.
 
 ## Grundsätze
 
@@ -45,7 +47,7 @@ Vor Ort liegt Schnee oder Laub, der Unterflurhydrant ist nicht zu sehen. Eine Ka
 
 ## English summary
 
-Open photos of fire hydrants, suction points, water tanks, defibrillators and fire stations, matched only by GPS position. No OpenStreetMap tags, no central hosting: each fire brigade publishes a static photo directory (e.g. on GitHub Pages). Apps fetch only the ~100 m cells around a location; the exact position never leaves the device. House numbers, licence plates, name signs and faces are redacted; camera metadata is stripped, GPS is kept. Every photo is reviewed by a second person before publication. Status: phase 3b (web submission and approval-checked publishing); Hydrantenjäger integration is in progress. See [docs/plan.md](docs/plan.md) and [docs/format.md](docs/format.md) (German).
+Open photos of fire hydrants, suction points, water tanks, defibrillators and fire stations, matched only by GPS position. Publishers can define their own kinds (benches, viewpoints, …), and a photo can carry the position of the photographed object as well as the camera; see [docs/eigene-anwendungen.md](docs/eigene-anwendungen.md) (German). No OpenStreetMap tags, no central hosting: each fire brigade publishes a static photo directory (e.g. on GitHub Pages). Apps fetch only the ~100 m cells around a location; the exact position never leaves the device. House numbers, licence plates, name signs and faces are redacted; camera metadata is stripped, GPS is kept. Every photo is reviewed by a second person before publication. Status: phase 3b (web submission and approval-checked publishing); Hydrantenjäger integration is in progress. See [docs/plan.md](docs/plan.md) and [docs/format.md](docs/format.md) (German).
 
 ## Lizenz
 
@@ -62,5 +64,7 @@ Beim Seitenbau erzeugt `scripts/setup-links.mjs` für jedes eindeutig registrier
 [GitHub App und Cloudflare Worker für den Rollhofener Piloten](worker/README.md)
 
 ## Einbindung in eigene Anwendungen
+
+[Eigene Arten festlegen und Fotos anzeigen](docs/eigene-anwendungen.md)
 
 [Lokale AED-Übung, Browser-API und sichere Wiederaufnahme](docs/integration.md) · `npm run build:aed`

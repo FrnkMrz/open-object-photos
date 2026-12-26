@@ -1,5 +1,7 @@
 # Open Object Photos in einer zweiten Anwendung
 
+Fotos nur anzeigen oder eigene Arten veröffentlichen: [Eigene Arten und eigene Anwendungen](eigene-anwendungen.md). Diese Seite beschreibt das Vorbereiten und Einreichen von Fotos.
+
 ## Lokale Übung mit einem Defibrillator
 
 Mit Node ab 20 im Projektordner `npm ci` und `npm run build:aed` ausführen.
@@ -29,7 +31,7 @@ import { preparePhoto } from './packages/redact/prepare.js';
 
 const file = await preparePhoto({
   bitmap, kind: 'defibrillator',
-  info: { lat, lon, date }, // optionales Datum YYYY-MM-DD
+  info: { lat, lon, date, object }, // lat/lon = Kamera; optional: Datum YYYY-MM-DD, Objektposition { lat, lon }
   rects, // [{ x, y, w, h }] in Pixeln des aufrechten Originals
   checklist // persons, plates, addresses, object, rights jeweils als Boolean
 });

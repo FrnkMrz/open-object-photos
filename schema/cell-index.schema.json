@@ -16,9 +16,19 @@
         "required": ["id", "kind", "lat", "lon", "w", "h"],
         "properties": {
           "id": { "type": "string", "pattern": "^[0-9a-f]{16}$", "description": "Erste 16 Hex-Zeichen von SHA-256 der Bilddatei" },
-          "kind": { "enum": ["fire_hydrant", "suction_point", "water_tank", "defibrillator", "fire_station"] },
+          "kind": { "type": "string", "pattern": "^(?!(?:all|constructor)$)[a-z][a-z0-9_]{0,39}$", "description": "Eingebaute Art, photo oder eigene Art aus manifest.json (kinds)" },
           "lat": { "type": "number", "minimum": -90, "maximum": 90 },
           "lon": { "type": "number", "minimum": -180, "maximum": 180 },
+          "object": {
+            "type": "object",
+            "description": "Position des fotografierten Objekts (optional). Ist sie bekannt, liegt das Foto in der Zelle des Objekts; lat/lon bleibt die Kamera",
+            "additionalProperties": false,
+            "required": ["lat", "lon"],
+            "properties": {
+              "lat": { "type": "number", "minimum": -90, "maximum": 90 },
+              "lon": { "type": "number", "minimum": -180, "maximum": 180 }
+            }
+          },
           "accuracy": { "type": "number", "minimum": 0, "description": "GPS-Genauigkeit in Metern" },
           "bearing": { "type": "number", "minimum": 0, "exclusiveMaximum": 360, "description": "Blickrichtung in Grad" },
           "date": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
