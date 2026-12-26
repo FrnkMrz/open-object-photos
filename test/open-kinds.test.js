@@ -8,7 +8,8 @@ import { buildDirectory, listPhotos, validatePublisher } from '../packages/build
 import { GENERAL_KIND, isKind, KINDS, MAX_OBJECT_DISTANCE_M } from '../packages/core/constants.js';
 import { cellKey, cellOf } from '../packages/core/geo.js';
 import { buildExifSegment, checkPhotoMetadata, readJpegMetadata, rewriteJpeg, TAG } from '../packages/core/jpeg-exif.js';
-import { renderIndexPage } from '../packages/publish/index-page.js';
+import { readCells, renderIndexPage } from '../packages/publish/index-page.js';
+import { buildPlaces } from '../packages/publish/places.js';
 import { parseCellIndex, parseManifest, PhotoReader } from '../packages/reader/index.js';
 import { finalizeJpeg } from '../packages/redact/core.js';
 import { scanSource } from '../packages/scan/run.js';
@@ -208,22 +209,64 @@ describe('Objektposition', () => {
     expect(checkPhotoMetadata(rewriteJpeg(await plainJpeg(), seg)).errors.join()).toMatch(/Objektposition unvollständig/);
   });
 
-  it('das Objekt ist der Bezugspunkt: Zelle, Suche und Weg zur Kamera', async () => {
+  const at = cellKey(cellOf(object.lat, object.lon));
+  const key = cellKey(cellOf(camera.lat, camera.lon));
+
+  it('das Objekt ist der Bezugspunkt der Suche, das Foto liegt bei der Kamera', async () => {
     const { manifest, reader, out } = await published({ 'viewpoint/a.jpg': { ...camera, object } });
-    const key = cellKey(cellOf(object.lat, object.lon));
-    expect(Object.keys(manifest.cells)).toEqual([key]);
+    expect(manifest.cells).toEqual({ [key]: { viewpoint: 1 } });
+    expect(manifest.objectCells).toEqual({ [at]: { [key]: { viewpoint: 1 } } });
+    const okManifest = await schema('manifest.schema.json');
+    expect(okManifest(manifest), JSON.stringify(okManifest.errors)).toBe(true);
     expect(manifest.bbox[3]).toBeCloseTo(camera.lat, 5); // Gebiet umfasst beide Punkte
     const check = await schema('cell-index.schema.json');
     const index = JSON.parse(await readFile(path.join(out, 'z18', key, 'index.json'), 'utf8'));
     expect(check(index), JSON.stringify(check.errors)).toBe(true);
 
     const [hit] = await reader.photosNear({ ...object, kind: 'viewpoint' });
+    expect(reader.hasPhotosNear({ ...object, kind: 'viewpoint' })).toBe(true);
+    expect(hit.imageUrl).toContain(`/z18/${key}/`);
     expect(hit.distanceM).toBeLessThan(1);
     expect(hit.object.lat).toBeCloseTo(object.lat, 5);
     expect(hit.lat).toBeCloseTo(camera.lat, 5);
     expect(hit.cameraDistanceM).toBeCloseTo(400, -1);
     expect(hit.cameraDirectionDeg % 360).toBe(0); // Kamera steht nördlich
     expect(await reader.photosNear({ ...camera, kind: 'viewpoint' })).toEqual([]);
+  });
+
+  it('ältere Reader finden Feuerwehr-Fotos weiter an der Kamera (Codex zu #79)', async () => {
+    const { manifest, out } = await published({ 'fire_station/a.jpg': { ...camera, object } });
+    expect(manifest.cells[key]).toEqual({ fire_station: 1 });
+    const { photos } = JSON.parse(await readFile(path.join(out, 'z18', key, 'index.json'), 'utf8'));
+    expect(photos).toHaveLength(1);
+    expect(photos[0].lat).toBeCloseTo(camera.lat, 5);
+    expect(manifest.cells[at]).toBeUndefined(); // nicht zusätzlich dort, sonst zeigen sie es doppelt
+  });
+
+  it('photosInBounds findet das Foto am Objekt, je einmal, und meldet beide Zellen bei Ausfall', async () => {
+    const { reader } = await published({ 'viewpoint/a.jpg': { ...camera, object } });
+    const box = (p) => [p.lon - 1e-5, p.lat - 1e-5, p.lon + 1e-5, p.lat + 1e-5];
+    const wide = [object.lon - 1e-5, object.lat, object.lon + 1e-5, camera.lat];
+    for (const b of [box(object), box(camera), wide]) expect((await reader.photosInBounds(b, { kinds: 'all' })).photos).toHaveLength(1);
+    const broken = await published({ 'viewpoint/a.jpg': { ...camera, object } });
+    const real = broken.reader.fetchImpl;
+    broken.reader.fetchImpl = async (url, o) => (String(url).endsWith('index.json') ? { ok: false, status: 500 } : real(url, o));
+    const r = await broken.reader.photosInBounds(box(object), { kinds: 'all' });
+    expect(r.failedCells).toEqual([at, key].sort());
+  });
+
+  it('Ortsname auf der Startseite bleibt, auch wenn Objekt und Kamera in verschiedenen Zellen liegen (Codex zu #79)', async () => {
+    const { manifest, out, published: list } = await published({ 'viewpoint/a.jpg': { ...camera, object } });
+    const places = await buildPlaces({ published: list, previous: { [key]: { cc: 'de', municipality: 'Musterdorf' } }, fetch: async () => { throw new Error('keine Abfrage nötig'); } });
+    expect(renderIndexPage(manifest, await readCells(out, manifest), { places })).toContain('Musterdorf');
+  });
+
+  it('unbrauchbare objectCells werden übergangen', () => {
+    const base = { format: 'open-object-photos/1', publisher: 'A', contact: 'b@c', license: 'CC0-1.0', zoom: 18, bbox: [1, 1, 2, 2], updated: '2026-12-26T00:00:00Z', cells: { '1/2': { photo: 1 } } };
+    for (const bad of [null, 5, 'x', [], { x: 1 }, { '3/4': null }, { '3/4': { '9/9': { photo: 1 } } }, { '1/2': { '1/2': { photo: 1 } } }]) {
+      expect(parseManifest({ ...base, objectCells: bad }).objectCells.size).toBe(0);
+    }
+    expect(parseManifest({ ...base, objectCells: { '3/4': { '1/2': { photo: 1 } } } }).objectCells.get('3/4').size).toBe(1);
   });
 
   it('ohne Objektposition zählt wie bisher die Kamera', async () => {

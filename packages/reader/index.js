@@ -90,12 +90,15 @@ export function parseManifest(json) {
   for (const t of ['publisher', 'contact', 'license']) {
     if (typeof json[t] !== 'string' || !json[t]) throw new Error(`Manifest: ${t} fehlt`);
   }
-  const cells = new Map();
-  for (const [key, counts] of Object.entries(json.cells)) {
-    if (!CELL_RE.test(key) || !counts || typeof counts !== 'object') continue;
-    const clean = {};
-    for (const [k, n] of Object.entries(counts)) if (isKind(k) && Number.isInteger(n) && n > 0) clean[k] = n;
-    if (Object.keys(clean).length) cells.set(key, clean);
+  const cells = parseCounts(json.cells);
+  // Zelle eines Objekts → Zellen der Kameras, in denen seine Fotos liegen (freiwillig)
+  const objectCells = new Map();
+  if (json.objectCells && typeof json.objectCells === 'object') {
+    for (const [key, from] of Object.entries(json.objectCells)) {
+      if (!CELL_RE.test(key) || !from || typeof from !== 'object') continue;
+      const links = new Map([...parseCounts(from)].filter(([k]) => k !== key && cells.has(k)));
+      if (links.size) objectCells.set(key, links);
+    }
   }
   return {
     publisher: json.publisher,
@@ -106,8 +109,33 @@ export function parseManifest(json) {
     bbox: json.bbox ?? null, // null = leeres Verzeichnis
     updated: json.updated,
     kinds: parseKinds(json.kinds),
-    cells
+    cells,
+    objectCells
   };
+}
+
+/** Anzahl je Art und Zelle; ungültige Einträge werden übergangen. */
+function parseCounts(json) {
+  const out = new Map();
+  for (const [key, counts] of Object.entries(json)) {
+    if (!CELL_RE.test(key) || !counts || typeof counts !== 'object') continue;
+    const clean = {};
+    for (const [k, n] of Object.entries(counts)) if (isKind(k) && Number.isInteger(n) && n > 0) clean[k] = n;
+    if (Object.keys(clean).length) out.set(key, clean);
+  }
+  return out;
+}
+
+const hasKind = (counts, wanted) => Object.keys(counts ?? {}).some(wanted);
+
+/**
+ * Zellen, deren Index man für die Zelle key braucht: sie selbst (Fotos liegen in der Zelle der Kamera) und die Zellen
+ * der Kameras, von denen aus ein Objekt in key fotografiert wurde. Nur solche mit Fotos der gesuchten Arten.
+ */
+function sourceCells(m, key, wanted) {
+  const out = hasKind(m.cells.get(key), wanted) ? [key] : [];
+  for (const [from, counts] of m.objectCells.get(key) ?? []) if (hasKind(counts, wanted)) out.push(from);
+  return out;
 }
 
 const validPoint = (o) => Boolean(o) && isValidLatLon(o.lat, o.lon);
@@ -241,7 +269,7 @@ export class PhotoReader {
       return cache.get(r);
     };
     return this.#loadedManifests().some((m) =>
-      [...m.usedKinds].some((k) => wanted(k) && keysFor(radiusM ?? radiusOf(m, k)).some((key) => m.cells.get(key)?.[k]))
+      [...m.usedKinds].some((k) => wanted(k) && keysFor(radiusM ?? radiusOf(m, k)).some((key) => sourceCells(m, key, (x) => x === k).length))
     );
   }
 
@@ -282,8 +310,8 @@ export class PhotoReader {
       const radii = [...m.usedKinds].filter(wanted).map((k) => radiusM ?? radiusOf(m, k));
       if (!radii.length) continue;
       const fetchRadius = Math.min(Math.max(fetchRadiusM, ...radii), MAX_FETCH_RADIUS_M);
-      for (const key of cellsInRadius(lat, lon, fetchRadius).map(cellKey)) {
-        if (!Object.keys(m.cells.get(key) ?? {}).some(wanted)) continue;
+      const keys = new Set(cellsInRadius(lat, lon, fetchRadius).flatMap((c) => sourceCells(m, cellKey(c), wanted)));
+      for (const key of keys) {
         jobs.push(this.#loadCell(m, key, signal).then((photos) => photos.map((p) => ({ p, m, key }))));
       }
     }
@@ -331,11 +359,13 @@ export class PhotoReader {
 
     const jobs = [];
     for (const m of this.#loadedManifests()) {
-      for (const [key, counts] of m.cells) {
-        if (!Object.keys(counts).some(wanted)) continue;
-        const c = cellBounds(parseCellKey(key));
-        if (bboxIntersects([c.west, c.south, c.east, c.north], bounds)) jobs.push({ m, key });
+      const needed = new Map(); // zu ladende Zelle → Zellen im Rechteck, die sie braucht
+      for (const at of new Set([...m.cells.keys(), ...m.objectCells.keys()])) {
+        const c = cellBounds(parseCellKey(at));
+        if (!bboxIntersects([c.west, c.south, c.east, c.north], bounds)) continue;
+        for (const key of sourceCells(m, at, wanted)) needed.set(key, [...(needed.get(key) ?? []), at]);
       }
+      for (const [key, usedBy] of needed) jobs.push({ m, key, usedBy });
     }
     if (jobs.length > maxCells) throw new TooManyCellsError(jobs.length, maxCells);
 
@@ -345,7 +375,7 @@ export class PhotoReader {
     const worker = async () => {
       while (next < jobs.length) {
         signal?.throwIfAborted();
-        const { m, key } = jobs[next++];
+        const { m, key, usedBy } = jobs[next++];
         let list;
         try {
           // Die Zelle kann schon von einer anderen Abfrage geladen werden (ohne dieses signal): Abbruch selbst beachten
@@ -358,7 +388,7 @@ export class PhotoReader {
             list = await untilAborted(this.#cellIndex(m, key, signal), signal);
           } catch (again) {
             if (signal?.aborted) throw signal.reason ?? again;
-            failed.add(key);
+            for (const k of [key, ...usedBy]) failed.add(k); // auch dort, wo die Objekte stehen, ist nichts bekannt
             continue;
           }
         }

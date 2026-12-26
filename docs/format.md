@@ -12,7 +12,7 @@ Ein Fotoverzeichnis ist eine Sammlung statischer Dateien. Jeder Webspace mit HTT
   z18/<x>/<y>/<id>.thumb.webp       Vorschau, längste Kante 480 px, ohne Metadaten
 ```
 
-`<x>/<y>` sind Web-Mercator-Kacheln der Zoomstufe 18 (wie bei Kartenkacheln, in Mitteleuropa etwa 100 × 100 m). Ein Foto liegt in der Zelle des fotografierten Objekts, wenn dessen Position bekannt ist (`object`), sonst in der Zelle der Kamera. `<id>` sind die ersten 16 Hex-Zeichen des SHA-256 der Bilddatei.
+`<x>/<y>` sind Web-Mercator-Kacheln der Zoomstufe 18 (wie bei Kartenkacheln, in Mitteleuropa etwa 100 × 100 m). Ein Foto liegt immer in der Zelle der Kamera. Steht das fotografierte Objekt (`object`) in einer anderen Zelle, verweist `objectCells` im Manifest von dort hierher. `<id>` sind die ersten 16 Hex-Zeichen des SHA-256 der Bilddatei.
 
 Schemas: [manifest](../schema/manifest.schema.json), [Zellindex](../schema/cell-index.schema.json), [publisher.json](../schema/publisher.schema.json), [Registry](../schema/registry.schema.json).
 
@@ -35,6 +35,10 @@ Schemas: [manifest](../schema/manifest.schema.json), [Zellindex](../schema/cell-
 ```
 
 - `cells` nennt nur Zellen, in denen Fotos liegen, mit Anzahl je Art. Damit weiß eine App ohne weiteren Abruf, ob es in der Nähe Fotos gibt, und fragt leere Zellen nie an.
+- `objectCells` (optional): Verweise für Fotos, deren Objekt in einer anderen Zelle steht als die Kamera, z. B.
+  `"objectCells": { "139138/89523": { "139138/89519": { "viewpoint": 1 } } }`: Das Objekt steht in `139138/89523`, das Foto
+  liegt in `139138/89519`. Wer Fotos an einem Objekt sucht, lädt auch diese Zellen. Wer das Feld nicht kennt, findet die
+  Fotos wie bisher an der Kamera.
 - `kinds` (optional): eigene Arten des Herausgebers, z. B. `"kinds": { "bench": { "label": "Sitzbank", "radiusM": 30 } }`.
   `label` ist Pflicht (höchstens 60 Zeichen), `radiusM` der Suchradius (1 bis 150). Eingebaute Arten stehen nie darin.
 - `bbox` umfasst Kamera- und Objektpositionen.
@@ -130,7 +134,7 @@ const { photos, cells, failedCells, failedPublishers } = await reader.photosInBo
 ```
 
 - Geladen werden alle Zellen, die das Rechteck berühren und laut Manifest Fotos der gesuchten Arten haben, höchstens 6 gleichzeitig. Die Liste kann deshalb Fotos knapp außerhalb des Rechtecks enthalten.
-- `failedCells` nennt Zellen, deren Index nicht geladen werden konnte. Dort ist unbekannt, ob Fotos liegen: Eine App darf Objekte in deren Nähe nicht als „ohne Foto“ zeigen.
+- `failedCells` nennt Zellen, deren Index nicht geladen werden konnte, und Zellen, deren Objekte von dort aus fotografiert wurden. Dort ist unbekannt, ob Fotos liegen: Eine App darf Objekte in deren Nähe nicht als „ohne Foto“ zeigen.
 - `failedPublishers` nennt Verzeichnisse, deren Gebiet das Rechteck berührt, deren Manifest aber fehlt (Fehler oder noch nicht geladen). In ihrem Gebiet gilt dasselbe.
 - Mehr als `MAX_BOUNDS_CELLS` (400) Zellabrufe: `TooManyCellsError`, bevor etwas abgerufen wird. Die App bittet dann, näher heranzuzoomen.
 - Ein Abbruch per `signal` wirft `AbortError`. Zellen teilen sich den Zwischenspeicher mit `photosNear`.

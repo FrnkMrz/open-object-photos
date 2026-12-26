@@ -55,6 +55,12 @@
         "propertyNames": { "pattern": "^(?!(?:all|constructor)$)[a-z][a-z0-9_]{0,39}$" },
         "additionalProperties": { "type": "integer", "minimum": 1 }
       }
+    },
+    "objectCells": {
+      "type": "object",
+      "description": "Verweise (optional): Zelle, in der ein fotografiertes Objekt steht → Zellen der Kameras, in denen die Fotos liegen → Anzahl je Art. Nur, wenn Objekt und Kamera in verschiedenen Zellen sind",
+      "propertyNames": { "pattern": "^\\d+/\\d+$" },
+      "additionalProperties": { "allOf": [{ "$ref": "#/properties/cells" }, { "minProperties": 1 }] }
     }
   }
 }

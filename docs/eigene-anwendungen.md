@@ -103,7 +103,7 @@ Ein Foto kann zwei Positionen tragen:
 | Feld im Foto (EXIF) | `GPSLatitude`, `GPSLongitude` | `GPSDestLatitude`, `GPSDestLongitude` |
 | Pflicht | ja | nein |
 
-**Ist das Objekt bekannt, ist es der Bezugspunkt.** Das Foto liegt in der Zelle des Objekts, und die Suche misst bis zum Objekt. Sonst gilt die Kameraposition. Für einen Hydranten aus 5 m Entfernung reicht das.
+**Ist das Objekt bekannt, ist es der Bezugspunkt.** Die Suche misst bis zum Objekt. Die Datei selbst liegt in der Zelle der Kamera, damit auch ältere Apps sie finden; der Reader folgt dem Verweis im Manifest von selbst. Sonst gilt die Kameraposition. Für einen Hydranten aus 5 m Entfernung reicht das.
 
 **Der Weg vom Objekt zur Kamera wird nicht gespeichert, sondern berechnet.** Der Reader liefert ihn als `cameraDistanceM` und `cameraDirectionDeg`. Wird eine Position korrigiert, stimmt er damit immer.
 

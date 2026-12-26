@@ -226,6 +226,8 @@ export async function listPhotos(sourceDir) {
   return { found, problems };
 }
 
+const sortedKeys = (o) => Object.fromEntries(Object.entries(o).sort(([a], [b]) => a.localeCompare(b)));
+
 /**
  * Baut das Verzeichnis.
  * allowEmpty: Ohne Fotos ein leeres Verzeichnis schreiben (Manifest ohne Zellen und ohne bbox), damit das
@@ -287,13 +289,19 @@ export async function buildDirectory({ sourceDir, outDir, now = new Date(), log 
   await rm(outDir, { recursive: true, force: true });
   await mkdir(outDir, { recursive: true });
 
+  // Ein Foto liegt immer in der Zelle der Kamera (so finden es auch ältere Reader, und die Ortsnamen passen). Liegt das
+  // Objekt in einer anderen Zelle, verweist objectCells im Manifest von dort auf die Zelle der Kamera.
   const cells = new Map();
+  const objectCells = {};
   for (const e of entries) {
-    // Bezugspunkt ist das Objekt, wenn seine Position bekannt ist, sonst die Kamera
-    const at = e.object ?? e;
-    const key = cellKey(cellOf(at.lat, at.lon, CELL_ZOOM));
+    const key = cellKey(cellOf(e.lat, e.lon, CELL_ZOOM));
     if (!cells.has(key)) cells.set(key, []);
     cells.get(key).push(e);
+    if (!e.object) continue;
+    const at = cellKey(cellOf(e.object.lat, e.object.lon, CELL_ZOOM));
+    if (at === key) continue;
+    const counts = ((objectCells[at] ??= {})[key] ??= {});
+    counts[e.kind] = (counts[e.kind] || 0) + 1;
   }
 
   const manifestCells = {};
@@ -334,7 +342,8 @@ export async function buildDirectory({ sourceDir, outDir, now = new Date(), log 
     zoom: CELL_ZOOM,
     ...(entries.length ? { bbox: [Math.min(...lons), Math.min(...lats), Math.max(...lons), Math.max(...lats)] } : {}),
     updated: now.toISOString().replace(/\.\d{3}Z$/, 'Z'),
-    cells: manifestCells
+    cells: manifestCells,
+    ...(Object.keys(objectCells).length ? { objectCells: sortedKeys(objectCells) } : {})
   };
   await writeFile(path.join(outDir, 'manifest.json'), JSON.stringify(manifest, null, 2) + '\n');
 
